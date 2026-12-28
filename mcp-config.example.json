@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "furnicad": {
+      "command": "C:/Path/To/FurniCAD/AtolyeCAD.exe",
+      "args": ["--mcp"]
+    }
+  }
+}

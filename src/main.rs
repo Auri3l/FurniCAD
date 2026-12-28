@@ -1,0 +1,1473 @@
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
+mod core;
+mod db;
+mod mcp;
+mod ui;
+
+use crate::core::cabinet_engine::create_cabinet_from_preset;
+use crate::core::room_engine::{create_room_template, RoomShape};
+use crate::core::types::{gen_id, today_iso, AutoTrimConfig, CabinetCategory, ProjectRecord, RoomDesign};
+use crate::db::database::AppDatabase;
+use crate::ui::app_state::{AppState, AppTab};
+use crate::ui::designer_ui::{render_custom_cad, render_designer};
+use crate::ui::erp_ui::{render_accounts, render_cash, render_dashboard, render_employees, render_inventory, render_purchasing, render_settings};
+use crate::ui::mfg_quote_ui::{render_manufacturing, render_quoting};
+use crate::ui::plan2d::Plan2DState;
+use crate::ui::status_bar::render_bottom_status_bar;
+use crate::ui::viewport3d::{fit_camera_to_scene, init_gl_renderer, Viewport3DState};
+use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, TextStyle, Vec2};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+struct AtolyeApp {
+    state: AppState,
+    vp: Viewport3DState,
+    p2: Plan2DState,
+    applied_dark_theme: bool,
+    show_mcp_dialog: bool,
+}
+
+impl AtolyeApp {
+    fn new(cc: &eframe::CreationContext<'_>, db: AppDatabase) -> Self {
+        setup_turkish_fonts(&cc.egui_ctx);
+        let state = AppState::new(db);
+        apply_windows_theme(&cc.egui_ctx, state.dark_theme);
+        let mut vp = Viewport3DState::default();
+        if let Some(gl) = cc.gl.as_ref() {
+            init_gl_renderer(&mut vp, gl);
+        }
+        let applied_dark_theme = state.dark_theme;
+        Self {
+            state,
+            vp,
+            p2: Plan2DState::default(),
+            applied_dark_theme,
+            show_mcp_dialog: false,
+        }
+    }
+
+    fn create_new_project(&mut self, now: f64) {
+        let mut design = RoomDesign {
+            width: 3800.0,
+            depth: 3200.0,
+            height: 2700.0,
+            collision_enabled: true,
+            auto_trim: AutoTrimConfig::default(),
+            ..RoomDesign::default()
+        };
+        create_room_template(&mut design, RoomShape::L, 3800.0, 3200.0, 2700.0);
+        design.cabinets.push(create_cabinet_from_preset(
+            &gen_id("cab"),
+            CabinetCategory::Base,
+            75.0,
+            75.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        ));
+        let prj = ProjectRecord {
+            id: gen_id("prj"),
+            code: format!("PRJ-2026-{:03}", self.state.db.projects.len() + 1),
+            title: "Yeni L-Mutfak Projesi".into(),
+            account_id: self
+                .state
+                .db
+                .accounts
+                .first()
+                .map(|a| a.id.clone())
+                .unwrap_or_default(),
+            status: "taslak".into(),
+            revision: 1,
+            design,
+            profit_margin_pct: self.state.db.settings.default_profit_margin,
+            vat_rate_pct: self.state.db.settings.default_vat_rate,
+            labor_cost: 0.0,
+            assembly_cost: self.state.db.settings.default_assembly_fee,
+            delivery_cost: self.state.db.settings.default_delivery_fee,
+            extra_notes: String::new(),
+            grand_total: 0.0,
+            created_at: today_iso(),
+            updated_at: today_iso(),
+        };
+        self.state.db.upsert_project(&prj);
+        self.state.active_project_idx = self.state.db.projects.len().saturating_sub(1);
+        self.state.clear_selection();
+        self.state.active_tab = AppTab::Designer;
+        self.state.mark_dirty();
+        self.state.notify(format!("{} oluşturuldu.", prj.code), now);
+    }
+}
+
+fn setup_turkish_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    let font_path = PathBuf::from(r"C:\Windows\Fonts\segoeui.ttf");
+    if let Ok(bytes) = std::fs::read(&font_path) {
+        fonts.font_data.insert("segoe_ui".into(), Arc::new(FontData::from_owned(bytes)));
+        if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
+            list.insert(0, "segoe_ui".into());
+        }
+    }
+    let mono_path = PathBuf::from(r"C:\Windows\Fonts\consola.ttf");
+    if let Ok(bytes) = std::fs::read(&mono_path) {
+        fonts.font_data.insert("consolas".into(), Arc::new(FontData::from_owned(bytes)));
+        if let Some(list) = fonts.families.get_mut(&FontFamily::Monospace) {
+            list.insert(0, "consolas".into());
+        }
+    }
+    ctx.set_fonts(fonts);
+}
+
+fn apply_windows_theme(ctx: &egui::Context, dark_mode: bool) {
+    let mut style = (*ctx.style()).clone();
+
+    // Native Windows Desktop CAD spacing & Segoe UI typography
+    style.spacing.item_spacing = Vec2::new(6.0, 5.0);
+    style.spacing.button_padding = Vec2::new(9.0, 4.0);
+    style.spacing.window_margin = Margin::same(8);
+    style.spacing.menu_margin = Margin::same(6);
+    style.spacing.interact_size = Vec2::new(36.0, 22.0);
+    style.spacing.combo_height = 280.0;
+    style.spacing.scroll = egui::style::ScrollStyle::thin();
+
+    style.text_styles.insert(TextStyle::Heading, FontId::new(15.0, FontFamily::Proportional));
+    style.text_styles.insert(TextStyle::Body, FontId::new(12.5, FontFamily::Proportional));
+    style.text_styles.insert(TextStyle::Button, FontId::new(12.0, FontFamily::Proportional));
+    style.text_styles.insert(TextStyle::Small, FontId::new(11.0, FontFamily::Proportional));
+    style.text_styles.insert(TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace));
+
+    let radius = CornerRadius::same(3);
+
+    let visuals = if dark_mode {
+        // Windows 11 Dark CAD Desktop Palette
+        let mut v = egui::Visuals::dark();
+        v.panel_fill = Color32::from_rgb(32, 34, 39);
+        v.window_fill = Color32::from_rgb(41, 44, 51);
+        v.extreme_bg_color = Color32::from_rgb(24, 26, 30);
+        v.faint_bg_color = Color32::from_rgb(36, 39, 46);
+        v.code_bg_color = Color32::from_rgb(28, 31, 36);
+
+        let border_inactive = Color32::from_rgb(63, 70, 82);
+        let border_hover = Color32::from_rgb(76, 194, 255);
+        let hover_fill = Color32::from_rgb(48, 56, 68);
+        let active_blue = Color32::from_rgb(0, 103, 192);
+        let text_primary = Color32::from_rgb(232, 236, 242);
+        let text_muted = Color32::from_rgb(154, 165, 180);
+
+        v.override_text_color = Some(text_primary);
+        v.warn_fg_color = Color32::from_rgb(251, 191, 36);
+        v.error_fg_color = Color32::from_rgb(248, 113, 113);
+        v.hyperlink_color = Color32::from_rgb(76, 194, 255);
+        v.striped = true;
+        v.slider_trailing_fill = true;
+
+        v.window_corner_radius = CornerRadius::same(4);
+        v.menu_corner_radius = CornerRadius::same(4);
+        v.window_stroke = Stroke::new(1.0_f32, border_inactive);
+
+        v.selection.bg_fill = active_blue;
+        v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+
+        v.widgets.noninteractive.bg_fill = Color32::from_rgb(32, 34, 39);
+        v.widgets.noninteractive.weak_bg_fill = Color32::from_rgb(36, 39, 46);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border_inactive);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text_muted);
+        v.widgets.noninteractive.corner_radius = radius;
+
+        v.widgets.inactive.bg_fill = Color32::from_rgb(44, 48, 56);
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(40, 44, 52);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border_inactive);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text_primary);
+        v.widgets.inactive.corner_radius = radius;
+
+        v.widgets.hovered.bg_fill = hover_fill;
+        v.widgets.hovered.weak_bg_fill = hover_fill;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, border_hover);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.1_f32, Color32::WHITE);
+        v.widgets.hovered.corner_radius = radius;
+        v.widgets.hovered.expansion = 0.0;
+
+        v.widgets.active.bg_fill = active_blue;
+        v.widgets.active.weak_bg_fill = active_blue;
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, border_hover);
+        v.widgets.active.fg_stroke = Stroke::new(1.2_f32, Color32::WHITE);
+        v.widgets.active.corner_radius = radius;
+        v.widgets.active.expansion = 0.0;
+
+        v.widgets.open.bg_fill = hover_fill;
+        v.widgets.open.weak_bg_fill = hover_fill;
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, border_hover);
+        v.widgets.open.fg_stroke = Stroke::new(1.1_f32, Color32::WHITE);
+        v.widgets.open.corner_radius = radius;
+
+        v
+    } else {
+        // Authentic Native Windows Light CAD Desktop Palette (Win32 / Windows 11)
+        let mut v = egui::Visuals::light();
+        v.panel_fill = Color32::from_rgb(243, 243, 243);      // #F3F3F3
+        v.window_fill = Color32::from_rgb(255, 255, 255);     // #FFFFFF
+        v.extreme_bg_color = Color32::from_rgb(255, 255, 255);// #FFFFFF
+        v.faint_bg_color = Color32::from_rgb(247, 249, 252);  // #F7F9FC
+        v.code_bg_color = Color32::from_rgb(240, 243, 247);   // #F0F3F7
+
+        let border_inactive = Color32::from_rgb(196, 202, 212); // #C4CAD4
+        let border_hover = Color32::from_rgb(0, 120, 215);      // #0078D7
+        let hover_fill = Color32::from_rgb(229, 241, 251);      // #E5F1FB
+        let active_blue = Color32::from_rgb(0, 103, 192);       // #0067C0
+        let open_fill = Color32::from_rgb(220, 235, 250);       // #DCEBFA
+        let text_primary = Color32::from_rgb(26, 29, 33);       // #1A1D21
+        let text_muted = Color32::from_rgb(90, 101, 119);       // #5A6577
+
+        v.override_text_color = Some(text_primary);
+        v.warn_fg_color = Color32::from_rgb(180, 83, 9);
+        v.error_fg_color = Color32::from_rgb(196, 43, 28);
+        v.hyperlink_color = active_blue;
+        v.striped = true;
+        v.slider_trailing_fill = true;
+
+        v.window_corner_radius = CornerRadius::same(4);
+        v.menu_corner_radius = CornerRadius::same(4);
+        v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(200, 205, 213));
+        v.window_shadow = egui::epaint::Shadow {
+            offset: [0, 3],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_black_alpha(30),
+        };
+        v.popup_shadow = egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 8,
+            spread: 0,
+            color: Color32::from_black_alpha(34),
+        };
+
+        v.selection.bg_fill = active_blue;
+        v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+
+        v.widgets.noninteractive.bg_fill = Color32::from_rgb(243, 243, 243);
+        v.widgets.noninteractive.weak_bg_fill = Color32::from_rgb(247, 249, 252);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(208, 215, 222));
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text_muted);
+        v.widgets.noninteractive.corner_radius = radius;
+
+        v.widgets.inactive.bg_fill = Color32::from_rgb(255, 255, 255);
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(249, 250, 251);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border_inactive);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text_primary);
+        v.widgets.inactive.corner_radius = radius;
+
+        v.widgets.hovered.bg_fill = hover_fill;
+        v.widgets.hovered.weak_bg_fill = hover_fill;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, border_hover);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(15, 23, 42));
+        v.widgets.hovered.corner_radius = radius;
+        v.widgets.hovered.expansion = 0.0;
+
+        v.widgets.active.bg_fill = Color32::from_rgb(212, 228, 247);
+        v.widgets.active.weak_bg_fill = Color32::from_rgb(212, 228, 247);
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(0, 90, 158));
+        v.widgets.active.fg_stroke = Stroke::new(1.2_f32, Color32::from_rgb(15, 23, 42));
+        v.widgets.active.corner_radius = radius;
+        v.widgets.active.expansion = 0.0;
+
+        v.widgets.open.bg_fill = open_fill;
+        v.widgets.open.weak_bg_fill = open_fill;
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, border_hover);
+        v.widgets.open.fg_stroke = Stroke::new(1.0_f32, text_primary);
+        v.widgets.open.corner_radius = radius;
+
+        v
+    };
+
+    style.visuals = visuals;
+    ctx.set_style(style);
+}
+
+fn nav_section_header(ui: &mut egui::Ui, title: &str, dark: bool) {
+    ui.add_space(6.0);
+    let col = if dark {
+        Color32::from_rgb(142, 154, 172)
+    } else {
+        Color32::from_rgb(90, 101, 119)
+    };
+    ui.label(
+        egui::RichText::new(title)
+            .size(10.0)
+            .strong()
+            .color(col),
+    );
+    ui.add_space(2.0);
+}
+
+fn nav_rail_item(ui: &mut egui::Ui, icon: &str, label: &str, active: bool, dark: bool) -> egui::Response {
+    let desired = Vec2::new(ui.available_width(), 30.0);
+    let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
+    let hovered = response.hovered();
+
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let radius = CornerRadius::same(3);
+
+        let (active_fill, active_border, accent_bar, hover_fill, hover_border, icon_col, text_col) = if dark {
+            (
+                Color32::from_rgba_unmultiplied(0, 120, 215, 55),
+                Color32::from_rgba_unmultiplied(76, 194, 255, 110),
+                Color32::from_rgb(76, 194, 255),
+                Color32::from_rgb(46, 51, 60),
+                Color32::from_rgb(66, 74, 88),
+                if active {
+                    Color32::from_rgb(76, 194, 255)
+                } else if hovered {
+                    Color32::from_rgb(232, 236, 242)
+                } else {
+                    Color32::from_rgb(154, 165, 180)
+                },
+                if active {
+                    Color32::WHITE
+                } else if hovered {
+                    Color32::from_rgb(241, 245, 249)
+                } else {
+                    Color32::from_rgb(206, 214, 224)
+                },
+            )
+        } else {
+            (
+                Color32::from_rgb(220, 235, 250), // #DCEBFA
+                Color32::from_rgb(168, 206, 240),
+                Color32::from_rgb(0, 103, 192),   // #0067C0 Windows Blue
+                Color32::from_rgb(229, 241, 251), // #E5F1FB
+                Color32::from_rgb(196, 218, 238),
+                if active {
+                    Color32::from_rgb(0, 103, 192)
+                } else if hovered {
+                    Color32::from_rgb(0, 90, 158)
+                } else {
+                    Color32::from_rgb(75, 85, 99)
+                },
+                if active {
+                    Color32::from_rgb(15, 23, 42)
+                } else {
+                    Color32::from_rgb(26, 29, 33)
+                },
+            )
+        };
+
+        if active {
+            painter.rect_filled(rect, radius, active_fill);
+            painter.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(1.0_f32, active_border),
+                StrokeKind::Inside,
+            );
+            // Crisp 3px Windows Blue left accent bar
+            let bar = Rect::from_min_max(
+                Pos2::new(rect.left() + 1.0, rect.top() + 5.0),
+                Pos2::new(rect.left() + 4.0, rect.bottom() - 5.0),
+            );
+            painter.rect_filled(bar, CornerRadius::same(1), accent_bar);
+        } else if hovered {
+            painter.rect_filled(rect, radius, hover_fill);
+            painter.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(1.0_f32, hover_border),
+                StrokeKind::Inside,
+            );
+        }
+
+        painter.text(
+            Pos2::new(rect.left() + 18.0, rect.center().y),
+            egui::Align2::CENTER_CENTER,
+            icon,
+            FontId::new(12.5, FontFamily::Proportional),
+            icon_col,
+        );
+        painter.text(
+            Pos2::new(rect.left() + 31.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            FontId::new(12.5, FontFamily::Proportional),
+            text_col,
+        );
+    }
+
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+impl eframe::App for AtolyeApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let now = ctx.input(|i| i.time);
+
+        let solved = self.state.poll_async_solver(now);
+        if solved || self.state.solver_busy || self.state.pending_solve_at.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(60));
+        }
+
+        if self.state.dark_theme != self.applied_dark_theme {
+            apply_windows_theme(ctx, self.state.dark_theme);
+            self.applied_dark_theme = self.state.dark_theme;
+        }
+        let dark = self.state.dark_theme;
+
+        // Global Ctrl+Z / Ctrl+Y / Ctrl+S + CAD shortcuts (only when no text input is focused)
+        let typing = ctx.wants_keyboard_input();
+        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Z)) {
+            self.state.undo(now);
+        }
+        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Y)) {
+            self.state.redo(now);
+        }
+        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::S)) {
+            self.state.save_active_project();
+            self.state.notify("Proje kaydedildi (Ctrl+S).", now);
+        }
+        if !typing && self.state.active_tab == AppTab::Designer {
+            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::A)) {
+                self.state.select_all_cabinets();
+                let n = self.state.selected_cabinet_count();
+                if n > 0 {
+                    self.state.notify(format!("{} mobilyanın tamamı seçildi (Ctrl+A).", n), now);
+                }
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.state.clear_selection();
+                self.p2.wall_start = None;
+                self.p2.ruler_start = None;
+                self.p2.ruler_end = None;
+                self.p2.marquee_start = None;
+                self.p2.marquee_end = None;
+                self.p2.ctx_open = false;
+                self.p2.corner_popup = None;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
+                self.state.delete_selected_items(now);
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::F) || i.key_pressed(egui::Key::Home)) {
+                fit_camera_to_scene(&mut self.vp, &self.state, 1.6);
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::X)) {
+                self.state.xray_doors = !self.state.xray_doors;
+                self.state.notify(
+                    if self.state.xray_doors { "İç Röntgen Modu AKTİF (X)." } else { "İç Röntgen Modu kapatıldı." },
+                    now,
+                );
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::S) && !i.modifiers.ctrl) {
+                self.state.snap_enabled = !self.state.snap_enabled;
+                self.state.notify(
+                    if self.state.snap_enabled { "Duvar/Köşe Snap AKTİF (S)." } else { "Serbest Yerleşim Modu (Snap Kapalı)." },
+                    now,
+                );
+            }
+        }
+
+        // Shell surface tokens
+        let menu_bg = if dark { Color32::from_rgb(38, 41, 48) } else { Color32::from_rgb(255, 255, 255) };
+        let chrome_bg = if dark { Color32::from_rgb(32, 34, 39) } else { Color32::from_rgb(243, 243, 243) };
+        let status_bg = if dark { Color32::from_rgb(30, 33, 38) } else { Color32::from_rgb(239, 239, 239) };
+        let divider_col = if dark { Color32::from_rgb(56, 62, 74) } else { Color32::from_rgb(208, 215, 222) };
+        let status_top_col = if dark { Color32::from_rgb(56, 62, 74) } else { Color32::from_rgb(200, 205, 213) };
+        let text_primary = if dark { Color32::from_rgb(232, 236, 242) } else { Color32::from_rgb(26, 29, 33) };
+        let text_muted = if dark { Color32::from_rgb(154, 165, 180) } else { Color32::from_rgb(90, 101, 119) };
+        let win_blue = if dark { Color32::from_rgb(76, 194, 255) } else { Color32::from_rgb(0, 103, 192) };
+
+        // 1. Native Windows Top Menu Bar
+        let menu_frame = egui::Frame::new()
+            .fill(menu_bg)
+            .inner_margin(Margin::symmetric(8, 2))
+            .stroke(Stroke::new(1.0_f32, divider_col));
+        egui::TopBottomPanel::top("win_menu_bar")
+            .exact_height(26.0)
+            .frame(menu_frame)
+            .show(ctx, |ui| {
+                egui::menu::bar(ui, |ui| {
+                    ui.menu_button("Dosya", |ui| {
+                        if ui.button("Yeni Proje").clicked() {
+                            self.create_new_project(now);
+                            ui.close_menu();
+                        }
+                        if ui.button("Kaydet  (Ctrl+S)").clicked() {
+                            self.state.save_active_project();
+                            self.state.notify("Proje kaydedildi.", now);
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("MCP Sunucusu (AI Bağlantısı)...").clicked() {
+                            self.show_mcp_dialog = true;
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Çıkış").clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("Düzenle", |ui| {
+                        if ui.button("Geri Al  (Ctrl+Z)").clicked() {
+                            self.state.undo(now);
+                            ui.close_menu();
+                        }
+                        if ui.button("İleri Al  (Ctrl+Y)").clicked() {
+                            self.state.redo(now);
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Tümünü Seç  (Ctrl+A)").clicked() {
+                            self.state.select_all_cabinets();
+                            ui.close_menu();
+                        }
+                        if ui.button("Seçimi Temizle  (Esc)").clicked() {
+                            self.state.clear_selection();
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Sil  (Del)").clicked() {
+                            self.state.delete_selected_items(now);
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("Görünüm", |ui| {
+                        for (idx, lbl) in [
+                            (0usize, "3D Görünüm"),
+                            (1usize, "3D + 2D Plan"),
+                            (2usize, "2D Plan"),
+                            (3usize, "2D Cephe"),
+                        ] {
+                            let checked = self.state.active_tab == AppTab::Designer && self.state.view_mode == idx;
+                            if ui.selectable_label(checked, lbl).clicked() {
+                                self.state.active_tab = AppTab::Designer;
+                                self.state.view_mode = idx;
+                                ui.close_menu();
+                            }
+                        }
+                        ui.separator();
+                        if ui.checkbox(&mut self.state.xray_doors, "İç Röntgen  (X)").changed() {
+                            ui.close_menu();
+                        }
+                        if ui.checkbox(&mut self.state.show_3d_gizmo, "3D Gizmo").changed() {
+                            ui.close_menu();
+                        }
+                        if ui.checkbox(&mut self.state.snap_enabled, "Duvar/Köşe Snap  (S)").changed() {
+                            ui.close_menu();
+                        }
+                        if self.state.explode_pct > 0.0
+                            && ui.button("Patlatılmış Görünüm Sıfırla").clicked()
+                        {
+                            self.state.explode_pct = 0.0;
+                            self.state.notify("Patlatılmış görünüm sıfırlandı.", now);
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        let theme_lbl = if self.state.dark_theme {
+                            "Tema: Windows Açık'a Geç"
+                        } else {
+                            "Tema: Windows Koyu'ya Geç"
+                        };
+                        if ui.button(theme_lbl).clicked() {
+                            self.state.dark_theme = !self.state.dark_theme;
+                            apply_windows_theme(ctx, self.state.dark_theme);
+                            self.applied_dark_theme = self.state.dark_theme;
+                            self.state.notify(
+                                if self.state.dark_theme {
+                                    "Windows Koyu CAD teması etkin."
+                                } else {
+                                    "Windows Açık CAD teması etkin."
+                                },
+                                now,
+                            );
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("Tasarım", |ui| {
+                        if ui.selectable_label(self.state.active_tab == AppTab::Designer, "Mekan & Dolap").clicked() {
+                            self.state.active_tab = AppTab::Designer;
+                            ui.close_menu();
+                        }
+                        if ui.selectable_label(self.state.active_tab == AppTab::CustomCad, "Özel Parça CAD").clicked() {
+                            self.state.active_tab = AppTab::CustomCad;
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        let auto_selected = self.state.active_tab == AppTab::Designer && self.state.left_tab == 2;
+                        if ui.selectable_label(auto_selected, "Oto Yerleşim (Mutfak / Gardırop)").clicked() {
+                            self.state.active_tab = AppTab::Designer;
+                            self.state.left_tab = 2;
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("İmalat & CNC", |ui| {
+                        if ui.button("Kesim Listesi").clicked() {
+                            self.state.active_tab = AppTab::Manufacturing;
+                            self.state.mfg_subtab = 1;
+                            ui.close_menu();
+                        }
+                        if ui.button("Plaka Nesting").clicked() {
+                            self.state.active_tab = AppTab::Manufacturing;
+                            self.state.mfg_subtab = 0;
+                            ui.close_menu();
+                        }
+                        if ui.button("CNC G-Kodu").clicked() {
+                            self.state.active_tab = AppTab::Manufacturing;
+                            self.state.mfg_subtab = 2;
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Modül İmalat Resimleri (Tekil Pafta)").clicked() {
+                            self.state.active_tab = AppTab::Manufacturing;
+                            self.state.mfg_subtab = 3;
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("Teklif & ERP", |ui| {
+                        for (tab, lbl) in [
+                            (AppTab::Dashboard, "Panel"),
+                            (AppTab::Quoting, "Teklif"),
+                        ] {
+                            if ui.selectable_label(self.state.active_tab == tab, lbl).clicked() {
+                                self.state.active_tab = tab;
+                                ui.close_menu();
+                            }
+                        }
+                        ui.separator();
+                        for (tab, lbl) in [
+                            (AppTab::Accounts, "Cariler"),
+                            (AppTab::Cash, "Kasa"),
+                            (AppTab::Inventory, "Stoklar"),
+                            (AppTab::Purchasing, "Satın Alma"),
+                            (AppTab::Employees, "Personel"),
+                            (AppTab::Settings, "Ayarlar"),
+                        ] {
+                            if ui.selectable_label(self.state.active_tab == tab, lbl).clicked() {
+                                self.state.active_tab = tab;
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                });
+            });
+
+        // 2. Clean Windows Project Toolbar
+        let top_frame = egui::Frame::new()
+            .fill(chrome_bg)
+            .inner_margin(Margin::symmetric(10, 5))
+            .stroke(Stroke::new(1.0_f32, divider_col));
+        egui::TopBottomPanel::top("top_bar")
+            .frame(top_frame)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    // Clean Windows Desktop Application Title Badge
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        ui.label(
+                            egui::RichText::new("▪")
+                                .size(14.5)
+                                .strong()
+                                .color(win_blue),
+                        );
+                        ui.label(
+                            egui::RichText::new("FurniCAD")
+                                .size(13.5)
+                                .strong()
+                                .color(text_primary),
+                        );
+                        ui.label(
+                            egui::RichText::new("CAD/CAM")
+                                .size(10.5)
+                                .strong()
+                                .color(text_muted),
+                        );
+                    });
+
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(2.0);
+
+                    // Crisp Project Selector Group
+                    ui.label(
+                        egui::RichText::new("Proje:")
+                            .size(12.0)
+                            .color(text_muted),
+                    );
+                    let cur_title = self
+                        .state
+                        .active_project()
+                        .map(|p| format!("{} — {}", p.code, p.title))
+                        .unwrap_or_else(|| "Proje Yok".into());
+                    let prev_idx = self.state.active_project_idx;
+                    egui::ComboBox::from_id_salt("top_proj_cb")
+                        .width(340.0)
+                        .selected_text(egui::RichText::new(cur_title).size(12.0).strong())
+                        .show_ui(ui, |ui| {
+                            for (i, p) in self.state.db.projects.iter().enumerate() {
+                                ui.selectable_value(
+                                    &mut self.state.active_project_idx,
+                                    i,
+                                    format!("{} — {}", p.code, p.title),
+                                );
+                            }
+                        });
+                    if self.state.active_project_idx != prev_idx {
+                        self.state.selected_drawing_cab_idx = 0;
+                        self.state.clear_selection();
+                        self.state.mark_dirty();
+                    }
+
+                    // Right-aligned desktop status strip
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let pill_bg = if dark { Color32::from_rgb(41, 44, 51) } else { Color32::WHITE };
+                        let dot_col = if dark { Color32::from_rgb(52, 211, 153) } else { Color32::from_rgb(16, 124, 16) };
+                        egui::Frame::new()
+                            .fill(pill_bg)
+                            .stroke(Stroke::new(1.0_f32, divider_col))
+                            .corner_radius(CornerRadius::same(3))
+                            .inner_margin(Margin::symmetric(7, 2))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    ui.label(egui::RichText::new("•").size(13.0).color(dot_col));
+                                    ui.label(egui::RichText::new("SQLite").size(11.0).color(text_muted));
+                                });
+                            })
+                            .response
+                            .on_hover_text("Yerel SQLite veritabanı bağlı ve otomatik senkronize");
+
+                        if self.state.active_tab == AppTab::Designer {
+                            ui.label(
+                                egui::RichText::new("Ctrl+Z/Y · Ctrl+S · F Odak · S Snap · X Röntgen")
+                                    .size(11.0)
+                                    .color(text_muted),
+                            );
+                        }
+                    });
+                });
+            });
+
+        // 3. Classic Windows Left Module Rail
+        let nav_frame = egui::Frame::new()
+            .fill(chrome_bg)
+            .inner_margin(Margin::symmetric(7, 8))
+            .stroke(Stroke::new(1.0_f32, divider_col));
+        egui::SidePanel::left("nav_panel")
+            .resizable(false)
+            .exact_width(164.0)
+            .frame(nav_frame)
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+
+                nav_section_header(ui, "TASARIM & ÜRETİM", dark);
+                let design_items = [
+                    (AppTab::Dashboard, "▪", "Panel & İş Emri"),
+                    (AppTab::Designer, "►", "Mekan & Dolap"),
+                    (AppTab::CustomCad, "+", "Özel Parça CAD"),
+                    (AppTab::Manufacturing, "»", "İmalat & CNC"),
+                    (AppTab::Quoting, "₺", "Teklif & Onay"),
+                ];
+                for (tab, icon, lbl) in design_items {
+                    if nav_rail_item(ui, icon, lbl, self.state.active_tab == tab, dark).clicked() {
+                        self.state.active_tab = tab;
+                    }
+                }
+
+                ui.add_space(6.0);
+                ui.separator();
+
+                nav_section_header(ui, "ATÖLYE ERP", dark);
+                let erp_items = [
+                    (AppTab::Accounts, "•", "Cariler"),
+                    (AppTab::Cash, "₺", "Kasa / Çek"),
+                    (AppTab::Inventory, "▪", "Stoklar"),
+                    (AppTab::Purchasing, "→", "Satın Alma"),
+                    (AppTab::Employees, "•", "Personel"),
+                    (AppTab::Settings, "±", "Ayarlar"),
+                ];
+                for (tab, icon, lbl) in erp_items {
+                    if nav_rail_item(ui, icon, lbl, self.state.active_tab == tab, dark).clicked() {
+                        self.state.active_tab = tab;
+                    }
+                }
+
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    let foot_bg = if dark { Color32::from_rgb(38, 41, 48) } else { Color32::from_rgb(235, 237, 240) };
+                    egui::Frame::new()
+                        .fill(foot_bg)
+                        .stroke(Stroke::new(1.0_f32, divider_col))
+                        .corner_radius(CornerRadius::same(3))
+                        .inner_margin(Margin::symmetric(8, 5))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                egui::RichText::new("FurniCAD v3.0 · Glow 3D")
+                                    .size(10.5)
+                                    .color(text_muted),
+                            );
+                        });
+                });
+            });
+
+        // 4. Persistent Bottom Classic Windows Status Bar
+        let status_frame = egui::Frame::new()
+            .fill(status_bg)
+            .inner_margin(Margin::symmetric(8, 3))
+            .stroke(Stroke::new(1.0_f32, status_top_col));
+        egui::TopBottomPanel::bottom("cad_bottom_status_bar")
+            .exact_height(30.0)
+            .frame(status_frame)
+            .show(ctx, |ui| {
+                render_bottom_status_bar(ui, &mut self.state);
+            });
+
+        // 5. Main Workspace
+        egui::CentralPanel::default().show(ctx, |ui| {
+            match self.state.active_tab {
+                AppTab::Dashboard => render_dashboard(ui, &mut self.state, now),
+                AppTab::Designer => render_designer(ui, &mut self.vp, &mut self.p2, &mut self.state, now),
+                AppTab::CustomCad => render_custom_cad(ui, &mut self.state, now),
+                AppTab::Manufacturing => render_manufacturing(ui, &mut self.state, now),
+                AppTab::Quoting => render_quoting(ui, &mut self.state, now),
+                AppTab::Accounts => render_accounts(ui, &mut self.state, now),
+                AppTab::Cash => render_cash(ui, &mut self.state, now),
+                AppTab::Inventory => render_inventory(ui, &mut self.state, now),
+                AppTab::Purchasing => render_purchasing(ui, &mut self.state, now),
+                AppTab::Employees => render_employees(ui, &mut self.state),
+                AppTab::Settings => render_settings(ui, &mut self.state, now),
+            }
+        });
+
+        // MCP Server Configuration & Tool Catalog Modal
+        if self.show_mcp_dialog {
+            let mut open = self.show_mcp_dialog;
+            let exe_path = std::env::current_exe()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| "AtolyeCAD.exe".to_string());
+            let db_path_display = self.state.db.db_path.replace('\\', "/");
+            let mut config_json = mcp::mcp_client_config_json(&exe_path, Some(&db_path_display));
+            let card_bg = if dark {
+                Color32::from_rgb(35, 38, 45)
+            } else {
+                Color32::from_rgb(248, 250, 252)
+            };
+
+            egui::Window::new("MCP Sunucusu (AI Bağlantısı)")
+                .open(&mut open)
+                .resizable(true)
+                .collapsible(false)
+                .default_width(680.0)
+                .default_height(560.0)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(
+                        egui::RichText::new(
+                            "FurniCAD dahili Model Context Protocol (MCP) JSON-RPC 2.0 stdio sunucusu ile AI ajanları projelerinizi okuyabilir, dolap ekleyip güncelleyebilir, kesim listesi ve CNC dosyalarını üretebilir.",
+                        )
+                        .size(12.0)
+                        .color(text_muted),
+                    );
+                    ui.add_space(6.0);
+
+                    egui::Frame::new()
+                        .fill(card_bg)
+                        .stroke(Stroke::new(1.0_f32, divider_col))
+                        .corner_radius(CornerRadius::same(4))
+                        .inner_margin(Margin::same(8))
+                        .show(ui, |ui| {
+                            egui::Grid::new("mcp_paths_grid")
+                                .num_columns(2)
+                                .spacing([10.0, 4.0])
+                                .show(ui, |ui| {
+                                    ui.label(egui::RichText::new("Komut:").strong().color(text_muted));
+                                    ui.label(
+                                        egui::RichText::new(format!("{} --mcp", exe_path))
+                                            .monospace()
+                                            .size(11.5)
+                                            .color(text_primary),
+                                    );
+                                    ui.end_row();
+
+                                    ui.label(egui::RichText::new("SQLite DB:").strong().color(text_muted));
+                                    ui.label(
+                                        egui::RichText::new(&db_path_display)
+                                            .monospace()
+                                            .size(11.5)
+                                            .color(text_primary),
+                                    );
+                                    ui.end_row();
+
+                                    ui.label(egui::RichText::new("Protokol:").strong().color(text_muted));
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "MCP JSON-RPC 2.0 (stdio) · {} v{} · 2024-11-05 / 2025-03-26",
+                                            mcp::MCP_SERVER_NAME,
+                                            mcp::MCP_SERVER_VERSION
+                                        ))
+                                        .size(11.5)
+                                        .color(text_primary),
+                                    );
+                                    ui.end_row();
+                                });
+                        });
+
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new("İstemci JSON Konfigürasyonu (mcpServers.furnicad)")
+                                .strong()
+                                .size(12.5)
+                                .color(text_primary),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("JSON Konfigürasyonu Kopyala").clicked() {
+                                ctx.copy_text(config_json.clone());
+                                self.state
+                                    .notify("MCP JSON konfigürasyonu panoya kopyalandı.", now);
+                            }
+                        });
+                    });
+                    ui.add_space(3.0);
+                    ui.add(
+                        egui::TextEdit::multiline(&mut config_json)
+                            .font(TextStyle::Monospace)
+                            .desired_rows(9)
+                            .desired_width(f32::INFINITY)
+                            .interactive(false),
+                    );
+
+                    ui.add_space(8.0);
+                    let mcp_tools = mcp::tool_catalog_summary();
+                    let mcp_resources = mcp::resource_catalog_summary();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Kullanılabilir MCP Araçları ({}) ve Kaynaklar ({})",
+                            mcp_tools.len(),
+                            mcp_resources.len()
+                        ))
+                        .strong()
+                        .size(12.5)
+                        .color(text_primary),
+                    );
+                    ui.add_space(3.0);
+
+                    egui::ScrollArea::vertical()
+                        .id_salt("mcp_tools_scroll")
+                        .max_height(210.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            egui::Grid::new("mcp_tools_table")
+                                .striped(true)
+                                .num_columns(2)
+                                .spacing([12.0, 5.0])
+                                .min_col_width(180.0)
+                                .show(ui, |ui| {
+                                    ui.label(egui::RichText::new("Araç / Kaynak").strong().color(win_blue));
+                                    ui.label(egui::RichText::new("Açıklama").strong().color(win_blue));
+                                    ui.end_row();
+
+                                    for (name, desc) in &mcp_tools {
+                                        ui.label(
+                                            egui::RichText::new(*name)
+                                                .monospace()
+                                                .size(11.5)
+                                                .strong()
+                                                .color(text_primary),
+                                        );
+                                        ui.label(egui::RichText::new(*desc).size(11.5).color(text_muted));
+                                        ui.end_row();
+                                    }
+
+                                    for (uri, desc) in &mcp_resources {
+                                        ui.label(
+                                            egui::RichText::new(*uri)
+                                                .monospace()
+                                                .size(11.5)
+                                                .color(win_blue),
+                                        );
+                                        ui.label(egui::RichText::new(*desc).size(11.5).color(text_muted));
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                });
+            self.show_mcp_dialog = open;
+        }
+
+        // Toast notification overlay (Native Windows Info Popup)
+        if let Some((msg, until)) = self.state.toast.clone() {
+            if now < until {
+                let toast_bg = if dark { Color32::from_rgb(41, 44, 51) } else { Color32::WHITE };
+                let toast_border = win_blue;
+                egui::Area::new(egui::Id::new("toast_area"))
+                    .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -38.0))
+                    .order(egui::Order::Foreground)
+                    .show(ctx, |ui| {
+                        egui::Frame::new()
+                            .fill(toast_bg)
+                            .stroke(Stroke::new(1.2_f32, toast_border))
+                            .corner_radius(CornerRadius::same(4))
+                            .shadow(egui::epaint::Shadow {
+                                offset: [0, 2],
+                                blur: 8,
+                                spread: 0,
+                                color: Color32::from_black_alpha(38),
+                            })
+                            .inner_margin(Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("•")
+                                            .size(13.0)
+                                            .color(win_blue),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(msg)
+                                            .size(12.0)
+                                            .strong()
+                                            .color(text_primary),
+                                    );
+                                });
+                            });
+                    });
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            } else {
+                self.state.toast = None;
+            }
+        }
+    }
+}
+
+fn resolve_db_path() -> String {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            return dir.join("atolye-cad-rust.sqlite").to_string_lossy().to_string();
+        }
+    }
+    "atolye-cad-rust.sqlite".into()
+}
+
+fn resolve_mcp_db_path(explicit_db: Option<String>) -> String {
+    if let Some(p) = explicit_db {
+        if !p.trim().is_empty() {
+            return p;
+        }
+    }
+    let cwd_db = PathBuf::from("atolye-cad-rust.sqlite");
+    if cwd_db.exists() {
+        return cwd_db.to_string_lossy().to_string();
+    }
+    resolve_db_path()
+}
+
+fn main() -> eframe::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--mcp-info") {
+        println!("{}", mcp::server_info_json());
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--mcp") {
+        let mut explicit_db: Option<String> = None;
+        let mut i = 0usize;
+        while i < args.len() {
+            if args[i] == "--db" {
+                if let Some(next) = args.get(i + 1) {
+                    explicit_db = Some(next.clone());
+                    i += 1;
+                }
+            } else if let Some(rest) = args[i].strip_prefix("--db=") {
+                explicit_db = Some(rest.to_string());
+            }
+            i += 1;
+        }
+        let db_path = resolve_mcp_db_path(explicit_db);
+        if let Err(e) = mcp::run_stdio_server(&db_path) {
+            eprintln!("[furnicad-mcp] kritik hata: {}", e);
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    let db_path = resolve_db_path();
+    let db = AppDatabase::open(&db_path).expect("SQLite veritabanı açılamadı");
+    let opts = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("FurniCAD — 3D Parametrik Mobilya CAD/CAM & Atölye ERP")
+            .with_inner_size([1480.0, 920.0])
+            .with_min_inner_size([1100.0, 680.0]),
+        renderer: eframe::Renderer::Glow,
+        depth_buffer: 24,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "AtolyeCAD Rust",
+        opts,
+        Box::new(move |cc| Ok(Box::new(AtolyeApp::new(cc, db)))),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::core::cabinet_engine::*;
+    use super::core::cam_export::*;
+    use super::core::cost_engine::*;
+    use super::core::kitchen_generator::*;
+    use super::core::material_resolver::*;
+    use super::core::room_engine::*;
+    use super::core::types::*;
+    use super::db::database::AppDatabase;
+    use super::ui::app_state::{RenderMode3D, Selection};
+    use super::ui::cad_camera::{CadCamera, ProjectionMode};
+    use super::ui::plan2d::select_cabinets_in_box;
+    use super::ui::viewport3d::{build_gl_scene, pick_3d, ray_aabb_intersect, screen_to_ray};
+    use eframe::egui::{Pos2, Rect, Vec2};
+    use glam::{Mat4, Vec3};
+
+    #[test]
+    fn test_raycast_3d_pick_cabinet_and_fixture() {
+        let mut design = RoomDesign {
+            width: 4000.0, depth: 3000.0, height: 2700.0, collision_enabled: true,
+            auto_trim: AutoTrimConfig::default(), ..RoomDesign::default()
+        };
+        create_room_template(&mut design, RoomShape::U, 4000.0, 3000.0, 2700.0);
+        let cab = create_cabinet_from_preset("c1", CabinetCategory::Base, 400.0, 75.0, "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08");
+        let bb = cabinet_world_aabb(&cab);
+        design.cabinets.push(cab);
+
+        let eye = Vec3::new(0.8, 0.5, 2.5);
+        let target = Vec3::new(0.8, 0.4, 0.35);
+        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+        let proj = Mat4::perspective_rh_gl(45.0_f32.to_radians(), 1.6, 0.05, 50.0);
+        let inv_vp = (proj * view).inverse();
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 500.0));
+        let ray = screen_to_ray(Pos2::new(400.0, 250.0), rect, inv_vp);
+        assert!(ray_aabb_intersect(&ray, &bb).is_some());
+        assert_eq!(pick_3d(&ray, &design), Selection::Cabinet("c1".into()));
+    }
+
+    #[test]
+    fn test_solid_collision_resolution() {
+        let mut design = RoomDesign {
+            width: 4000.0, depth: 3000.0, height: 2700.0, collision_enabled: true,
+            auto_trim: AutoTrimConfig::default(), ..RoomDesign::default()
+        };
+        create_room_template(&mut design, RoomShape::I, 4000.0, 3000.0, 2700.0);
+        let fixed = create_cabinet_from_preset("c_fixed", CabinetCategory::Base, 500.0, 75.0, "m", "m", "m", "b");
+        design.cabinets.push(fixed.clone());
+
+        // Attempt to place another base cabinet overlapping the fixed one
+        let mut moving = create_cabinet_from_preset("c_move", CabinetCategory::Base, 700.0, 75.0, "m", "m", "m", "b");
+        let res = resolve_cabinet_placement(&moving, &design, 150.0);
+        assert!(!res.collided_with.is_empty(), "Collision should be detected and resolved");
+        moving.x = res.x; moving.y = res.y; moving.z = res.z;
+        let bb1 = cabinet_world_aabb(&fixed);
+        let bb2 = cabinet_world_aabb(&moving);
+        assert!(!bb1.intersects(&bb2, 2.0), "Resolved base cabinets must NOT overlap");
+
+        // Upper cabinet above base cabinet must NOT collide
+        let wall = create_cabinet_from_preset("c_wall", CabinetCategory::Wall, 500.0, 75.0, "m", "m", "m", "b");
+        let res_w = resolve_cabinet_placement(&wall, &design, 150.0);
+        assert!(res_w.collided_with.is_empty(), "Upper wall cabinet should pass freely above base cabinet");
+
+        // Tall cabinet overlapping base cabinet MUST collide
+        let tall = create_cabinet_from_preset("c_tall", CabinetCategory::OvenTall, 700.0, 75.0, "m", "m", "m", "b");
+        let res_t = resolve_cabinet_placement(&tall, &design, 150.0);
+        assert!(!res_t.collided_with.is_empty(), "Tall cabinet must collide with base cabinet");
+    }
+
+    #[test]
+    fn test_interchangeable_convert_preserves_geometry_and_materials() {
+        let mut cab = create_cabinet_from_preset("c1", CabinetCategory::Base, 800.0, 75.0, "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08");
+        cab.width = 750.0;
+        cab.rotation_y = 90.0;
+        convert_cabinet_category(&mut cab, CabinetCategory::Drawer, Some(3));
+        assert_eq!(cab.category, CabinetCategory::Drawer);
+        assert_eq!(cab.drawer_count, 3);
+        assert_eq!(cab.door_count, 0);
+        assert_eq!(cab.width, 750.0);
+        assert_eq!(cab.x, 800.0);
+        assert_eq!(cab.z, 75.0);
+        assert_eq!(cab.rotation_y, 90.0);
+        assert_eq!(cab.front_material_id, "mat_antrasit_mdf");
+
+        convert_cabinet_category(&mut cab, CabinetCategory::Sink, None);
+        assert_eq!(cab.appliance, ApplianceType::Sink);
+        assert_eq!(cab.drawer_count, 0);
+        assert_eq!(cab.door_count, 2);
+    }
+
+    #[test]
+    fn test_wall_fixtures_and_utility_warnings() {
+        let mut design = RoomDesign {
+            width: 4200.0, depth: 3600.0, height: 2700.0, collision_enabled: true,
+            auto_trim: AutoTrimConfig::default(), ..RoomDesign::default()
+        };
+        create_room_template(&mut design, RoomShape::U, 4200.0, 3600.0, 2700.0);
+        assert!(design.fixtures.iter().any(|f| f.kind == WallFixtureKind::Window));
+        assert!(design.fixtures.iter().any(|f| f.kind == WallFixtureKind::GasPipeValve));
+        assert!(design.fixtures.iter().any(|f| f.kind == WallFixtureKind::WaterValve));
+        assert!(design.fixtures.iter().any(|f| f.kind == WallFixtureKind::ElectricalOutlet));
+        assert!(design.fixtures.iter().any(|f| f.kind == WallFixtureKind::CombiBoiler));
+
+        // Cabinet right in front of the gas valve at offset 1240mm, elev 1120mm
+        let tall = create_cabinet_from_preset("c_gas", CabinetCategory::Tall, 1000.0, 75.0, "m", "m", "m", "b");
+        let res = resolve_cabinet_placement(&tall, &design, 150.0);
+        assert!(!res.utility_warnings.is_empty(), "Tall cabinet blocking gas valve should emit a warning");
+    }
+
+    #[test]
+    fn test_manufacturing_cam_and_sqlite_erp_roundtrip() {
+        let tmp_db = std::env::temp_dir().join(format!("atolye_rust_test_{}.sqlite", gen_id("db")));
+        let mut db = AppDatabase::open(&tmp_db.to_string_lossy()).unwrap();
+        let prj = db.projects[0].clone();
+
+        // Corner L contour & sloped wardrobe & column notch
+        let lcab = create_cabinet_from_preset("lc", CabinetCategory::CornerLBase, 0.0, 0.0, "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08");
+        let (lparts, _, _, _) = generate_cabinet_parts(&lcab, &db.materials, &db.hardware, 0, None);
+        assert!(lparts.iter().any(|p| p.contour.len() == 6), "L-corner should produce 6-point contour");
+
+        let scab = create_cabinet_from_preset("sc", CabinetCategory::SlopedWardrobe, 0.0, 0.0, "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08");
+        let (sparts, _, _, _) = generate_cabinet_parts(&scab, &db.materials, &db.hardware, 0, None);
+        assert!(sparts.iter().any(|p| !p.contour.is_empty()), "Sloped wardrobe should produce angled contour");
+
+        // Bundle, nesting (both modes), DXF, GRBL & Mach3 G-Code
+        for mode in [NestingMode::MaxRects, NestingMode::Guillotine] {
+            let bundle = build_manufacturing_bundle(&prj, &db.materials, &db.bands, &db.hardware, &db.settings, mode);
+            assert_eq!(bundle.nesting.unplaced_count, 0, "All parts including masif table must nest");
+            assert!(bundle.cost.countertop_cost > 0.0);
+            let sh = &bundle.nesting.sheets[0];
+            for i in 0..sh.placements.len() {
+                for j in (i + 1)..sh.placements.len() {
+                    let a = &sh.placements[i];
+                    let b = &sh.placements[j];
+                    let ov = !(a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5);
+                    assert!(!ov, "Nested parts must not overlap");
+                }
+            }
+            let dxf = export_sheet_dxf(sh);
+            assert!(dxf.contains("EOF") && dxf.contains("POLYLINE"));
+            let (gc_grbl, _, _) = export_sheet_gcode(sh, &db.tools, &CncSettings { post_processor: 0, ..Default::default() });
+            assert!(gc_grbl.contains("GRBL") && gc_grbl.contains("M30"));
+            let (gc_mach, _, _) = export_sheet_gcode(sh, &db.tools, &CncSettings { post_processor: 1, ..Default::default() });
+            assert!(gc_mach.contains("MACH3") && gc_mach.contains("M6"));
+        }
+
+        // Approve & send to production SQLite roundtrip
+        let res = db.approve_and_send_to_production(&prj.id, NestingMode::MaxRects);
+        assert!(res.is_some());
+        let (ded, _) = res.unwrap();
+        assert!(ded > 0);
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn test_3d_render_modes_geometry() {
+        let tmp_db = std::env::temp_dir().join(format!("atolye_rust_modes_{}.sqlite", gen_id("db")));
+        let db = AppDatabase::open(&tmp_db.to_string_lossy()).unwrap();
+        let prj = &db.projects[0];
+        let eye = Vec3::new(4.0, 2.6, 5.0);
+        let vp = Mat4::perspective_rh_gl(45.0_f32.to_radians(), 1.6, 0.05, 80.0)
+            * Mat4::look_at_rh(eye, Vec3::new(1.8, 0.9, 1.0), Vec3::Y);
+
+        let s_wire = build_gl_scene(&prj.design, &db.materials, &db.hardware, vp, eye, RenderMode3D::Wireframe, 38.0, 0.0, false, true, true, &Selection::None, &[], &[], None, &Selection::None, false);
+        assert!(s_wire.opaque_verts.is_empty(), "Wireframe must have no opaque faces");
+        assert!(!s_wire.line_verts.is_empty(), "Wireframe must emit lines");
+
+        let s_cad = build_gl_scene(&prj.design, &db.materials, &db.hardware, vp, eye, RenderMode3D::ShadedEdges, 38.0, 0.0, false, true, true, &Selection::None, &[], &[], None, &Selection::None, false);
+        assert!(!s_cad.opaque_verts.is_empty(), "CAD mode must have shaded faces");
+        assert!(!s_cad.line_verts.is_empty(), "CAD mode must have edge lines");
+
+        let s_solid = build_gl_scene(&prj.design, &db.materials, &db.hardware, vp, eye, RenderMode3D::Solid, 38.0, 0.0, false, true, true, &Selection::None, &[], &[], None, &Selection::None, false);
+        assert!(!s_solid.opaque_verts.is_empty(), "Solid mode must have opaque faces");
+        assert!(s_solid.line_verts.len() < s_cad.line_verts.len() / 4, "Solid mode must NOT emit object wireframe edges");
+
+        let s_studio = build_gl_scene(&prj.design, &db.materials, &db.hardware, vp, eye, RenderMode3D::StudioRender, 38.0, 0.0, false, true, true, &Selection::None, &[], &[], None, &Selection::None, false);
+        assert!(!s_studio.opaque_verts.is_empty(), "StudioRender must have opaque faces");
+        assert!(!s_studio.shadow_verts.is_empty(), "StudioRender must emit floor shadows");
+        assert!(s_studio.line_verts.is_empty(), "StudioRender must have zero wireframe lines when nothing is selected");
+        assert!(s_studio.sky_top.is_some(), "StudioRender must have a sky gradient backdrop");
+
+        // X-Ray mode must emit transparent verts for closed doors/drawers
+        let s_xray = build_gl_scene(&prj.design, &db.materials, &db.hardware, vp, eye, RenderMode3D::Solid, 38.0, 0.0, true, true, true, &Selection::None, &[], &[], None, &Selection::None, false);
+        assert!(s_xray.transparent_verts.len() > s_solid.transparent_verts.len(), "X-Ray mode must make doors translucent");
+
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn test_cad_camera_pan_zoom_and_projection() {
+        let mut cam = CadCamera::default();
+        cam.yaw = 0.0;
+        cam.pitch = 0.25;
+        cam.distance = 5.0;
+        cam.target = Vec3::new(2.0, 1.0, 1.0);
+
+        // Positive wheel ticks = zoom in (distance decreases), target pulls toward cursor hit
+        let hit = Vec3::new(3.0, 1.0, 1.0);
+        cam.zoom_toward_point(1.0, Some(hit));
+        assert!(cam.distance < 5.0, "Positive wheel scroll must zoom IN");
+        assert!(cam.target.x > 2.0, "Zoom-to-cursor must pull target toward cursor hit point");
+
+        // Inverted wheel ticks = zoom out
+        let d_before = cam.distance;
+        cam.invert_zoom = true;
+        cam.zoom_toward_point(1.0, Some(hit));
+        assert!(cam.distance > d_before, "Inverted wheel scroll must zoom OUT on positive ticks");
+
+        // Screen-plane pan: dragging right (+X) moves target left (-X), dragging down (+Y) moves target up (+Y)
+        let t0 = cam.target;
+        cam.pan_px(Vec2::new(100.0, 100.0), 600.0);
+        assert!(cam.target.x < t0.x, "Dragging right must pan scene right (target moves -right)");
+        assert!(cam.target.y > t0.y, "Dragging down must pan scene down (target moves +up)");
+
+        // Orthographic projection matrix is invertible and raycastable
+        cam.projection = ProjectionMode::Orthographic;
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        let ray = cam.screen_to_ray(Pos2::new(400.0, 300.0), rect);
+        assert!(ray.dir.length() > 0.99, "Orthographic center ray must be normalized");
+    }
+
+    #[test]
+    fn test_wall_corner_detection_and_corner_snapping() {
+        let mut design = RoomDesign {
+            width: 4000.0, depth: 3000.0, height: 2700.0, collision_enabled: true,
+            auto_trim: AutoTrimConfig::default(), ..RoomDesign::default()
+        };
+        create_room_template(&mut design, RoomShape::U, 4000.0, 3000.0, 2700.0);
+        let corners = detect_wall_corners(&design);
+        let inner_90: Vec<&WallCorner> = corners
+            .iter()
+            .filter(|c| c.is_inner_corner && (85.0..=95.0).contains(&c.angle_deg))
+            .collect();
+        assert_eq!(inner_90.len(), 2, "U-room must detect 2 inner 90-degree corners");
+
+        // Top-left corner at (75, 75) -> rotation 0; Top-right corner at (3925, 75) -> rotation 270
+        let tl = inner_90.iter().find(|c| c.inner_pt.x < 500.0).expect("Top-left corner");
+        assert!((tl.inner_pt.x - 75.0).abs() < 2.0 && (tl.inner_pt.y - 75.0).abs() < 2.0);
+        assert!((tl.corner_rotation_y - 0.0).abs() < 1.0);
+
+        let tr = inner_90.iter().find(|c| c.inner_pt.x > 3000.0).expect("Top-right corner");
+        assert!((tr.inner_pt.x - 3925.0).abs() < 2.0 && (tr.inner_pt.y - 75.0).abs() < 2.0);
+        assert!((tr.corner_rotation_y - 270.0).abs() < 1.0);
+
+        // Snap an L-Corner Base cabinet near top-right corner
+        let mut lcab = create_cabinet_from_preset("lc_tr", CabinetCategory::CornerLBase, 3700.0, 150.0, "m", "m", "m", "b");
+        let res = resolve_cabinet_placement(&lcab, &design, 150.0);
+        assert!(res.snapped_corner_id.is_some(), "L-corner cabinet must snap magnetically to wall corner");
+        assert!((res.x - 3925.0).abs() < 2.0 && (res.z - 75.0).abs() < 2.0);
+        assert!((res.rotation_y - 270.0).abs() < 1.0);
+        lcab.x = res.x; lcab.z = res.z; lcab.rotation_y = res.rotation_y;
+        design.cabinets.push(lcab);
+
+        // Place a regular Base cabinet on Left Wall (w3) near top-left corner: must NOT clip past z=75!
+        let mut left_cab = create_cabinet_from_preset("c_left", CabinetCategory::Base, 110.0, 200.0, "m", "m", "m", "b");
+        left_cab.rotation_y = 90.0;
+        let res_l = resolve_cabinet_placement(&left_cab, &design, 200.0);
+        left_cab.x = res_l.x; left_cab.z = res_l.z; left_cab.rotation_y = res_l.rotation_y;
+        let lbb = cabinet_world_aabb(&left_cab);
+        assert!(lbb.min_x >= 74.0, "Left-wall cabinet must stay inside left wall inner face (x>=75), got {}", lbb.min_x);
+        assert!(lbb.min_z >= 74.0, "Left-wall cabinet must stop flush at top wall inner face (z>=75), got {}", lbb.min_z);
+    }
+
+    #[test]
+    fn test_plan2d_box_multi_selection_and_group_move() {
+        let mut design = RoomDesign {
+            width: 4000.0, depth: 3000.0, height: 2700.0, collision_enabled: true,
+            auto_trim: AutoTrimConfig::default(), ..RoomDesign::default()
+        };
+        create_room_template(&mut design, RoomShape::I, 4000.0, 3000.0, 2700.0);
+        let c1 = create_cabinet_from_preset("c1", CabinetCategory::Base, 200.0, 75.0, "m", "m", "m", "b"); // x: 200..1000
+        let c2 = create_cabinet_from_preset("c2", CabinetCategory::Base, 1000.0, 75.0, "m", "m", "m", "b"); // x: 1000..1800
+        let c3 = create_cabinet_from_preset("c3", CabinetCategory::Base, 2600.0, 75.0, "m", "m", "m", "b"); // x: 2600..3400
+        design.cabinets.extend([c1, c2, c3]);
+
+        // Window select (crossing=false): box x=[150..1200] fully contains c1 only, NOT c2
+        let win = select_cabinets_in_box(&design, 150.0, 50.0, 1200.0, 700.0, false);
+        assert_eq!(win, vec!["c1".to_string()]);
+
+        // Crossing select (crossing=true): same box intersects BOTH c1 and c2
+        let crs = select_cabinets_in_box(&design, 150.0, 50.0, 1200.0, 700.0, true);
+        assert_eq!(crs, vec!["c1".to_string(), "c2".to_string()]);
+
+        // Group move c1+c2 by (+300, +200): must move cleanly together without colliding with each other!
+        let base = vec![("c1".into(), 200.0, 75.0), ("c2".into(), 1000.0, 75.0)];
+        let (moved, warn) = resolve_multi_cabinet_move(&design, &crs, &base, 300.0, 200.0);
+        assert!(warn.is_none());
+        assert_eq!(moved[0], ("c1".into(), 500.0, 275.0));
+        assert_eq!(moved[1], ("c2".into(), 1300.0, 275.0));
+    }
+
+    #[test]
+    fn test_auto_kitchen_generator_l_and_u_rooms() {
+        for shape in [RoomShape::I, RoomShape::L, RoomShape::U] {
+            let mut design = RoomDesign {
+                width: 4200.0, depth: 3400.0, height: 2700.0, collision_enabled: true,
+                auto_trim: AutoTrimConfig::default(), ..RoomDesign::default()
+            };
+            create_room_template(&mut design, shape, 4200.0, 3400.0, 2700.0);
+            let cfg = KitchenGeneratorConfig::default();
+            let cabs = generate_kitchen_layout(&design, &cfg);
+            assert!(cabs.len() >= 5, "Generator should populate cabinets for {:?}", shape);
+            assert!(cabs.iter().any(|c| c.category == CabinetCategory::Sink), "Must include Sink");
+            assert!(cabs.iter().any(|c| c.category == CabinetCategory::Hob), "Must include Hob");
+            if matches!(shape, RoomShape::L | RoomShape::U) {
+                assert!(
+                    cabs.iter().any(|c| c.category == CabinetCategory::CornerLBase),
+                    "L/U room must automatically place L-Corner Base cabinets"
+                );
+            }
+            // Verify zero overlapping cabinets in 3D!
+            for i in 0..cabs.len() {
+                for j in (i + 1)..cabs.len() {
+                    let b1 = cabinet_world_aabb(&cabs[i]);
+                    let b2 = cabinet_world_aabb(&cabs[j]);
+                    assert!(
+                        !b1.intersects(&b2, 5.0),
+                        "Generated cabinets {} and {} overlapped in {:?}",
+                        cabs[i].name, cabs[j].name, shape
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_material_diagnostics_and_one_click_remap() {
+        let tmp_db = std::env::temp_dir().join(format!("atolye_rust_matdiag_{}.sqlite", gen_id("db")));
+        let db = AppDatabase::open(&tmp_db.to_string_lossy()).unwrap();
+        let mut prj = db.projects[0].clone();
+        // Inject an unmapped stock material ID into first cabinet
+        prj.design.cabinets[0].front_material_id = "mat_missing_ceviz_18".into();
+        let bundle = build_manufacturing_bundle(&prj, &db.materials, &db.bands, &db.hardware, &db.settings, NestingMode::MaxRects);
+        let diags = diagnose_project_materials(&prj.design, &bundle, &db.materials);
+        let unmapped = diags
+            .iter()
+            .find(|d| matches!(&d.status, MaterialStatus::Unmapped { missing_id } if missing_id == "mat_missing_ceviz_18"))
+            .expect("Unmapped material MUST be surfaced in diagnostics");
+        assert!(!unmapped.suggested_replacements.is_empty(), "Must suggest matching-thickness stock replacements");
+
+        let replacement = unmapped.suggested_replacements[0].clone();
+        let changed = remap_material_in_design(&mut prj.design, "mat_missing_ceviz_18", &replacement);
+        assert!(changed >= 1);
+
+        let bundle2 = build_manufacturing_bundle(&prj, &db.materials, &db.bands, &db.hardware, &db.settings, NestingMode::MaxRects);
+        let diags2 = diagnose_project_materials(&prj.design, &bundle2, &db.materials);
+        assert!(
+            !diags2.iter().any(|d| matches!(d.status, MaterialStatus::Unmapped { .. })),
+            "After 1-click remap, zero unmapped materials should remain"
+        );
+
+        // Verify tier-scoped styling only changes matching tier
+        let upper_cnt = apply_tier_style(&mut prj.design, StyleTier::Upper, None, Some("mat_mese_mdf"), None, None, None);
+        assert!(upper_cnt > 0);
+        for c in &prj.design.cabinets {
+            if c.category.is_wall_hung() {
+                assert_eq!(c.front_material_id, "mat_mese_mdf");
+            }
+        }
+
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+}

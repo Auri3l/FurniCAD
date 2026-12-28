@@ -1,0 +1,25 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# Local machine-specific Cargo config (e.g., custom target-dir)
+.cargo/config.toml
+
+# Compiled binaries & debug symbols
+AtolyeCAD.exe
+*.exe
+*.pdb
+*.dll
+
+# Local SQLite databases & user data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Logs & OS junk
+*.log
+*.tmp
+*.bak
+Thumbs.db
+.DS_Store

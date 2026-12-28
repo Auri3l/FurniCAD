@@ -1,0 +1,24 @@
+[package]
+name = "atolye-cad"
+version = "3.0.0"
+edition = "2021"
+description = "AtolyeCAD Rust Edition — 3D Raycast CAD/CAM, Solid Collision, MEP Wall Fixtures & Workshop ERP"
+
+[[bin]]
+name = "atolye-cad"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "persistence"] }
+glam = "0.29"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = "0.15"
+chrono = "0.4"
+png = "0.18"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
