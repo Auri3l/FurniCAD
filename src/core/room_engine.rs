@@ -1,3 +1,4 @@
+use super::i18n::{is_en, tr};
 use super::types::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,14 +310,14 @@ pub fn create_room_template(design: &mut RoomDesign, shape: RoomShape, w: f32, d
         }
     }
 
-    // Default realistic Turkish kitchen MEP fixtures (window, gas pipe+valve, water valve, outlet, combi)
+    // Default realistic kitchen MEP fixtures (window, gas pipe+valve, water valve, outlet, combi)
     if let Some(w_win) = design.walls.iter().find(|x| x.id == "w2").or_else(|| design.walls.first()) {
         let len = wall_length(w_win);
         design.fixtures.push(WallFixture {
             id: "fx_win_1".into(),
             wall_id: w_win.id.clone(),
             kind: WallFixtureKind::Window,
-            name: "Mutfak Penceresi".into(),
+            name: tr("Mutfak Penceresi", "Kitchen Window").into(),
             offset_mm: ((len - 1300.0) * 0.5).max(300.0),
             elevation_mm: 950.0,
             width_mm: 1300.0_f32.min(len - 400.0).max(600.0),
@@ -330,7 +331,7 @@ pub fn create_room_template(design: &mut RoomDesign, shape: RoomShape, w: f32, d
             id: "fx_water_1".into(),
             wall_id: w1.id.clone(),
             kind: WallFixtureKind::WaterValve,
-            name: "Evye Su & Gider Çıkışı".into(),
+            name: tr("Evye Su & Gider Çıkışı", "Sink Water & Drain Outlet").into(),
             offset_mm: 340.0,
             elevation_mm: 520.0,
             width_mm: 280.0,
@@ -342,7 +343,7 @@ pub fn create_room_template(design: &mut RoomDesign, shape: RoomShape, w: f32, d
             id: "fx_gas_1".into(),
             wall_id: w1.id.clone(),
             kind: WallFixtureKind::GasPipeValve,
-            name: "Doğalgaz Borusu & Sarı Vana".into(),
+            name: tr("Doğalgaz Borusu & Sarı Vana", "Gas Pipe & Yellow Shutoff Valve").into(),
             offset_mm: 1240.0,
             elevation_mm: 1120.0,
             width_mm: 120.0,
@@ -354,7 +355,7 @@ pub fn create_room_template(design: &mut RoomDesign, shape: RoomShape, w: f32, d
             id: "fx_el_1".into(),
             wall_id: w1.id.clone(),
             kind: WallFixtureKind::ElectricalOutlet,
-            name: "Tezgah Üstü Priz".into(),
+            name: tr("Tezgah Üstü Priz", "Countertop Electrical Outlet").into(),
             offset_mm: 1520.0,
             elevation_mm: 1080.0,
             width_mm: 90.0,
@@ -367,7 +368,7 @@ pub fn create_room_template(design: &mut RoomDesign, shape: RoomShape, w: f32, d
                 id: "fx_combi_1".into(),
                 wall_id: w1.id.clone(),
                 kind: WallFixtureKind::CombiBoiler,
-                name: "Yoğuşmalı Kombi".into(),
+                name: tr("Yoğuşmalı Kombi", "Condensing Combi Boiler").into(),
                 offset_mm: design.width - 620.0,
                 elevation_mm: 1320.0,
                 width_mm: 440.0,
@@ -774,7 +775,7 @@ pub fn create_room_with_corner_angle(
                 id: "fx_water_1".into(),
                 wall_id: w1.id.clone(),
                 kind: WallFixtureKind::WaterValve,
-                name: "Evye Su & Gider Çıkışı".into(),
+                name: tr("Evye Su & Gider Çıkışı", "Sink Water & Drain Outlet").into(),
                 offset_mm: (len1 * 0.28).clamp(250.0, (len1 - 400.0).max(250.0)).round(),
                 elevation_mm: 520.0,
                 width_mm: 280.0,
@@ -786,7 +787,7 @@ pub fn create_room_with_corner_angle(
                 id: "fx_el_1".into(),
                 wall_id: w1.id.clone(),
                 kind: WallFixtureKind::ElectricalOutlet,
-                name: "Tezgah Üstü Priz".into(),
+                name: tr("Tezgah Üstü Priz", "Countertop Electrical Outlet").into(),
                 offset_mm: (len1 * 0.62).clamp(400.0, (len1 - 200.0).max(400.0)).round(),
                 elevation_mm: 1080.0,
                 width_mm: 90.0,
@@ -804,7 +805,7 @@ pub fn create_room_with_corner_angle(
                 id: "fx_win_1".into(),
                 wall_id: w_side.id.clone(),
                 kind: WallFixtureKind::Window,
-                name: "Mutfak Penceresi".into(),
+                name: tr("Mutfak Penceresi", "Kitchen Window").into(),
                 offset_mm: ((len_s - win_w) * 0.5).max(200.0).round(),
                 elevation_mm: 950.0,
                 width_mm: win_w,
@@ -1528,7 +1529,11 @@ pub fn resolve_cabinet_placement(
                     let rdiff = ((orot - res.rotation_y + 540.0) % 360.0 - 180.0).abs();
                     if rdiff > 45.0 && res.corner_hint.is_none() {
                         res.corner_hint = Some(
-                            "Köşe teması algılandı — bu köşeye L-Köşe dolap ekleyebilirsiniz.".into(),
+                            tr(
+                                "Köşe teması algılandı — bu köşeye L-Köşe dolap ekleyebilirsiniz.",
+                                "Corner contact detected — you can place an L-Corner cabinet in this corner.",
+                            )
+                            .into(),
                         );
                     }
                 }
@@ -1789,13 +1794,24 @@ pub fn resolve_cabinet_placement(
         if let Some(wall) = design.walls.iter().find(|w| w.id == fx.wall_id) {
             let fbox = wall_fixture_world_box(fx, wall, rcx, rcz);
             if final_bb.intersects(&fbox.aabb, 4.0) {
-                let msg = match fx.kind {
-                    WallFixtureKind::GasPipeValve => format!("{} önünde (erişim/vana dikkat!)", fx.name),
-                    WallFixtureKind::WaterValve => format!("{} önünde (tesisat uyumu)", fx.name),
-                    WallFixtureKind::Window => format!("{} önünü kapatıyor!", fx.name),
-                    WallFixtureKind::Door => format!("{} geçişini kapatıyor!", fx.name),
-                    WallFixtureKind::CombiBoiler => format!("{} ile çakışıyor!", fx.name),
-                    WallFixtureKind::ElectricalOutlet => format!("{} arkasında kalıyor", fx.name),
+                let msg = if is_en() {
+                    match fx.kind {
+                        WallFixtureKind::GasPipeValve => format!("In front of {} (check gas valve access!)", fx.name),
+                        WallFixtureKind::WaterValve => format!("In front of {} (plumbing alignment)", fx.name),
+                        WallFixtureKind::Window => format!("Blocking {}!", fx.name),
+                        WallFixtureKind::Door => format!("Blocking {} clearance!", fx.name),
+                        WallFixtureKind::CombiBoiler => format!("Clashing with {}!", fx.name),
+                        WallFixtureKind::ElectricalOutlet => format!("Covering {}", fx.name),
+                    }
+                } else {
+                    match fx.kind {
+                        WallFixtureKind::GasPipeValve => format!("{} önünde (erişim/vana dikkat!)", fx.name),
+                        WallFixtureKind::WaterValve => format!("{} önünde (tesisat uyumu)", fx.name),
+                        WallFixtureKind::Window => format!("{} önünü kapatıyor!", fx.name),
+                        WallFixtureKind::Door => format!("{} geçişini kapatıyor!", fx.name),
+                        WallFixtureKind::CombiBoiler => format!("{} ile çakışıyor!", fx.name),
+                        WallFixtureKind::ElectricalOutlet => format!("{} arkasında kalıyor", fx.name),
+                    }
                 };
                 res.utility_warnings.push(msg);
             }
@@ -1822,7 +1838,7 @@ pub fn reconcile_cabinet_after_edit(
     Some(res)
 }
 
-/// Builds a concise Turkish status notice when `reconcile_cabinet_after_edit` automatically
+/// Builds a localized status notice when `reconcile_cabinet_after_edit` automatically
 /// repositions a cabinet or resolves a clash / utility overlap.
 pub fn placement_reconcile_notice(
     old_pos: (f32, f32, f32),
@@ -1832,19 +1848,39 @@ pub fn placement_reconcile_notice(
         || (res.y - old_pos.1).abs() > 0.5
         || (res.z - old_pos.2).abs() > 0.5;
     if !res.collided_with.is_empty() {
-        Some(format!(
-            "Çarpışma çözüldü ({}) — mobilya yeni konumuna taşındı ({:.0}, {:.0}).",
-            res.collided_with.join(", "),
-            res.x,
-            res.z
-        ))
+        Some(if is_en() {
+            format!(
+                "Clash resolved ({}) — cabinet moved to ({:.0}, {:.0}).",
+                res.collided_with.join(", "),
+                res.x,
+                res.z
+            )
+        } else {
+            format!(
+                "Çarpışma çözüldü ({}) — mobilya yeni konumuna taşındı ({:.0}, {:.0}).",
+                res.collided_with.join(", "),
+                res.x,
+                res.z
+            )
+        })
     } else if moved {
-        Some(format!(
-            "Yerleşim güncellendi — mobilya yeni konumuna taşındı ({:.0}, {:.0}).",
-            res.x, res.z
-        ))
+        Some(if is_en() {
+            format!(
+                "Placement updated — cabinet moved to ({:.0}, {:.0}).",
+                res.x, res.z
+            )
+        } else {
+            format!(
+                "Yerleşim güncellendi — mobilya yeni konumuna taşındı ({:.0}, {:.0}).",
+                res.x, res.z
+            )
+        })
     } else if !res.utility_warnings.is_empty() {
-        Some(format!("Tesisat Uyarısı: {}", res.utility_warnings.join(" | ")))
+        Some(if is_en() {
+            format!("Utility Warning: {}", res.utility_warnings.join(" | "))
+        } else {
+            format!("Tesisat Uyarısı: {}", res.utility_warnings.join(" | "))
+        })
     } else {
         None
     }
@@ -1895,7 +1931,11 @@ pub fn resolve_multi_cabinet_move(
                 for (oname, obb) in &non_selected {
                     if bb.intersects(obb, 1.5) {
                         blocked = true;
-                        warning = Some(format!("Toplu taşıma çarpışması: {}", oname));
+                        warning = Some(if is_en() {
+                            format!("Multi-move collision: {}", oname)
+                        } else {
+                            format!("Toplu taşıma çarpışması: {}", oname)
+                        });
                         break;
                     }
                 }

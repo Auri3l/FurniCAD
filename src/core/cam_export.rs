@@ -1,3 +1,4 @@
+use super::i18n::tr;
 use super::types::*;
 use std::fmt::Write;
 
@@ -145,7 +146,10 @@ pub fn export_sheet_gcode(sheet: &NestedSheet, tools: &[CncTool], cfg: &CncSetti
 
 pub fn export_cutlist_csv(parts: &[CutPart]) -> String {
     let clean = |v: &str| v.replace(';', ",").replace(['\r', '\n'], " ");
-    let mut s = String::from("\u{FEFF}Kod;Modul;Parca;Malzeme;Kalinlik;Net Boy;Net En;Kesim Boy;Kesim En;Adet;Ust Bant;Alt Bant;Sol Bant;Sag Bant;Delik;Not\n");
+    let mut s = String::from(tr(
+        "\u{FEFF}Kod;Modul;Parca;Malzeme;Kalinlik;Net Boy;Net En;Kesim Boy;Kesim En;Adet;Ust Bant;Alt Bant;Sol Bant;Sag Bant;Delik;Not\n",
+        "\u{FEFF}Code;Module;Part;Material;Thickness;Net Length;Net Width;Cut Length;Cut Width;Qty;Top Band;Bottom Band;Left Band;Right Band;Drills;Notes\n",
+    ));
     for p in parts {
         let _ = writeln!(s, "{};{};{};{};{:.1};{:.1};{:.1};{:.1};{:.1};{};{:.1};{:.1};{:.1};{:.1};{};{}",
             clean(&p.code), clean(&p.module_name), clean(&p.name), clean(&p.material_name), p.thickness,

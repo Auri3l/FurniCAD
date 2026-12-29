@@ -1,5 +1,6 @@
 use super::app_state::{AppState, AppTab};
 use crate::core::cam_export::{export_cutlist_csv, export_sheet_dxf, export_sheet_gcode};
+use crate::core::i18n::{is_en, tr};
 use crate::core::material_resolver::MaterialStatus;
 use crate::core::module_drawing::{
     build_module_drawing_spec, export_all_module_drawings_html, export_module_drawing_dxf,
@@ -58,10 +59,10 @@ fn edge_band_color_and_width(mm: f32, dark: bool) -> (Color32, f32) {
 
 fn edge_band_compact_summary(eb: &EdgeBandingSpec) -> String {
     let edges = [
-        ("Ü", eb.top),
-        ("A", eb.bottom),
-        ("S", eb.left),
-        ("G", eb.right),
+        (tr("Ü", "T"), eb.top),
+        (tr("A", "B"), eb.bottom),
+        (tr("S", "L"), eb.left),
+        (tr("G", "R"), eb.right),
     ];
     let active: Vec<String> = edges
         .iter()
@@ -138,12 +139,21 @@ fn draw_edge_banding_diagram(
     }
 
     let grain_lbl = match grain {
-        GrainDirection::Length => "Boyuna (Uzunluk)",
-        GrainDirection::Width => "Enine (Genişlik)",
-        GrainDirection::None => "Serbest",
+        GrainDirection::Length => tr("Boyuna (Uzunluk)", "Lengthwise"),
+        GrainDirection::Width => tr("Enine (Genişlik)", "Crosswise"),
+        GrainDirection::None => tr("Serbest", "Free"),
     };
     let hover = if eb.top <= 0.0 && eb.bottom <= 0.0 && eb.left <= 0.0 && eb.right <= 0.0 {
-        format!("PVC Kenar Bandı: Yok\nDesen Yönü: {}", grain_lbl)
+        if is_en() {
+            format!("PVC Edge Band: None\nGrain Direction: {}", grain_lbl)
+        } else {
+            format!("PVC Kenar Bandı: Yok\nDesen Yönü: {}", grain_lbl)
+        }
+    } else if is_en() {
+        format!(
+            "PVC Edge Band (4 Edges)\nTop: {:.1} mm | Bottom: {:.1} mm\nLeft: {:.1} mm | Right: {:.1} mm\nGrain Direction: {}",
+            eb.top, eb.bottom, eb.left, eb.right, grain_lbl
+        )
     } else {
         format!(
             "PVC Kenar Bandı (4 Kenar)\nÜst: {:.1} mm | Alt: {:.1} mm\nSol: {:.1} mm | Sağ: {:.1} mm\nDesen Yönü: {}",
@@ -155,25 +165,31 @@ fn draw_edge_banding_diagram(
 
 fn drilling_type_label(t: DrillingType) -> &'static str {
     match t {
-        DrillingType::MinifixCam => "Minifix Gövde",
-        DrillingType::MinifixPin => "Minifix Pimi",
-        DrillingType::Dowel => "Kavela",
-        DrillingType::ShelfPin => "Raf Pimi",
-        DrillingType::HingeCup => "Menteşe Tası",
-        DrillingType::HingeScrew => "Menteşe Vidası",
-        DrillingType::DrawerSlide => "Çekmece Rayı",
-        DrillingType::Handle => "Kulp Deliği",
-        DrillingType::Groove => "Arkalık Kanalı",
+        DrillingType::MinifixCam => tr("Minifix Gövde", "Minifix Cam"),
+        DrillingType::MinifixPin => tr("Minifix Pimi", "Minifix Pin"),
+        DrillingType::Dowel => tr("Kavela", "Dowel"),
+        DrillingType::ShelfPin => tr("Raf Pimi", "Shelf Pin"),
+        DrillingType::HingeCup => tr("Menteşe Tası", "Hinge Cup"),
+        DrillingType::HingeScrew => tr("Menteşe Vidası", "Hinge Screw"),
+        DrillingType::DrawerSlide => tr("Çekmece Rayı", "Drawer Slide"),
+        DrillingType::Handle => tr("Kulp Deliği", "Handle Bore"),
+        DrillingType::Groove => tr("Arkalık Kanalı", "Back Groove"),
     }
 }
 
 fn trigger_workshop_pack_export(st: &mut AppState, now: f64) {
     let Some(prj) = st.active_project().cloned() else {
-        st.notify("Aktif proje bulunamadı.", now);
+        st.notify(
+            tr("Aktif proje bulunamadı.", "No active project found."),
+            now,
+        );
         return;
     };
     let Some(folder) = rfd::FileDialog::new()
-        .set_title("Atölye Paketi Klasörü Seçin")
+        .set_title(tr(
+            "Atölye Paketi Klasörü Seçin",
+            "Select Workshop Pack Folder",
+        ))
         .pick_folder()
     else {
         return;
@@ -189,25 +205,39 @@ fn trigger_workshop_pack_export(st: &mut AppState, now: f64) {
         &st.cnc_settings,
     );
     if summary.errors.is_empty() {
-        st.notify(
+        let msg = if is_en() {
+            format!(
+                "Workshop pack exported ({} files, {} sheets, {} blueprints) -> {}",
+                summary.file_count,
+                summary.sheet_count,
+                summary.module_drawing_count,
+                summary.folder.display()
+            )
+        } else {
             format!(
                 "Atölye paketi dışa aktarıldı ({} dosya, {} plaka, {} modül resmi) -> {}",
                 summary.file_count,
                 summary.sheet_count,
                 summary.module_drawing_count,
                 summary.folder.display()
-            ),
-            now,
-        );
+            )
+        };
+        st.notify(msg, now);
     } else {
-        st.notify(
+        let msg = if is_en() {
+            format!(
+                "Workshop pack partially exported ({} files, {} errors).",
+                summary.file_count,
+                summary.errors.len()
+            )
+        } else {
             format!(
                 "Atölye paketi kısmen aktarıldı ({} dosya, {} hata).",
                 summary.file_count,
                 summary.errors.len()
-            ),
-            now,
-        );
+            )
+        };
+        st.notify(msg, now);
     }
 }
 
@@ -264,10 +294,18 @@ fn render_material_safety_gate(
 
     let mut summary_bits = Vec::new();
     if unmapped_cnt > 0 {
-        summary_bits.push(format!("{} eşleşmeyen (katalogda yok)", unmapped_cnt));
+        summary_bits.push(if is_en() {
+            format!("{} unmapped (not in catalog)", unmapped_cnt)
+        } else {
+            format!("{} eşleşmeyen (katalogda yok)", unmapped_cnt)
+        });
     }
     if out_of_stock_cnt > 0 {
-        summary_bits.push(format!("{} stoksuz", out_of_stock_cnt));
+        summary_bits.push(if is_en() {
+            format!("{} out of stock", out_of_stock_cnt)
+        } else {
+            format!("{} stoksuz", out_of_stock_cnt)
+        });
     }
 
     let mut open_resolver = false;
@@ -279,19 +317,24 @@ fn render_material_safety_gate(
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.vertical(|ui| {
-                    ui.colored_label(
-                        title_col,
-                        egui::RichText::new(format!(
+                    let gate_hdr = if is_en() {
+                        format!(
+                            "! Material Safety Gate: {} SKU(s) flagged",
+                            summary_bits.join(" · ")
+                        )
+                    } else {
+                        format!(
                             "! Malzeme Güvenlik Kapısı: {} SKU tespit edildi",
                             summary_bits.join(" · ")
-                        ))
-                        .strong(),
-                    );
+                        )
+                    };
+                    ui.colored_label(title_col, egui::RichText::new(gate_hdr).strong());
                     ui.colored_label(
                         body_col,
-                        egui::RichText::new(
+                        egui::RichText::new(tr(
                             "Eşleşmemiş plakaların kesimi veya sıfır stok düşümü önlenmiştir.",
-                        )
+                            "Cutting unmapped sheets or deducting zero-stock items is blocked by default.",
+                        ))
                         .small(),
                     );
                 });
@@ -299,9 +342,12 @@ fn render_material_safety_gate(
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("! Malzemeleri Çözümle ->")
-                                    .strong()
-                                    .color(Color32::WHITE),
+                                egui::RichText::new(tr(
+                                    "! Malzemeleri Çözümle ->",
+                                    "! Resolve Materials ->",
+                                ))
+                                .strong()
+                                .color(Color32::WHITE),
                             )
                             .fill(btn_bg),
                         )
@@ -314,7 +360,10 @@ fn render_material_safety_gate(
             ui.add_space(3.0_f32);
             ui.checkbox(
                 &mut allow_override,
-                "Eksik/stoksuz malzemelere rağmen yine de devam et",
+                tr(
+                    "Eksik/stoksuz malzemelere rağmen yine de devam et",
+                    "Proceed anyway despite missing/out-of-stock materials",
+                ),
             );
         });
 
@@ -346,16 +395,16 @@ fn render_cutlist_table_rows(
         .spacing([12.0_f32, 5.0_f32])
         .show(ui, |ui| {
             for h in [
-                "Kod",
-                "Modül",
-                "Parça",
-                "Malzeme",
-                "Kal.",
-                "Net (mm)",
-                "Kesim (mm)",
-                "Adet",
-                "PVC Bant (4 Kenar)",
-                "Delik",
+                tr("Kod", "Code"),
+                tr("Modül", "Module"),
+                tr("Parça", "Part"),
+                tr("Malzeme", "Material"),
+                tr("Kal.", "Thk."),
+                tr("Net (mm)", "Net (mm)"),
+                tr("Kesim (mm)", "Cut (mm)"),
+                tr("Adet", "Qty"),
+                tr("PVC Bant (4 Kenar)", "PVC Band (4-Edge)"),
+                tr("Delik", "Drills"),
                 "3D",
             ] {
                 ui.strong(h);
@@ -440,14 +489,22 @@ fn render_cutlist_table_rows(
                     .count();
                 let drill_cnt = p.ops.len().saturating_sub(groove_cnt);
                 if groove_cnt > 0 {
-                    row_hovered |= ui.label(format!("{}D / {}K", drill_cnt, groove_cnt)).hovered();
+                    let op_txt = if is_en() {
+                        format!("{}D / {}G", drill_cnt, groove_cnt)
+                    } else {
+                        format!("{}D / {}K", drill_cnt, groove_cnt)
+                    };
+                    row_hovered |= ui.label(op_txt).hovered();
                 } else {
                     row_hovered |= ui.label(format!("{}", drill_cnt)).hovered();
                 }
 
                 let btn_3d = ui
-                    .small_button("👁 3D")
-                    .on_hover_text("Bu parçanın dolabını 3D sahnede seç ve vurgula");
+                    .small_button("3D")
+                    .on_hover_text(tr(
+                        "Bu parçanın dolabını 3D sahnede seç ve vurgula",
+                        "Select and highlight this part's cabinet in 3D",
+                    ));
                 row_hovered |= btn_3d.hovered();
                 if btn_3d.clicked() && !p.module_id.is_empty() {
                     out.goto_3d = Some((p.module_id.clone(), p.name.clone()));
@@ -473,36 +530,67 @@ pub fn render_manufacturing(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     }
     let mut workshop_pack_clicked = false;
     ui.horizontal_wrapped(|ui| {
-        ui.heading("İmalat, Nesting & CNC CAM");
+        ui.heading(tr(
+            "İmalat, Nesting & CNC CAM",
+            "Manufacturing, Nesting & CNC CAM",
+        ));
         ui.separator();
-        ui.selectable_value(&mut st.mfg_subtab, 0, "Plaka Yerleşimi");
-        ui.selectable_value(&mut st.mfg_subtab, 1, "Kesim Listesi");
-        ui.selectable_value(&mut st.mfg_subtab, 2, "CNC DXF / G-Kodu");
-        ui.selectable_value(&mut st.mfg_subtab, 3, "Modül İmalat Resimleri");
+        ui.selectable_value(
+            &mut st.mfg_subtab,
+            0,
+            tr("Plaka Yerleşimi", "Sheet Nesting"),
+        );
+        ui.selectable_value(&mut st.mfg_subtab, 1, tr("Kesim Listesi", "Cutlist"));
+        ui.selectable_value(
+            &mut st.mfg_subtab,
+            2,
+            tr("CNC DXF / G-Kodu", "CNC DXF / G-Code"),
+        );
+        ui.selectable_value(
+            &mut st.mfg_subtab,
+            3,
+            tr("Modül İmalat Resimleri", "Module Blueprints"),
+        );
         ui.separator();
         let prev_mode = st.nesting_mode;
         ui.selectable_value(&mut st.nesting_mode, NestingMode::MaxRects, "MaxRects");
-        ui.selectable_value(&mut st.nesting_mode, NestingMode::Guillotine, "Giyotin");
+        ui.selectable_value(
+            &mut st.nesting_mode,
+            NestingMode::Guillotine,
+            tr("Giyotin", "Guillotine"),
+        );
         if st.nesting_mode != prev_mode {
             st.mark_dirty();
             st.ensure_bundle();
-            st.notify("Nesting yeniden hesaplandı.", now);
+            st.notify(
+                tr("Nesting yeniden hesaplandı.", "Nesting recalculated."),
+                now,
+            );
         }
         ui.separator();
         let dark = ui.visuals().dark_mode;
         let pack_btn_bg = if dark { Color32::from_rgb(0, 120, 215) } else { Color32::from_rgb(0, 103, 192) };
         let tip = if export_allowed {
-            "Kesim Listesi CSV, Teklif HTML, Etiketler HTML, Modül İmalat Resimleri ve tüm plakaların DXF + G-Kodu (.nc) dosyalarını tek klasöre aktarır."
+            tr(
+                "Kesim Listesi CSV, Teklif HTML, Etiketler HTML, Modül İmalat Resimleri ve tüm plakaların DXF + G-Kodu (.nc) dosyalarını tek klasöre aktarır.",
+                "Exports Cutlist CSV, Quote HTML, Labels HTML, Module Blueprints, and all sheet DXF + G-Code (.nc) files into one folder.",
+            )
         } else {
-            "Eşleşmeyen veya stoksuz malzemeler var. Önce malzemeleri çözümleyin ya da yukarıdaki onay kutusunu işaretleyin."
+            tr(
+                "Eşleşmeyen veya stoksuz malzemeler var. Önce malzemeleri çözümleyin ya da yukarıdaki onay kutusunu işaretleyin.",
+                "Unmapped or out-of-stock materials detected. Resolve them first or check the override box above.",
+            )
         };
         if ui
             .add_enabled(
                 export_allowed,
                 egui::Button::new(
-                    egui::RichText::new("Atölye Paketi Dışa Aktar")
-                        .strong()
-                        .color(Color32::WHITE),
+                    egui::RichText::new(tr(
+                        "Atölye Paketi Dışa Aktar",
+                        "Export Workshop Pack",
+                    ))
+                    .strong()
+                    .color(Color32::WHITE),
                 )
                 .fill(pack_btn_bg),
             )
@@ -519,7 +607,7 @@ pub fn render_manufacturing(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     ui.separator();
 
     if st.bundle.nesting.sheets.is_empty() && st.mfg_subtab != 1 && st.mfg_subtab != 3 {
-        ui.label("Yerleşecek parça bulunamadı.");
+        ui.label(tr("Yerleşecek parça bulunamadı.", "No parts found to nest."));
         return;
     }
     if !st.bundle.nesting.sheets.is_empty()
@@ -549,19 +637,30 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
     // Global metrics bar + Labels PDF button
     ui.horizontal_wrapped(|ui| {
-        ui.label(format!(
-            "Toplam Plaka: {} | Ort. Verim: %{:.1} | Ort. Fire: %{:.1} | Yerleşmeyen: {}",
-            st.bundle.nesting.sheets.len(),
-            st.bundle.nesting.avg_utilization_pct,
-            st.bundle.nesting.avg_waste_pct,
-            st.bundle.nesting.unplaced_count
-        ));
+        let global_stats = if is_en() {
+            format!(
+                "Total Sheets: {} | Avg. Yield: {:.1}% | Avg. Waste: {:.1}% | Unplaced: {}",
+                st.bundle.nesting.sheets.len(),
+                st.bundle.nesting.avg_utilization_pct,
+                st.bundle.nesting.avg_waste_pct,
+                st.bundle.nesting.unplaced_count
+            )
+        } else {
+            format!(
+                "Toplam Plaka: {} | Ort. Verim: %{:.1} | Ort. Fire: %{:.1} | Yerleşmeyen: {}",
+                st.bundle.nesting.sheets.len(),
+                st.bundle.nesting.avg_utilization_pct,
+                st.bundle.nesting.avg_waste_pct,
+                st.bundle.nesting.unplaced_count
+            )
+        };
+        ui.label(global_stats);
         ui.separator();
-        if ui.button("🏷 Etiket PDF").clicked() {
+        if ui.button(tr("Etiket PDF", "Labels PDF")).clicked() {
             if let (Some(prj), Some(path)) = (
                 st.active_project(),
                 rfd::FileDialog::new()
-                    .set_file_name("etiketler.pdf")
+                    .set_file_name(tr("etiketler.pdf", "part_labels.pdf"))
                     .add_filter("PDF", &["pdf"])
                     .save_file(),
             ) {
@@ -569,9 +668,12 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                 let ok = export_html_to_pdf(&html, &path);
                 st.notify(
                     if ok {
-                        "Etiket PDF kaydedildi."
+                        tr("Etiket PDF kaydedildi.", "Part labels PDF saved.")
                     } else {
-                        "PDF oluşturulamadı (Edge kontrol edin)."
+                        tr(
+                            "PDF oluşturulamadı (Edge kontrol edin).",
+                            "Failed to generate PDF (check Edge).",
+                        )
                     },
                     now,
                 );
@@ -582,10 +684,17 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     // Sheet selector pills
     ui.horizontal_wrapped(|ui| {
         for (i, sh) in st.bundle.nesting.sheets.iter().enumerate() {
-            let lbl = format!(
-                "#{} {} ({:.0}mm · %{:.0})",
-                sh.sheet_index, sh.material_name, sh.thickness, sh.utilization_pct
-            );
+            let lbl = if is_en() {
+                format!(
+                    "#{} {} ({:.0}mm · {:.0}%)",
+                    sh.sheet_index, sh.material_name, sh.thickness, sh.utilization_pct
+                )
+            } else {
+                format!(
+                    "#{} {} ({:.0}mm · %{:.0})",
+                    sh.sheet_index, sh.material_name, sh.thickness, sh.utilization_pct
+                )
+            };
             if ui
                 .selectable_value(&mut st.selected_sheet_idx, i, lbl)
                 .clicked()
@@ -630,33 +739,45 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(format!(
-                    "Plaka #{} — {} ({:.0}×{:.0}×{:.0} mm)",
-                    sh.sheet_index, sh.material_name, sh.sheet_width, sh.sheet_height, sh.thickness
+                    "{} #{} — {} ({:.0}×{:.0}×{:.0} mm)",
+                    tr("Plaka", "Sheet"),
+                    sh.sheet_index,
+                    sh.material_name,
+                    sh.sheet_width,
+                    sh.sheet_height,
+                    sh.thickness
                 ));
                 ui.separator();
-                ui.colored_label(
-                    util_col,
-                    egui::RichText::new(format!(
-                        "Verim: %{:.1} ({:.2} m²)",
-                        sh.utilization_pct, used_area_m2
-                    ))
-                    .strong(),
-                );
+                let yield_lbl = if is_en() {
+                    format!("Yield: {:.1}% ({:.2} m²)", sh.utilization_pct, used_area_m2)
+                } else {
+                    format!("Verim: %{:.1} ({:.2} m²)", sh.utilization_pct, used_area_m2)
+                };
+                ui.colored_label(util_col, egui::RichText::new(yield_lbl).strong());
                 ui.separator();
-                ui.colored_label(
-                    waste_col,
-                    format!("Fire: %{:.1} ({:.2} m²)", sh.waste_pct, waste_area_m2),
-                );
+                let waste_lbl = if is_en() {
+                    format!("Waste: {:.1}% ({:.2} m²)", sh.waste_pct, waste_area_m2)
+                } else {
+                    format!("Fire: %{:.1} ({:.2} m²)", sh.waste_pct, waste_area_m2)
+                };
+                ui.colored_label(waste_col, waste_lbl);
                 ui.separator();
-                ui.colored_label(
-                    muted_col,
+                let meta_lbl = if is_en() {
+                    format!(
+                        "Parts: {} | Kerf: {:.1}mm | Trim: {:.0}mm",
+                        sh.placements.len(),
+                        sh.kerf,
+                        sh.trim_margin
+                    )
+                } else {
                     format!(
                         "Parça: {} | Bıçak: {:.1}mm | Kenar Payı: {:.0}mm",
                         sh.placements.len(),
                         sh.kerf,
                         sh.trim_margin
-                    ),
-                );
+                    )
+                };
+                ui.colored_label(muted_col, meta_lbl);
                 ui.separator();
                 // Compact inline utilization bar
                 let (bar_rect, _) =
@@ -709,33 +830,39 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(
                     legend_rot_col,
-                    egui::RichText::new("↻90°").strong().small(),
+                    egui::RichText::new("R90°").strong().small(),
                 );
                 ui.colored_label(
                     muted_col,
-                    egui::RichText::new(": Plakada verim için 90° döndürülmüş parça (suyolu serbest)").small(),
+                    egui::RichText::new(tr(
+                        ": Plakada verim için 90° döndürülmüş parça (suyolu serbest)",
+                        ": Rotated 90° on sheet for optimal yield (free grain)",
+                    ))
+                    .small(),
                 );
                 ui.separator();
                 ui.colored_label(
                     legend_groove_col,
-                    egui::RichText::new("━━").strong().small(),
+                    egui::RichText::new("——").strong().small(),
                 );
                 ui.colored_label(
                     muted_col,
-                    egui::RichText::new("Yeşil çizgi: Arkalık kanalı (CNC)").small(),
+                    egui::RichText::new(tr(
+                        "Yeşil çizgi: Arkalık kanalı (CNC)",
+                        "Green line: Back panel groove (CNC)",
+                    ))
+                    .small(),
                 );
                 ui.separator();
-                ui.colored_label(
-                    legend_drill_col,
-                    egui::RichText::new("●").small(),
-                );
-                ui.colored_label(
-                    legend_hinge_col,
-                    egui::RichText::new("●").small(),
-                );
+                ui.colored_label(legend_drill_col, egui::RichText::new("•").strong());
+                ui.colored_label(legend_hinge_col, egui::RichText::new("•").strong());
                 ui.colored_label(
                     muted_col,
-                    egui::RichText::new("Kırmızı/Turuncu nokta: Minifix / Menteşe / Raf pimi deliği").small(),
+                    egui::RichText::new(tr(
+                        "Kırmızı/Turuncu nokta: Minifix / Menteşe / Raf pimi deliği",
+                        "Red/Orange dot: Minifix / Hinge / Shelf pin bore",
+                    ))
+                    .small(),
                 );
             });
         });
@@ -935,7 +1062,7 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
             if pr.width() > 38.0 && pr.height() > 22.0 {
                 let rot_mark = if p.rotated {
-                    if pr.width() > 58.0 { " ↻90°" } else { " 90°" }
+                    if pr.width() > 58.0 { " R90°" } else { " 90°" }
                 } else {
                     ""
                 };
@@ -958,27 +1085,47 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     .count();
                 let drill_n = hp.ops.len().saturating_sub(groove_n);
                 let orient_line = if hp.rotated {
-                    "Yerleşim: 90° döndürüldü (fireyi azaltmak için)"
+                    tr(
+                        "Yerleşim: 90° döndürüldü (fireyi azaltmak için)",
+                        "Orientation: Rotated 90° (for lower waste)",
+                    )
                 } else {
-                    "Yerleşim: Normal (0°)"
+                    tr("Yerleşim: Normal (0°)", "Orientation: Normal (0°)")
                 };
                 let cnc_line = if hp.ops.is_empty() {
-                    String::from("CNC: Delik/kanal yok")
+                    tr("CNC: Delik/kanal yok", "CNC: No drills/grooves").to_string()
+                } else if is_en() {
+                    format!("CNC: {} drills, {} grooves", drill_n, groove_n)
                 } else {
                     format!("CNC: {} delik, {} kanal", drill_n, groove_n)
                 };
-                let tip = format!(
-                    "{} — {}\nÖlçü: {:.1} × {:.1} mm (Kal. {:.0} mm)\n{}\nKonum: X {:.0}, Y {:.0} mm\n{}",
-                    hp.part_code,
-                    hp.part_name,
-                    hp.width,
-                    hp.height,
-                    hp.thickness,
-                    orient_line,
-                    hp.x,
-                    hp.y,
-                    cnc_line
-                );
+                let tip = if is_en() {
+                    format!(
+                        "{} — {}\nSize: {:.1} × {:.1} mm (Thk. {:.0} mm)\n{}\nPosition: X {:.0}, Y {:.0} mm\n{}",
+                        hp.part_code,
+                        hp.part_name,
+                        hp.width,
+                        hp.height,
+                        hp.thickness,
+                        orient_line,
+                        hp.x,
+                        hp.y,
+                        cnc_line
+                    )
+                } else {
+                    format!(
+                        "{} — {}\nÖlçü: {:.1} × {:.1} mm (Kal. {:.0} mm)\n{}\nKonum: X {:.0}, Y {:.0} mm\n{}",
+                        hp.part_code,
+                        hp.part_name,
+                        hp.width,
+                        hp.height,
+                        hp.thickness,
+                        orient_line,
+                        hp.x,
+                        hp.y,
+                        cnc_line
+                    )
+                };
                 resp.clone().on_hover_text_at_pointer(tip);
             }
         }
@@ -1015,13 +1162,13 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                             ui.horizontal(|ui| {
                                 ui.colored_label(
                                     accent_col,
-                                    egui::RichText::new(format!("🔍 {}", placed.part_code))
+                                    egui::RichText::new(format!("[{}]", placed.part_code))
                                         .strong(),
                                 );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if ui.small_button("✕").clicked() {
+                                        if ui.small_button("x").clicked() {
                                             inspect.selected_part_idx = None;
                                         }
                                     },
@@ -1040,41 +1187,44 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                                 .num_columns(2)
                                 .spacing([8.0_f32, 4.0_f32])
                                 .show(ui, |ui| {
-                                    ui.label("Yerleşim:");
+                                    ui.label(tr("Yerleşim:", "Placement:"));
                                     ui.strong(format!(
                                         "{:.1} × {:.1} mm{}",
                                         placed.width,
                                         placed.height,
                                         if placed.rotated {
-                                            " (↻90° döndürüldü)"
+                                            tr(" (R90° döndürüldü)", " (R90° rotated)")
                                         } else {
                                             " (0°)"
                                         }
                                     ))
                                     .on_hover_text(if placed.rotated {
-                                        "Yerleşim: 90° döndürüldü (fireyi azaltmak için)"
+                                        tr(
+                                            "Yerleşim: 90° döndürüldü (fireyi azaltmak için)",
+                                            "Orientation: Rotated 90° (for lower waste)",
+                                        )
                                     } else {
-                                        "Yerleşim: Normal (0°)"
+                                        tr("Yerleşim: Normal (0°)", "Orientation: Normal (0°)")
                                     });
                                     ui.end_row();
 
-                                    ui.label("Konum (X, Y):");
+                                    ui.label(tr("Konum (X, Y):", "Position (X, Y):"));
                                     ui.monospace(format!("{:.1}, {:.1} mm", placed.x, placed.y));
                                     ui.end_row();
 
-                                    ui.label("Kalınlık:");
+                                    ui.label(tr("Kalınlık:", "Thickness:"));
                                     ui.label(format!("{:.0} mm", placed.thickness));
                                     ui.end_row();
 
                                     if let Some(cp) = cut_info {
-                                        ui.label("Net Ölçü:");
+                                        ui.label(tr("Net Ölçü:", "Net Size:"));
                                         ui.label(format!(
                                             "{:.1} × {:.1} mm",
                                             cp.net_length, cp.net_width
                                         ));
                                         ui.end_row();
 
-                                        ui.label("Kesim Ölçü:");
+                                        ui.label(tr("Kesim Ölçü:", "Cut Size:"));
                                         ui.label(format!(
                                             "{:.1} × {:.1} mm",
                                             cp.cut_length, cp.cut_width
@@ -1084,7 +1234,7 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                                 });
 
                             ui.separator();
-                            ui.strong("PVC Kenar Bandı (4 Kenar)");
+                            ui.strong(tr("PVC Kenar Bandı (4 Kenar)", "PVC Edge Band (4 Edges)"));
                             if let Some(cp) = cut_info {
                                 let eb = &cp.edge_banding;
                                 ui.horizontal(|ui| {
@@ -1095,20 +1245,37 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                                         Vec2::new(66.0_f32, 34.0_f32),
                                     );
                                     ui.vertical(|ui| {
-                                        ui.small(format!(
-                                            "Üst: {:.1}mm  Alt: {:.1}mm",
-                                            eb.top, eb.bottom
-                                        ));
-                                        ui.small(format!(
-                                            "Sol: {:.1}mm  Sağ: {:.1}mm",
-                                            eb.left, eb.right
-                                        ));
+                                        ui.small(if is_en() {
+                                            format!(
+                                                "Top: {:.1}mm  Btm: {:.1}mm",
+                                                eb.top, eb.bottom
+                                            )
+                                        } else {
+                                            format!(
+                                                "Üst: {:.1}mm  Alt: {:.1}mm",
+                                                eb.top, eb.bottom
+                                            )
+                                        });
+                                        ui.small(if is_en() {
+                                            format!(
+                                                "Left: {:.1}mm  Right: {:.1}mm",
+                                                eb.left, eb.right
+                                            )
+                                        } else {
+                                            format!(
+                                                "Sol: {:.1}mm  Sağ: {:.1}mm",
+                                                eb.left, eb.right
+                                            )
+                                        });
                                     });
                                 });
                             } else {
                                 ui.colored_label(
                                     muted_col,
-                                    "Kenar bandı bilgisi bulunamadı.",
+                                    tr(
+                                        "Kenar bandı bilgisi bulunamadı.",
+                                        "Edge banding info not available.",
+                                    ),
                                 );
                             }
 
@@ -1119,14 +1286,18 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                                 .filter(|o| o.op_type == DrillingType::Groove)
                                 .count();
                             let drill_n = placed.ops.len().saturating_sub(groove_n);
-                            ui.strong(format!(
-                                "CNC İşlemleri ({} delik, {} kanal)",
-                                drill_n, groove_n
-                            ));
+                            ui.strong(if is_en() {
+                                format!("CNC Operations ({} drills, {} grooves)", drill_n, groove_n)
+                            } else {
+                                format!("CNC İşlemleri ({} delik, {} kanal)", drill_n, groove_n)
+                            });
                             if placed.ops.is_empty() {
                                 ui.colored_label(
                                     muted_col,
-                                    "Delik veya kanal işlemi yok.",
+                                    tr(
+                                        "Delik veya kanal işlemi yok.",
+                                        "No drill or groove operations.",
+                                    ),
                                 );
                             } else {
                                 egui::ScrollArea::vertical()
@@ -1138,7 +1309,7 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                                                 ui.colored_label(
                                                     groove_col,
                                                     format!(
-                                                        "▬ {} ({:.0},{:.0})→({:.0},{:.0}) G{:.0} Z{:.0}",
+                                                        "— {} ({:.0},{:.0})→({:.0},{:.0}) W{:.0} Z{:.0}",
                                                         drilling_type_label(op.op_type),
                                                         op.x,
                                                         op.y,
@@ -1152,7 +1323,7 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                                                 ui.colored_label(
                                                     drill_col,
                                                     format!(
-                                                        "● {} ({:.0},{:.0}) Ø{:.0} Z{:.0}",
+                                                        "• {} ({:.0},{:.0}) Ø{:.0} Z{:.0}",
                                                         drilling_type_label(op.op_type),
                                                         op.x,
                                                         op.y,
@@ -1166,14 +1337,21 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                             }
                         }
                     } else {
-                        ui.strong("Parça İnceleme");
+                        ui.strong(tr("Parça İnceleme", "Part Inspector"));
                         ui.separator();
                         ui.colored_label(
                             muted_col,
-                            "Ölçü, 4-kenar PVC bant ve CNC delik/kanal detaylarını görmek için plaka üzerindeki herhangi bir parçaya tıklayın.",
+                            tr(
+                                "Ölçü, 4-kenar PVC bant ve CNC delik/kanal detaylarını görmek için plaka üzerindeki herhangi bir parçaya tıklayın.",
+                                "Click any part on the sheet to inspect dimensions, 4-edge PVC banding, and CNC drills/grooves.",
+                            ),
                         );
                         ui.add_space(10.0_f32);
-                        ui.strong(format!("Plakadaki Parçalar ({})", sh.placements.len()));
+                        ui.strong(if is_en() {
+                            format!("Parts on Sheet ({})", sh.placements.len())
+                        } else {
+                            format!("Plakadaki Parçalar ({})", sh.placements.len())
+                        });
                         egui::ScrollArea::vertical()
                             .id_salt("nesting_quick_part_list")
                             .max_height((total_h - 140.0_f32).max(100.0_f32))
@@ -1243,28 +1421,41 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
     // Row 1: Summary & export actions
     ui.horizontal_wrapped(|ui| {
-        ui.label(format!(
-            "Gösterilen: {}/{} satır | Adet: {}/{} | Kesim Alanı: {:.2} m² | PVC Bant: {:.1} m",
-            filtered.len(),
-            st.bundle.parts.len(),
-            filtered_qty,
-            st.bundle.cost.total_parts_count,
-            filtered_area_m2,
-            st.bundle.cost.total_edge_band_meters
-        ));
+        let sum_txt = if is_en() {
+            format!(
+                "Showing: {}/{} rows | Qty: {}/{} | Cut Area: {:.2} m² | PVC Band: {:.1} m",
+                filtered.len(),
+                st.bundle.parts.len(),
+                filtered_qty,
+                st.bundle.cost.total_parts_count,
+                filtered_area_m2,
+                st.bundle.cost.total_edge_band_meters
+            )
+        } else {
+            format!(
+                "Gösterilen: {}/{} satır | Adet: {}/{} | Kesim Alanı: {:.2} m² | PVC Bant: {:.1} m",
+                filtered.len(),
+                st.bundle.parts.len(),
+                filtered_qty,
+                st.bundle.cost.total_parts_count,
+                filtered_area_m2,
+                st.bundle.cost.total_edge_band_meters
+            )
+        };
+        ui.label(sum_txt);
         ui.separator();
-        if ui.button("📄 CSV Dışa Aktar").clicked() {
+        if ui.button(tr("CSV Dışa Aktar", "Export CSV")).clicked() {
             if let Some(path) = rfd::FileDialog::new()
-                .set_file_name("kesim_listesi.csv")
+                .set_file_name(tr("kesim_listesi.csv", "cutlist.csv"))
                 .add_filter("CSV", &["csv"])
                 .save_file()
             {
                 let csv = export_cutlist_csv(&st.bundle.parts);
                 let ok = std::fs::write(path, csv).is_ok();
                 csv_toast = Some(if ok {
-                    "Kesim listesi CSV kaydedildi."
+                    tr("Kesim listesi CSV kaydedildi.", "Cutlist CSV saved.")
                 } else {
-                    "CSV yazılamadı."
+                    tr("CSV yazılamadı.", "Failed to write CSV.")
                 });
             }
         }
@@ -1284,20 +1475,23 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         .corner_radius(3.0_f32)
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("🔍");
+                ui.label(tr("Ara:", "Search:"));
                 ui.add(
                     egui::TextEdit::singleline(&mut filter.search)
-                        .hint_text("Parça, kod veya modül ara...")
+                        .hint_text(tr(
+                            "Parça, kod veya modül ara...",
+                            "Search part, code, or module...",
+                        ))
                         .desired_width(185.0_f32),
                 );
-                if !filter.search.is_empty() && ui.small_button("✕").clicked() {
+                if !filter.search.is_empty() && ui.small_button("x").clicked() {
                     filter.search.clear();
                 }
 
                 ui.separator();
-                ui.label("Malzeme:");
+                ui.label(tr("Malzeme:", "Material:"));
                 let sel_mat_txt = if filter.material_filter.is_empty() {
-                    "Tüm Malzemeler".to_string()
+                    tr("Tüm Malzemeler", "All Materials").to_string()
                 } else {
                     filter.material_filter.clone()
                 };
@@ -1308,7 +1502,7 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                         ui.selectable_value(
                             &mut filter.material_filter,
                             String::new(),
-                            "Tüm Malzemeler",
+                            tr("Tüm Malzemeler", "All Materials"),
                         );
                         for m in &materials {
                             ui.selectable_value(&mut filter.material_filter, m.clone(), m);
@@ -1316,14 +1510,14 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     });
 
                 ui.separator();
-                ui.label("Grupla:");
-                ui.selectable_value(&mut filter.group_mode, 0, "Düz");
-                ui.selectable_value(&mut filter.group_mode, 1, "Malzeme");
-                ui.selectable_value(&mut filter.group_mode, 2, "Modül");
+                ui.label(tr("Grupla:", "Group:"));
+                ui.selectable_value(&mut filter.group_mode, 0, tr("Düz", "Flat"));
+                ui.selectable_value(&mut filter.group_mode, 1, tr("Malzeme", "Material"));
+                ui.selectable_value(&mut filter.group_mode, 2, tr("Modül", "Module"));
 
                 ui.separator();
-                ui.colored_label(pvc04_col, "▬ 0.4mm PVC");
-                ui.colored_label(pvc08_col, "▬ ≥0.8mm PVC");
+                ui.colored_label(pvc04_col, "— 0.4mm PVC");
+                ui.colored_label(pvc08_col, "— >=0.8mm PVC");
             });
         });
 
@@ -1340,7 +1534,10 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     if filtered.is_empty() {
         ui.colored_label(
             muted_col,
-            "Filtreye uyan kesim parçası bulunamadı.",
+            tr(
+                "Filtreye uyan kesim parçası bulunamadı.",
+                "No cutlist parts match the current filter.",
+            ),
         );
     } else {
         egui::ScrollArea::both()
@@ -1360,13 +1557,23 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                                 (p.cut_length * p.cut_width * p.quantity as f32) / 1_000_000.0_f32
                             })
                             .sum();
-                        let hdr = format!(
-                            "🪵 {} — {} satır · {} adet · {:.2} m²",
-                            mat_key,
-                            grp_parts.len(),
-                            qty,
-                            area
-                        );
+                        let hdr = if is_en() {
+                            format!(
+                                "▪ {} — {} rows · {} pcs · {:.2} m²",
+                                mat_key,
+                                grp_parts.len(),
+                                qty,
+                                area
+                            )
+                        } else {
+                            format!(
+                                "▪ {} — {} satır · {} adet · {:.2} m²",
+                                mat_key,
+                                grp_parts.len(),
+                                qty,
+                                area
+                            )
+                        };
                         egui::CollapsingHeader::new(egui::RichText::new(hdr).strong())
                             .id_salt(format!("cl_mat_grp_{}", idx))
                             .default_open(true)
@@ -1389,12 +1596,21 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     }
                     for (idx, (mod_key, grp_parts)) in groups.iter().enumerate() {
                         let qty: usize = grp_parts.iter().map(|p| p.quantity).sum();
-                        let hdr = format!(
-                            "🗄 {} — {} satır · {} adet",
-                            mod_key,
-                            grp_parts.len(),
-                            qty
-                        );
+                        let hdr = if is_en() {
+                            format!(
+                                "▪ {} — {} rows · {} pcs",
+                                mod_key,
+                                grp_parts.len(),
+                                qty
+                            )
+                        } else {
+                            format!(
+                                "▪ {} — {} satır · {} adet",
+                                mod_key,
+                                grp_parts.len(),
+                                qty
+                            )
+                        };
                         egui::CollapsingHeader::new(egui::RichText::new(hdr).strong())
                             .id_salt(format!("cl_mod_grp_{}", idx))
                             .default_open(true)
@@ -1428,7 +1644,12 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         st.highlight_part_module_id = Some(mid);
         st.highlight_part_name = Some(pname.clone());
         st.active_tab = AppTab::Designer;
-        st.notify(format!("3D sahnede odaklandı: {}", pname), now);
+        let msg = if is_en() {
+            format!("Focused in 3D scene: {}", pname)
+        } else {
+            format!("3D sahnede odaklandı: {}", pname)
+        };
+        st.notify(msg, now);
     } else if let Some((mid, pname)) = row_io.clicked {
         st.select_single_cabinet(mid.clone());
         st.highlight_part_module_id = Some(mid);
@@ -1455,28 +1676,35 @@ fn render_cnc_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         ui.selectable_value(&mut st.cnc_settings.post_processor, 0, "GRBL");
         ui.selectable_value(&mut st.cnc_settings.post_processor, 1, "Mach3");
         ui.checkbox(&mut st.cnc_settings.use_tabs, "Holding Tab");
-        if ui.button("DXF Kaydet").clicked() {
+        if ui.button(tr("DXF Kaydet", "Save DXF")).clicked() {
             if let Some(path) = rfd::FileDialog::new()
-                .set_file_name(format!("plaka_{}.dxf", sh.sheet_index))
+                .set_file_name(format!("{}_{}.dxf", tr("plaka", "sheet"), sh.sheet_index))
                 .add_filter("DXF", &["dxf"])
                 .save_file()
             {
                 let ok = std::fs::write(path, export_sheet_dxf(&sh)).is_ok();
-                toast_msg = Some(if ok { "DXF kaydedildi." } else { "DXF yazılamadı." });
+                toast_msg = Some(if ok {
+                    tr("DXF kaydedildi.", "DXF saved.")
+                } else {
+                    tr("DXF yazılamadı.", "Failed to write DXF.")
+                });
             }
         }
-        if ui.button("G-Kodu Kaydet (.nc)").clicked() {
+        if ui
+            .button(tr("G-Kodu Kaydet (.nc)", "Save G-Code (.nc)"))
+            .clicked()
+        {
             if let Some(path) = rfd::FileDialog::new()
-                .set_file_name(format!("plaka_{}.nc", sh.sheet_index))
+                .set_file_name(format!("{}_{}.nc", tr("plaka", "sheet"), sh.sheet_index))
                 .add_filter("G-Code", &["nc", "gcode"])
                 .save_file()
             {
                 let (gc, _, _) = export_sheet_gcode(&sh, &st.db.tools, &st.cnc_settings);
                 let ok = std::fs::write(path, gc).is_ok();
                 toast_msg = Some(if ok {
-                    "G-Kodu (.nc) kaydedildi."
+                    tr("G-Kodu (.nc) kaydedildi.", "G-Code (.nc) saved.")
                 } else {
-                    "G-Kodu yazılamadı."
+                    tr("G-Kodu yazılamadı.", "Failed to write G-Code.")
                 });
             }
         }
@@ -1485,11 +1713,20 @@ fn render_cnc_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         st.notify(m, now);
     }
     let (gc, est_min, tot_mm) = export_sheet_gcode(&sh, &st.db.tools, &st.cnc_settings);
-    ui.label(format!(
-        "Tahmini İşlem Süresi: {:.1} dk | Toplam Takım Yolu: {:.1} m",
-        est_min,
-        tot_mm * 0.001_f32
-    ));
+    let cnc_stats = if is_en() {
+        format!(
+            "Est. Cycle Time: {:.1} min | Total Toolpath: {:.1} m",
+            est_min,
+            tot_mm * 0.001_f32
+        )
+    } else {
+        format!(
+            "Tahmini İşlem Süresi: {:.1} dk | Toplam Takım Yolu: {:.1} m",
+            est_min,
+            tot_mm * 0.001_f32
+        )
+    };
+    ui.label(cnc_stats);
     let mut preview = gc.lines().take(120).collect::<Vec<_>>().join("\n");
     egui::ScrollArea::vertical()
         .id_salt("gcode_prev")
@@ -1829,7 +2066,13 @@ fn draw_blueprint_sheet(
     painter.with_clip_rect(banner.shrink2(Vec2::new(6.0, 0.0))).text(
         Pos2::new(banner.right() - 10.0_f32, banner.center().y),
         Align2::RIGHT_CENTER,
-        format!("{}  |  Ölçek {}  |  {}", spec.dims_text, spec.scale_label, spec.date_str),
+        format!(
+            "{}  |  {} {}  |  {}",
+            spec.dims_text,
+            tr("Ölçek", "Scale"),
+            spec.scale_label,
+            spec.date_str
+        ),
         FontId::proportional(10.5_f32),
         Color32::from_rgb(253, 230, 138),
     );
@@ -1852,23 +2095,17 @@ fn draw_blueprint_sheet(
         Vec2::new(q_w, q_h),
     );
 
-    let (front_view, front_title) = if show_xray {
-        (&spec.front_xray_view, "ÖN İÇ GÖRÜNÜŞ (X-RAY)")
+    let front_view = if show_xray {
+        &spec.front_xray_view
     } else {
-        (&spec.front_view, "ÖN GÖRÜNÜŞ")
+        &spec.front_view
     };
-    draw_blueprint_view_quadrant(painter, q1, Some(front_title), front_view, false);
-    draw_blueprint_view_quadrant(painter, q2, Some("YAN KESİT A-A"), &spec.side_section, false);
-    draw_blueprint_view_quadrant(painter, q3, Some("ÜST KESİT B-B"), &spec.top_section, false);
-    draw_blueprint_view_quadrant(
-        painter,
-        q4,
-        Some("İZOMETRİK MONTAJ & PARÇA NO"),
-        &spec.iso_callout,
-        show_balloons,
-    );
+    draw_blueprint_view_quadrant(painter, q1, None, front_view, false);
+    draw_blueprint_view_quadrant(painter, q2, None, &spec.side_section, false);
+    draw_blueprint_view_quadrant(painter, q3, None, &spec.top_section, false);
+    draw_blueprint_view_quadrant(painter, q4, None, &spec.iso_callout, show_balloons);
 
-    // Bottom Strip: Left = İmalat & Montaj Notları, Right = ISO/TS Teknik Antet
+    // Bottom Strip: Left = Assembly Notes, Right = ISO/TS Title Block
     let footer_top = body_top + views_h + gap;
     let antet_w = (content.width() * 0.43_f32).clamp(320.0_f32, 430.0_f32);
     let notes_w = (content.width() - antet_w - gap).max(180.0_f32);
@@ -1896,7 +2133,7 @@ fn draw_blueprint_sheet(
     painter.text(
         Pos2::new(notes_hdr_r.left() + 8.0_f32, notes_hdr_r.center().y),
         Align2::LEFT_CENTER,
-        "İMALAT VE MONTAJ NOTLARI",
+        tr("İMALAT VE MONTAJ NOTLARI", "MANUFACTURING & ASSEMBLY NOTES"),
         FontId::proportional(9.5_f32),
         notes_title,
     );
@@ -1924,7 +2161,7 @@ fn draw_blueprint_sheet(
         ny += gh + 3.0_f32;
     }
 
-    // Bottom-Right: ISO/TS Teknik Antet (Title Block)
+    // Bottom-Right: ISO/TS Title Block
     let antet_rect = Rect::from_min_max(
         Pos2::new(notes_rect.right() + gap, footer_top),
         Pos2::new(content.right(), content.bottom()),
@@ -1940,18 +2177,21 @@ fn draw_blueprint_sheet(
     painter.text(
         Pos2::new(antet_hdr.left() + 8.0_f32, antet_hdr.center().y),
         Align2::LEFT_CENTER,
-        "TEKNİK ANTET (ISO / TS İMALAT PAFTASI)",
+        tr(
+            "TEKNİK ANTET (ISO / TS İMALAT PAFTASI)",
+            "TITLE BLOCK (ISO MANUFACTURING SHEET)",
+        ),
         FontId::proportional(9.5_f32),
         Color32::WHITE,
     );
 
     let antet_rows = [
-        ("Proje", spec.project_name.as_str()),
-        ("Müşteri", spec.customer_name.as_str()),
-        ("Modül", spec.module_name.as_str()),
-        ("Ölçü", spec.dims_text.as_str()),
-        ("Gövde", spec.body_mat_name.as_str()),
-        ("Kapak", spec.front_mat_name.as_str()),
+        (tr("Proje", "Project"), spec.project_name.as_str()),
+        (tr("Müşteri", "Customer"), spec.customer_name.as_str()),
+        (tr("Modül", "Module"), spec.module_name.as_str()),
+        (tr("Ölçü", "Dims"), spec.dims_text.as_str()),
+        (tr("Gövde", "Body"), spec.body_mat_name.as_str()),
+        (tr("Kapak", "Front"), spec.front_mat_name.as_str()),
     ];
     let footer_strip_h = 22.0_f32;
     let rows_top = antet_hdr.bottom();
@@ -1991,7 +2231,7 @@ fn draw_blueprint_sheet(
         Stroke::new(0.6_f32, grid_line),
     );
 
-    // Antet bottom strip: Kod | Ölçek | Tarih
+    // Antet bottom strip: Code | Scale | Date
     let strip_y = antet_rect.bottom() - footer_strip_h;
     ap.line_segment(
         [Pos2::new(antet_rect.left(), strip_y), Pos2::new(antet_rect.right(), strip_y)],
@@ -2001,14 +2241,14 @@ fn draw_blueprint_sheet(
     ap.text(
         Pos2::new(antet_rect.left() + 8.0_f32, strip_mid),
         Align2::LEFT_CENTER,
-        format!("KOD: {}", spec.module_code),
+        format!("{}: {}", tr("KOD", "CODE"), spec.module_code),
         FontId::proportional(9.8_f32),
         accent_blue,
     );
     ap.text(
         Pos2::new(antet_rect.center().x + 4.0_f32, strip_mid),
         Align2::CENTER_CENTER,
-        format!("ÖLÇEK: {}", spec.scale_label),
+        format!("{}: {}", tr("ÖLÇEK", "SCALE"), spec.scale_label),
         FontId::proportional(9.2_f32),
         navy,
     );
@@ -2023,12 +2263,15 @@ fn draw_blueprint_sheet(
 
 fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     let Some(prj) = st.active_project().cloned() else {
-        ui.label("Aktif proje bulunamadı.");
+        ui.label(tr("Aktif proje bulunamadı.", "No active project found."));
         return;
     };
     let cab_count = prj.design.cabinets.len();
     if cab_count == 0 {
-        ui.label("Aktif projede teknik resim oluşturulacak modül bulunamadı.");
+        ui.label(tr(
+            "Aktif projede teknik resim oluşturulacak modül bulunamadı.",
+            "No cabinet modules found in the active project for technical drawings.",
+        ));
         return;
     }
     if st.selected_drawing_cab_idx >= cab_count {
@@ -2042,7 +2285,7 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
         .iter()
         .find(|a| a.id == prj.account_id)
         .map(|a| a.name.clone())
-        .unwrap_or_else(|| "Müşteri".to_string());
+        .unwrap_or_else(|| tr("Müşteri", "Customer").to_string());
 
     let selected_cab = &prj.design.cabinets[st.selected_drawing_cab_idx];
     let spec = build_module_drawing_spec(
@@ -2119,10 +2362,14 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
 
                 ui.vertical(|ui| {
                     ui.label(
-                        egui::RichText::new(format!("Modül Listesi ({})", cab_count))
-                            .strong()
-                            .size(13.0_f32)
-                            .color(text_primary),
+                        egui::RichText::new(format!(
+                            "{} ({})",
+                            tr("Modül Listesi", "Module List"),
+                            cab_count
+                        ))
+                        .strong()
+                        .size(13.0_f32)
+                        .color(text_primary),
                     );
                     ui.add_space(4.0_f32);
 
@@ -2130,7 +2377,7 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                     ui.horizontal(|ui| {
                         let bw = ((left_w - 24.0_f32) * 0.5_f32).max(90.0_f32);
                         if ui
-                            .add_sized([bw, 24.0_f32], egui::Button::new("< Önceki"))
+                            .add_sized([bw, 24.0_f32], egui::Button::new(tr("< Önceki", "< Prev")))
                             .clicked()
                         {
                             if st.selected_drawing_cab_idx == 0 {
@@ -2140,7 +2387,7 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                             }
                         }
                         if ui
-                            .add_sized([bw, 24.0_f32], egui::Button::new("Sonraki >"))
+                            .add_sized([bw, 24.0_f32], egui::Button::new(tr("Sonraki >", "Next >")))
                             .clicked()
                         {
                             st.selected_drawing_cab_idx =
@@ -2228,18 +2475,25 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
 
                     // View Options
                     ui.label(
-                        egui::RichText::new("Görünüm Seçenekleri")
+                        egui::RichText::new(tr("Görünüm Seçenekleri", "View Options"))
                             .strong()
                             .size(11.5_f32)
                             .color(text_primary),
                     );
-                    ui.checkbox(&mut st.drawing_show_xray, "İç Yapı (Kapaksız / X-Ray)");
-                    ui.checkbox(&mut st.drawing_show_balloons, "Parça No Balonları");
+                    ui.checkbox(
+                        &mut st.drawing_show_xray,
+                        tr("İç Yapı (Kapaksız / X-Ray)", "Interior (X-Ray)"),
+                    );
+                    ui.checkbox(
+                        &mut st.drawing_show_balloons,
+                        tr("Parça No Balonları", "Part Balloons"),
+                    );
 
                     ui.add_space(4.0_f32);
                     ui.label(
                         egui::RichText::new(format!(
-                            "Yakınlaştırma ({:.0}%)",
+                            "{} ({:.0}%)",
+                            tr("Yakınlaştırma", "Zoom"),
                             st.drawing_zoom * 100.0_f32
                         ))
                         .size(10.5_f32)
@@ -2253,7 +2507,7 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                                 st.drawing_zoom = z;
                             }
                         }
-                        if ui.button("Sığdır").clicked() {
+                        if ui.button(tr("Sığdır", "Fit")).clicked() {
                             st.drawing_zoom = ((right_w - 34.0_f32) / base_sheet_w).clamp(0.55_f32, 1.5_f32);
                         }
                     });
@@ -2264,10 +2518,13 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
 
                     // Export Buttons
                     ui.label(
-                        egui::RichText::new("Teknik Resim Dışa Aktar")
-                            .strong()
-                            .size(11.5_f32)
-                            .color(text_primary),
+                        egui::RichText::new(tr(
+                            "Teknik Resim Dışa Aktar",
+                            "Export Technical Drawings",
+                        ))
+                        .strong()
+                        .size(11.5_f32)
+                        .color(text_primary),
                     );
                     ui.add_space(3.0_f32);
                     let safe_slug = format!(
@@ -2280,13 +2537,16 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                     if ui
                         .add_sized(
                             [full_btn_w, 26.0_f32],
-                            egui::Button::new("Seçili Modül SVG Kaydet"),
+                            egui::Button::new(tr(
+                                "Seçili Modül SVG Kaydet",
+                                "Save Selected Module SVG",
+                            )),
                         )
                         .clicked()
                     {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_file_name(format!("{}.svg", safe_slug))
-                            .add_filter("SVG Teknik Resim", &["svg"])
+                            .add_filter(tr("SVG Teknik Resim", "SVG Technical Drawing"), &["svg"])
                             .save_file()
                         {
                             let svg = export_module_drawing_svg(
@@ -2296,14 +2556,26 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                             );
                             match std::fs::write(&path, svg) {
                                 Ok(_) => {
-                                    toast_msg = Some(format!(
-                                        "{} SVG kaydedildi -> {}",
-                                        spec.module_code,
-                                        path.display()
-                                    ));
+                                    toast_msg = Some(if is_en() {
+                                        format!(
+                                            "{} SVG saved -> {}",
+                                            spec.module_code,
+                                            path.display()
+                                        )
+                                    } else {
+                                        format!(
+                                            "{} SVG kaydedildi -> {}",
+                                            spec.module_code,
+                                            path.display()
+                                        )
+                                    });
                                 }
                                 Err(e) => {
-                                    toast_msg = Some(format!("SVG yazılamadı: {}", e));
+                                    toast_msg = Some(if is_en() {
+                                        format!("Failed to write SVG: {}", e)
+                                    } else {
+                                        format!("SVG yazılamadı: {}", e)
+                                    });
                                 }
                             }
                         }
@@ -2312,7 +2584,10 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                     if ui
                         .add_sized(
                             [full_btn_w, 26.0_f32],
-                            egui::Button::new("Seçili Modül DXF Kaydet"),
+                            egui::Button::new(tr(
+                                "Seçili Modül DXF Kaydet",
+                                "Save Selected Module DXF",
+                            )),
                         )
                         .clicked()
                     {
@@ -2324,14 +2599,26 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                             let dxf = export_module_drawing_dxf(&spec);
                             match std::fs::write(&path, dxf) {
                                 Ok(_) => {
-                                    toast_msg = Some(format!(
-                                        "{} DXF kaydedildi -> {}",
-                                        spec.module_code,
-                                        path.display()
-                                    ));
+                                    toast_msg = Some(if is_en() {
+                                        format!(
+                                            "{} DXF saved -> {}",
+                                            spec.module_code,
+                                            path.display()
+                                        )
+                                    } else {
+                                        format!(
+                                            "{} DXF kaydedildi -> {}",
+                                            spec.module_code,
+                                            path.display()
+                                        )
+                                    });
                                 }
                                 Err(e) => {
-                                    toast_msg = Some(format!("DXF yazılamadı: {}", e));
+                                    toast_msg = Some(if is_en() {
+                                        format!("Failed to write DXF: {}", e)
+                                    } else {
+                                        format!("DXF yazılamadı: {}", e)
+                                    });
                                 }
                             }
                         }
@@ -2346,18 +2633,27 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                         .add_sized(
                             [full_btn_w, 28.0_f32],
                             egui::Button::new(
-                                egui::RichText::new("Tüm Modüller İmalat Kitapçığı (HTML)")
-                                    .size(11.0_f32)
-                                    .strong()
-                                    .color(Color32::WHITE),
+                                egui::RichText::new(tr(
+                                    "Tüm Modüller İmalat Kitapçığı (HTML)",
+                                    "All Modules Blueprint Book (HTML)",
+                                ))
+                                .size(11.0_f32)
+                                .strong()
+                                .color(Color32::WHITE),
                             )
                             .fill(html_btn_bg),
                         )
                         .clicked()
                     {
                         if let Some(path) = rfd::FileDialog::new()
-                            .set_file_name("imalat_resimleri_tum_moduller.html")
-                            .add_filter("HTML İmalat Kitapçığı", &["html"])
+                            .set_file_name(tr(
+                                "imalat_resimleri_tum_moduller.html",
+                                "module_blueprints_all.html",
+                            ))
+                            .add_filter(
+                                tr("HTML İmalat Kitapçığı", "HTML Blueprint Book"),
+                                &["html"],
+                            )
                             .save_file()
                         {
                             let html = export_all_module_drawings_html(
@@ -2368,14 +2664,26 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                             );
                             match std::fs::write(&path, html) {
                                 Ok(_) => {
-                                    toast_msg = Some(format!(
-                                        "Tüm modüller ({} adet) HTML kitapçığı kaydedildi -> {}",
-                                        cab_count,
-                                        path.display()
-                                    ));
+                                    toast_msg = Some(if is_en() {
+                                        format!(
+                                            "All modules ({}) HTML blueprint book saved -> {}",
+                                            cab_count,
+                                            path.display()
+                                        )
+                                    } else {
+                                        format!(
+                                            "Tüm modüller ({} adet) HTML kitapçığı kaydedildi -> {}",
+                                            cab_count,
+                                            path.display()
+                                        )
+                                    });
                                 }
                                 Err(e) => {
-                                    toast_msg = Some(format!("HTML kitapçığı yazılamadı: {}", e));
+                                    toast_msg = Some(if is_en() {
+                                        format!("Failed to write HTML book: {}", e)
+                                    } else {
+                                        format!("HTML kitapçığı yazılamadı: {}", e)
+                                    });
                                 }
                             }
                         }
@@ -2426,15 +2734,24 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                             .show(ui, |ui| {
                                 ui.set_width(tbl_w - 20.0_f32);
                                 ui.vertical(|ui| {
-                                ui.label(
-                                    egui::RichText::new(format!(
+                                let parts_hdr = if is_en() {
+                                    format!(
+                                        "{} — Part & 4-Edge PVC Banding Schedule ({} Items)",
+                                        spec.module_code,
+                                        spec.parts.len()
+                                    )
+                                } else {
+                                    format!(
                                         "{} — Modül Parça & 4-Kenar PVC Bant Listesi ({} Kalem)",
                                         spec.module_code,
                                         spec.parts.len()
-                                    ))
-                                    .strong()
-                                    .size(12.5_f32)
-                                    .color(text_primary),
+                                    )
+                                };
+                                ui.label(
+                                    egui::RichText::new(parts_hdr)
+                                        .strong()
+                                        .size(12.5_f32)
+                                        .color(text_primary),
                                 );
                                 ui.add_space(4.0_f32);
                                 egui::Grid::new("mod_drawing_parts_table")
@@ -2444,14 +2761,14 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                                     .show(ui, |ui| {
                                         for h in [
                                             "No",
-                                            "Parça Adı",
-                                            "Malzeme",
-                                            "Kal.",
-                                            "Kesim (mm)",
-                                            "Adet",
-                                            "4-Kenar PVC Bant",
-                                            "CNC İşlemleri",
-                                            "Not",
+                                            tr("Parça Adı", "Part Name"),
+                                            tr("Malzeme", "Material"),
+                                            tr("Kal.", "Thk."),
+                                            tr("Kesim (mm)", "Cut (mm)"),
+                                            tr("Adet", "Qty"),
+                                            tr("4-Kenar PVC Bant", "4-Edge PVC Band"),
+                                            tr("CNC İşlemleri", "CNC Operations"),
+                                            tr("Not", "Note"),
                                         ] {
                                             ui.label(
                                                 egui::RichText::new(h)
@@ -2526,34 +2843,51 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                             .show(ui, |ui| {
                                 ui.set_width(tbl_w - 20.0_f32);
                                 ui.vertical(|ui| {
-                                ui.label(
-                                    egui::RichText::new(format!(
+                                let hw_hdr = if is_en() {
+                                    format!(
+                                        "{} — Module Hardware & Accessories Schedule ({} Items)",
+                                        spec.module_code,
+                                        spec.hardware.len()
+                                    )
+                                } else {
+                                    format!(
                                         "{} — Modül Aksesuar / Hırdavat Listesi ({} Kalem)",
                                         spec.module_code,
                                         spec.hardware.len()
-                                    ))
-                                    .strong()
-                                    .size(12.5_f32)
-                                    .color(text_primary),
+                                    )
+                                };
+                                ui.label(
+                                    egui::RichText::new(hw_hdr)
+                                        .strong()
+                                        .size(12.5_f32)
+                                        .color(text_primary),
                                 );
                                 ui.add_space(4.0_f32);
                                 if spec.hardware.is_empty() {
                                     ui.label(
-                                        egui::RichText::new("Bu modül için tanımlı aksesuar bulunmuyor.")
-                                            .color(text_muted),
+                                        egui::RichText::new(tr(
+                                            "Bu modül için tanımlı aksesuar bulunmuyor.",
+                                            "No hardware items assigned to this module.",
+                                        ))
+                                        .color(text_muted),
                                     );
                                 } else {
+                                    let cur = match st.db.settings.currency.as_str() {
+                                        "USD" => "$",
+                                        "EUR" => "€",
+                                        _ => "₺",
+                                    };
                                     egui::Grid::new("mod_drawing_hw_table")
                                         .striped(true)
                                         .num_columns(5)
                                         .spacing([14.0_f32, 5.0_f32])
                                         .show(ui, |ui| {
                                             for h in [
-                                                "Aksesuar Adı",
-                                                "Miktar",
-                                                "Birim",
-                                                "Birim Fiyat",
-                                                "Toplam",
+                                                tr("Aksesuar Adı", "Hardware Item"),
+                                                tr("Miktar", "Qty"),
+                                                tr("Birim", "Unit"),
+                                                tr("Birim Fiyat", "Unit Price"),
+                                                tr("Toplam", "Total"),
                                             ] {
                                                 ui.label(
                                                     egui::RichText::new(h)
@@ -2587,26 +2921,29 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                                                         .color(text_muted),
                                                 );
                                                 ui.label(
-                                                    egui::RichText::new(format!("₺{:.0}", h.unit_price))
+                                                    egui::RichText::new(format!("{}{:.0}", cur, h.unit_price))
                                                         .color(text_muted),
                                                 );
                                                 ui.label(
-                                                    egui::RichText::new(format!("₺{:.0}", line_tot))
+                                                    egui::RichText::new(format!("{}{:.0}", cur, line_tot))
                                                         .strong()
                                                         .color(text_primary),
                                                 );
                                                 ui.end_row();
                                             }
                                             ui.label(
-                                                egui::RichText::new("Modül Aksesuar Toplamı")
-                                                    .strong()
-                                                    .color(text_primary),
+                                                egui::RichText::new(tr(
+                                                    "Modül Aksesuar Toplamı",
+                                                    "Module Hardware Total",
+                                                ))
+                                                .strong()
+                                                .color(text_primary),
                                             );
                                             ui.label("");
                                             ui.label("");
                                             ui.label("");
                                             ui.label(
-                                                egui::RichText::new(format!("₺{:.0}", hw_total))
+                                                egui::RichText::new(format!("{}{:.0}", cur, hw_total))
                                                     .strong()
                                                     .color(accent_blue),
                                             );
@@ -2627,7 +2964,10 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
 
 pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     st.ensure_bundle();
-    ui.heading("Teklif, Maliyet Analizi & Üretime Al");
+    ui.heading(tr(
+        "Teklif, Maliyet Analizi & Üretime Al",
+        "Quote, Cost Analysis & Send to Production",
+    ));
     ui.separator();
 
     // Non-blocking Amber Warning Banner when unmapped / out-of-stock / low-stock materials exist
@@ -2641,13 +2981,21 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                 MaterialStatus::Unmapped { .. } => {
                     unmapped_cnt += 1;
                     if sample_names.len() < 3 {
-                        sample_names.push(format!("{} (Eşleşmemiş)", d.display_name));
+                        sample_names.push(format!(
+                            "{} ({})",
+                            d.display_name,
+                            tr("Eşleşmemiş", "Unmapped")
+                        ));
                     }
                 }
                 MaterialStatus::OutOfStock { .. } => {
                     out_cnt += 1;
                     if sample_names.len() < 3 {
-                        sample_names.push(format!("{} (Stok Yok)", d.display_name));
+                        sample_names.push(format!(
+                            "{} ({})",
+                            d.display_name,
+                            tr("Stok Yok", "Out of Stock")
+                        ));
                     }
                 }
                 MaterialStatus::LowStock {
@@ -2657,8 +3005,11 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     low_cnt += 1;
                     if sample_names.len() < 3 {
                         sample_names.push(format!(
-                            "{} (Stok {:.0}/{})",
-                            d.display_name, available_sheets, required_sheets
+                            "{} ({} {:.0}/{})",
+                            d.display_name,
+                            tr("Stok", "Stock"),
+                            available_sheets,
+                            required_sheets
                         ));
                     }
                 }
@@ -2668,13 +3019,25 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
         let mut parts_txt = Vec::new();
         if unmapped_cnt > 0 {
-            parts_txt.push(format!("{} eşleşmeyen", unmapped_cnt));
+            parts_txt.push(if is_en() {
+                format!("{} unmapped", unmapped_cnt)
+            } else {
+                format!("{} eşleşmeyen", unmapped_cnt)
+            });
         }
         if out_cnt > 0 {
-            parts_txt.push(format!("{} stoksuz", out_cnt));
+            parts_txt.push(if is_en() {
+                format!("{} out of stock", out_cnt)
+            } else {
+                format!("{} stoksuz", out_cnt)
+            });
         }
         if low_cnt > 0 {
-            parts_txt.push(format!("{} yetersiz stok", low_cnt));
+            parts_txt.push(if is_en() {
+                format!("{} low stock", low_cnt)
+            } else {
+                format!("{} yetersiz stok", low_cnt)
+            });
         }
         let extra = st
             .material_diagnostics
@@ -2682,7 +3045,11 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             .saturating_sub(sample_names.len());
         let mut list_line = sample_names.join(" · ");
         if extra > 0 {
-            list_line.push_str(&format!(" (+{} diğer)", extra));
+            list_line.push_str(&if is_en() {
+                format!(" (+{} more)", extra)
+            } else {
+                format!(" (+{} diğer)", extra)
+            });
         }
 
         let dark = ui.visuals().dark_mode;
@@ -2710,14 +3077,18 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.vertical(|ui| {
-                        ui.colored_label(
-                            warn_title_col,
-                            egui::RichText::new(format!(
-                                "⚠ Malzeme & Stok Uyarısı: {} malzeme teklif doğruluğunu etkileyebilir",
+                        let warn_hdr = if is_en() {
+                            format!(
+                                "! Material & Stock Alert: {} material(s) may affect quote accuracy",
                                 parts_txt.join(", ")
-                            ))
-                            .strong(),
-                        );
+                            )
+                        } else {
+                            format!(
+                                "! Malzeme & Stok Uyarısı: {} malzeme teklif doğruluğunu etkileyebilir",
+                                parts_txt.join(", ")
+                            )
+                        };
+                        ui.colored_label(warn_title_col, egui::RichText::new(warn_hdr).strong());
                         if !list_line.is_empty() {
                             ui.colored_label(warn_body_col, list_line);
                         }
@@ -2726,9 +3097,12 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                         if ui
                             .add(
                                 egui::Button::new(
-                                    egui::RichText::new("🔧 Malzeme Eşleştirme Çekmecesini Aç")
-                                        .strong()
-                                        .color(Color32::WHITE),
+                                    egui::RichText::new(tr(
+                                        "! Malzeme Eşleştirme Çekmecesini Aç",
+                                        "! Open Material Reconciliation Drawer",
+                                    ))
+                                    .strong()
+                                    .color(Color32::WHITE),
                                 )
                                 .fill(Color32::from_rgb(217, 119, 6)),
                             )
@@ -2769,46 +3143,63 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     .striped(true)
                     .spacing([24.0_f32, 5.0_f32])
                     .show(ui, |ui| {
-                        ui.strong("Maliyet Kalemi");
-                        ui.strong("Tutar");
+                        ui.strong(tr("Maliyet Kalemi", "Cost Item"));
+                        ui.strong(tr("Tutar", "Amount"));
                         ui.end_row();
-                        ui.label(format!("Plaka Malzeme ({} adet)", c.total_sheets));
+                        ui.label(if is_en() {
+                            format!("Sheet Materials ({} sheets)", c.total_sheets)
+                        } else {
+                            format!("Plaka Malzeme ({} adet)", c.total_sheets)
+                        });
                         ui.label(format!("{:.2} {}", c.sheets_cost, cur));
                         ui.end_row();
-                        ui.label("Masif / Özel Paneller");
+                        ui.label(tr("Masif / Özel Paneller", "Solid Wood / Custom Panels"));
                         ui.label(format!("{:.2} {}", c.custom_solid_cost, cur));
                         ui.end_row();
-                        ui.label(format!("Tezgah ({:.2} mt)", c.countertop_meters));
+                        ui.label(if is_en() {
+                            format!("Countertop ({:.2} m)", c.countertop_meters)
+                        } else {
+                            format!("Tezgah ({:.2} mt)", c.countertop_meters)
+                        });
                         ui.label(format!("{:.2} {}", c.countertop_cost, cur));
                         ui.end_row();
-                        ui.label(format!(
-                            "PVC Kenar Bandı ({:.1} m)",
-                            c.total_edge_band_meters
-                        ));
+                        ui.label(if is_en() {
+                            format!("PVC Edge Banding ({:.1} m)", c.total_edge_band_meters)
+                        } else {
+                            format!("PVC Kenar Bandı ({:.1} m)", c.total_edge_band_meters)
+                        });
                         ui.label(format!("{:.2} {}", c.edge_band_cost, cur));
                         ui.end_row();
-                        ui.label("Hırdavat & Bağlantı");
+                        ui.label(tr("Hırdavat & Bağlantı", "Hardware & Fasteners"));
                         ui.label(format!("{:.2} {}", c.hardware_cost, cur));
                         ui.end_row();
-                        ui.label("İşçilik");
+                        ui.label(tr("İşçilik", "Labor"));
                         ui.label(format!("{:.2} {}", c.labor_cost, cur));
                         ui.end_row();
-                        ui.label("Montaj");
+                        ui.label(tr("Montaj", "Assembly"));
                         ui.label(format!("{:.2} {}", c.assembly_cost, cur));
                         ui.end_row();
-                        ui.label("Nakliye");
+                        ui.label(tr("Nakliye", "Delivery"));
                         ui.label(format!("{:.2} {}", c.delivery_cost, cur));
                         ui.end_row();
-                        ui.strong("Ara Maliyet");
+                        ui.strong(tr("Ara Maliyet", "Subtotal Cost"));
                         ui.strong(format!("{:.2} {}", c.subtotal_cost, cur));
                         ui.end_row();
-                        ui.label(format!("Kâr Marjı (%{:.0})", c.profit_margin_pct));
+                        ui.label(if is_en() {
+                            format!("Profit Margin ({:.0}%)", c.profit_margin_pct)
+                        } else {
+                            format!("Kâr Marjı (%{:.0})", c.profit_margin_pct)
+                        });
                         ui.label(format!("{:.2} {}", c.profit_amount, cur));
                         ui.end_row();
-                        ui.label("KDV Hariç Net Toplam");
+                        ui.label(tr("KDV Hariç Net Toplam", "Net Total (Excl. VAT)"));
                         ui.label(format!("{:.2} {}", c.net_total, cur));
                         ui.end_row();
-                        ui.label(format!("KDV (%{:.0})", c.vat_rate_pct));
+                        ui.label(if is_en() {
+                            format!("VAT ({:.0}%)", c.vat_rate_pct)
+                        } else {
+                            format!("KDV (%{:.0})", c.vat_rate_pct)
+                        });
                         ui.label(format!("{:.2} {}", c.vat_amount, cur));
                         ui.end_row();
                         let grand_col = if ui.visuals().dark_mode {
@@ -2816,7 +3207,10 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                         } else {
                             Color32::from_rgb(0, 103, 192)
                         };
-                        ui.colored_label(grand_col, egui::RichText::new("GENEL TOPLAM").strong());
+                        ui.colored_label(
+                            grand_col,
+                            egui::RichText::new(tr("GENEL TOPLAM", "GRAND TOTAL")).strong(),
+                        );
                         ui.colored_label(
                             grand_col,
                             egui::RichText::new(format!("{:.2} {}", c.grand_total, cur)).strong(),
@@ -2836,19 +3230,19 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     .num_columns(2)
                     .spacing([8.0_f32, 5.0_f32])
                     .show(ui, |ui| {
-                        ui.label("Kâr Marjı (%):");
+                        ui.label(tr("Kâr Marjı (%):", "Profit Margin (%):"));
                         save_needed |= ui
                             .add(
                                 egui::DragValue::new(&mut p.profit_margin_pct).range(0.0..=200.0),
                             )
                             .changed();
                         ui.end_row();
-                        ui.label("KDV (%):");
+                        ui.label(tr("KDV (%):", "VAT (%):"));
                         save_needed |= ui
                             .add(egui::DragValue::new(&mut p.vat_rate_pct).range(0.0..=40.0))
                             .changed();
                         ui.end_row();
-                        ui.label("Montaj Ücreti:");
+                        ui.label(tr("Montaj Ücreti:", "Assembly Fee:"));
                         save_needed |= ui
                             .add(
                                 egui::DragValue::new(&mut p.assembly_cost)
@@ -2857,7 +3251,7 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                             )
                             .changed();
                         ui.end_row();
-                        ui.label("Nakliye Ücreti:");
+                        ui.label(tr("Nakliye Ücreti:", "Delivery Fee:"));
                         save_needed |= ui
                             .add(
                                 egui::DragValue::new(&mut p.delivery_cost)
@@ -2867,7 +3261,7 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                             .changed();
                         ui.end_row();
                     });
-                ui.label("Teklif Notları:");
+                ui.label(tr("Teklif Notları:", "Quote Notes:"));
                 save_needed |= ui
                     .add(
                         egui::TextEdit::multiline(&mut p.extra_notes)
@@ -2880,11 +3274,14 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                 ui.separator();
 
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("📄 Teklif PDF Oluştur").clicked() {
+                    if ui
+                        .button(tr("Teklif PDF Oluştur", "Export Quote PDF"))
+                        .clicked()
+                    {
                         export_pdf_req = true;
                     }
                     if let Some(p) = st.active_project_mut() {
-                        if ui.button("💾 Revizyon Kaydet").clicked() {
+                        if ui.button(tr("Revizyon Kaydet", "Save Revision")).clicked() {
                             p.revision += 1;
                             rev_snap = Some(QuoteRevision {
                                 id: gen_id("rev"),
@@ -2904,11 +3301,20 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                 if !prod_gate_ok {
                     ui.add_space(4.0_f32);
                 }
-                let gate_tip = "Eşleşmeyen veya stoksuz malzemeler var. Önce malzemeleri çözümleyin ya da yukarıdaki onay kutusunu işaretleyin.";
+                let gate_tip = tr(
+                    "Eşleşmeyen veya stoksuz malzemeler var. Önce malzemeleri çözümleyin ya da yukarıdaki onay kutusunu işaretleyin.",
+                    "Unmapped or out-of-stock materials detected. Resolve them first or check the override box above.",
+                );
 
                 ui.horizontal_wrapped(|ui| {
                     if ui
-                        .add_enabled(prod_gate_ok, egui::Button::new("📦 Atölye Paketi Dışa Aktar"))
+                        .add_enabled(
+                            prod_gate_ok,
+                            egui::Button::new(tr(
+                                "Atölye Paketi Dışa Aktar",
+                                "Export Workshop Pack",
+                            )),
+                        )
                         .on_disabled_hover_text(gate_tip)
                         .clicked()
                     {
@@ -2919,9 +3325,12 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                             .add_enabled(
                                 prod_gate_ok,
                                 egui::Button::new(
-                                    egui::RichText::new("✅ Üretime Gönder & Stoktan Düş")
-                                        .strong()
-                                        .color(Color32::WHITE),
+                                    egui::RichText::new(tr(
+                                        "Üretime Gönder & Stoktan Düş",
+                                        "Approve & Send to Production",
+                                    ))
+                                    .strong()
+                                    .color(Color32::WHITE),
                                 )
                                 .fill(Color32::from_rgb(16, 124, 65)),
                             )
@@ -2951,9 +3360,9 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                 let ok = export_html_to_pdf(&html, &path);
                 st.notify(
                     if ok {
-                        "Teklif PDF kaydedildi."
+                        tr("Teklif PDF kaydedildi.", "Quote PDF saved.")
                     } else {
-                        "PDF oluşturulamadı."
+                        tr("PDF oluşturulamadı.", "Failed to generate PDF.")
                     },
                     now,
                 );
@@ -2962,7 +3371,12 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     }
     if let Some(r) = rev_snap {
         st.db.add_revision(&r);
-        st.notify(format!("Rev.{} arşivlendi.", r.revision_number), now);
+        let msg = if is_en() {
+            format!("Archived Rev.{}.", r.revision_number)
+        } else {
+            format!("Rev.{} arşivlendi.", r.revision_number)
+        };
+        st.notify(msg, now);
     }
     if save_needed {
         st.save_active_project();
@@ -2970,11 +3384,29 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     if let Some(pid) = approve_id {
         if let Some((ded, po)) = st.db.approve_and_send_to_production(&pid, st.nesting_mode) {
             let msg = match po {
-                Some(code) => format!(
-                    "Üretime alındı! {} kalem stok düştü. Eksik için {} açıldı.",
-                    ded, code
-                ),
-                None => format!("Üretime alındı! {} kalem stoktan düşüldü.", ded),
+                Some(code) => {
+                    if is_en() {
+                        format!(
+                            "Sent to production! {} stock item(s) deducted. Purchase order {} created for shortages.",
+                            ded, code
+                        )
+                    } else {
+                        format!(
+                            "Üretime alındı! {} kalem stok düştü. Eksik için {} açıldı.",
+                            ded, code
+                        )
+                    }
+                }
+                None => {
+                    if is_en() {
+                        format!(
+                            "Sent to production! {} stock item(s) deducted.",
+                            ded
+                        )
+                    } else {
+                        format!("Üretime alındı! {} kalem stoktan düşüldü.", ded)
+                    }
+                }
             };
             st.notify(msg, now);
         }
@@ -2982,7 +3414,7 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
     if !st.db.revisions.is_empty() {
         ui.separator();
-        ui.strong("Teklif Revizyon Geçmişi");
+        ui.strong(tr("Teklif Revizyon Geçmişi", "Quote Revision History"));
         for r in &st.db.revisions {
             ui.label(format!(
                 "Rev.{} — {:.2} {} ({})",

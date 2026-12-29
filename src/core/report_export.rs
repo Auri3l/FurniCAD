@@ -1,4 +1,5 @@
 use super::cam_export::{export_cutlist_csv, export_sheet_dxf, export_sheet_gcode};
+use super::i18n::{is_en, tr};
 use super::module_drawing::{
     build_module_drawing_spec, export_all_module_drawings_html, export_module_drawing_dxf,
     export_module_drawing_svg,
@@ -64,44 +65,83 @@ fn edge_css_border(mm: f32) -> &'static str {
 pub fn build_quote_html(p: &ProjectRecord, acc: Option<&AccountRecord>, b: &ManufacturingBundle, s: &WorkshopSettings) -> String {
     let c = &b.cost;
     let cur = match s.currency.as_str() { "USD" => "$", "EUR" => "€", _ => "₺" };
+    let en = is_en();
     let mut h = String::with_capacity(8192);
-    let _ = write!(h, "<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>Teklif {}</title>\
+    let _ = write!(h, "<!doctype html><html lang='{}'><head><meta charset='utf-8'><title>{} {}</title>\
 <style>*{{box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}}body{{margin:0;padding:24px;color:#1e293b;font-size:12px}}\
 .hdr{{display:flex;justify-content:space-between;border-bottom:3px solid #f59e0b;padding-bottom:10px;margin-bottom:14px}}\
 table{{width:100%;border-collapse:collapse;margin-bottom:12px}}th{{background:#1e293b;color:#fff;padding:6px;text-align:left}}\
 td{{border-bottom:1px solid #e2e8f0;padding:5px 6px}}.r{{text-align:right}}.tot{{width:300px;margin-left:auto;border:1px solid #cbd5e1}}\
-.grand{{background:#0f172a;color:#fff;font-weight:700;font-size:14px}}</style></head><body>", p.code);
-    let _ = write!(h, "<div class='hdr'><div><h2 style='margin:0'>{}</h2><div>{}</div><div>Tel: {} | {}</div></div>\
-<div style='text-align:right'><strong style='color:#92400e'>TEKLİF — REV.{}</strong><div>Kod: {}</div><div>Proje: {}</div></div></div>",
-        s.company_name, s.address, s.phone, s.email, p.revision, p.code, p.title);
-    let _ = write!(h, "<p><strong>Müşteri:</strong> {} | <strong>Parça:</strong> {} adet | <strong>Plaka:</strong> {} | <strong>Bant:</strong> {:.1} m</p>",
-        acc.map(|a| a.name.as_str()).unwrap_or("Belirtilmedi"), c.total_parts_count, c.total_sheets, c.total_edge_band_meters);
-    let _ = write!(h, "<table><thead><tr><th>#</th><th>Modül</th><th>Ölçü (mm)</th><th>Detay</th></tr></thead><tbody>");
+.grand{{background:#0f172a;color:#fff;font-weight:700;font-size:14px}}</style></head><body>",
+        if en { "en" } else { "tr" },
+        tr("Teklif", "Quote"),
+        p.code
+    );
+    let _ = write!(h, "<div class='hdr'><div><h2 style='margin:0'>{}</h2><div>{}</div><div>{}: {} | {}</div></div>\
+<div style='text-align:right'><strong style='color:#92400e'>{} — REV.{}</strong><div>{}: {}</div><div>{}: {}</div></div></div>",
+        s.company_name, s.address, tr("Tel", "Phone"), s.phone, s.email,
+        tr("TEKLİF", "QUOTATION"), p.revision, tr("Kod", "Code"), p.code, tr("Proje", "Project"), p.title);
+    let _ = write!(h, "<p><strong>{}:</strong> {} | <strong>{}:</strong> {} {} | <strong>{}:</strong> {} | <strong>{}:</strong> {:.1} m</p>",
+        tr("Müşteri", "Customer"),
+        acc.map(|a| a.name.as_str()).unwrap_or(tr("Belirtilmedi", "Not Specified")),
+        tr("Parça", "Parts"),
+        c.total_parts_count,
+        tr("adet", "pcs"),
+        tr("Plaka", "Sheets"),
+        c.total_sheets,
+        tr("Bant", "Edge Band"),
+        c.total_edge_band_meters);
+    let _ = write!(h, "<table><thead><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+        tr("Modül", "Module"), tr("Ölçü (mm)", "Dimensions (mm)"), tr("Detay", "Details"));
     for (i, m) in p.design.cabinets.iter().enumerate() {
-        let _ = write!(h, "<tr><td>{}</td><td>{}</td><td>{:.0}×{:.0}×{:.0}</td><td>{} Kapak / {} Çekmece / {} Raf</td></tr>", i + 1, m.name, m.width, m.height, m.depth, m.door_count, m.drawer_count, m.shelf_count);
+        let _ = write!(h, "<tr><td>{}</td><td>{}</td><td>{:.0}×{:.0}×{:.0}</td><td>{} {} / {} {} / {} {}</td></tr>",
+            i + 1, m.name, m.width, m.height, m.depth,
+            m.door_count, tr("Kapak", "Doors"),
+            m.drawer_count, tr("Çekmece", "Drawers"),
+            m.shelf_count, tr("Raf", "Shelves"));
     }
-    let _ = write!(h, "</tbody></table><table><thead><tr><th>Kalem</th><th class='r'>Tutar</th></tr></thead><tbody>");
-    let _ = write!(h, "<tr><td>Plaka Malzemeler ({} plaka, verim %{:.1})</td><td class='r'>{:.2} {}</td></tr>", c.total_sheets, b.nesting.avg_utilization_pct, c.sheets_cost, cur);
-    if c.custom_solid_cost > 0.0 { let _ = write!(h, "<tr><td>Masif / Özel Paneller</td><td class='r'>{:.2} {}</td></tr>", c.custom_solid_cost, cur); }
-    if c.countertop_cost > 0.0 { let _ = write!(h, "<tr><td>Tezgah & Alınlık ({:.2} mt)</td><td class='r'>{:.2} {}</td></tr>", c.countertop_meters, c.countertop_cost, cur); }
-    let _ = write!(h, "<tr><td>PVC Kenar Bandı ({:.1} m)</td><td class='r'>{:.2} {}</td></tr>", c.total_edge_band_meters, c.edge_band_cost, cur);
-    let _ = write!(h, "<tr><td>Hırdavat & Bağlantı</td><td class='r'>{:.2} {}</td></tr>", c.hardware_cost, cur);
-    let _ = write!(h, "<tr><td>İşçilik</td><td class='r'>{:.2} {}</td></tr>", c.labor_cost, cur);
-    let _ = write!(h, "<tr><td>Montaj + Nakliye</td><td class='r'>{:.2} {}</td></tr>", c.assembly_cost + c.delivery_cost, cur);
-    let _ = write!(h, "</tbody></table><table class='tot'><tr><td>Ara Toplam (KDV Hariç)</td><td class='r'>{:.2} {}</td></tr>\
+    let _ = write!(h, "</tbody></table><table><thead><tr><th>{}</th><th class='r'>{}</th></tr></thead><tbody>",
+        tr("Kalem", "Item"), tr("Tutar", "Amount"));
+    if en {
+        let _ = write!(h, "<tr><td>Sheet Materials ({} sheets, yield {:.1}%)</td><td class='r'>{:.2} {}</td></tr>", c.total_sheets, b.nesting.avg_utilization_pct, c.sheets_cost, cur);
+        if c.custom_solid_cost > 0.0 { let _ = write!(h, "<tr><td>Solid Wood / Custom Panels</td><td class='r'>{:.2} {}</td></tr>", c.custom_solid_cost, cur); }
+        if c.countertop_cost > 0.0 { let _ = write!(h, "<tr><td>Countertop & Backsplash ({:.2} m)</td><td class='r'>{:.2} {}</td></tr>", c.countertop_meters, c.countertop_cost, cur); }
+        let _ = write!(h, "<tr><td>PVC Edge Banding ({:.1} m)</td><td class='r'>{:.2} {}</td></tr>", c.total_edge_band_meters, c.edge_band_cost, cur);
+        let _ = write!(h, "<tr><td>Hardware & Fittings</td><td class='r'>{:.2} {}</td></tr>", c.hardware_cost, cur);
+        let _ = write!(h, "<tr><td>Workshop Labor</td><td class='r'>{:.2} {}</td></tr>", c.labor_cost, cur);
+        let _ = write!(h, "<tr><td>Installation & Delivery</td><td class='r'>{:.2} {}</td></tr>", c.assembly_cost + c.delivery_cost, cur);
+        let _ = write!(h, "</tbody></table><table class='tot'><tr><td>Subtotal (Excl. VAT)</td><td class='r'>{:.2} {}</td></tr>\
+<tr><td>VAT ({:.0}%)</td><td class='r'>{:.2} {}</td></tr>\
+<tr class='grand'><td>GRAND TOTAL</td><td class='r'>{:.2} {}</td></tr></table>\
+<p style='background:#fffbeb;border-left:3px solid #f59e0b;padding:8px'><strong>Notes:</strong> {}</p></body></html>",
+            c.net_total, cur, c.vat_rate_pct, c.vat_amount, cur, c.grand_total, cur, p.extra_notes);
+    } else {
+        let _ = write!(h, "<tr><td>Plaka Malzemeler ({} plaka, verim %{:.1})</td><td class='r'>{:.2} {}</td></tr>", c.total_sheets, b.nesting.avg_utilization_pct, c.sheets_cost, cur);
+        if c.custom_solid_cost > 0.0 { let _ = write!(h, "<tr><td>Masif / Özel Paneller</td><td class='r'>{:.2} {}</td></tr>", c.custom_solid_cost, cur); }
+        if c.countertop_cost > 0.0 { let _ = write!(h, "<tr><td>Tezgah & Alınlık ({:.2} mt)</td><td class='r'>{:.2} {}</td></tr>", c.countertop_meters, c.countertop_cost, cur); }
+        let _ = write!(h, "<tr><td>PVC Kenar Bandı ({:.1} m)</td><td class='r'>{:.2} {}</td></tr>", c.total_edge_band_meters, c.edge_band_cost, cur);
+        let _ = write!(h, "<tr><td>Hırdavat & Bağlantı</td><td class='r'>{:.2} {}</td></tr>", c.hardware_cost, cur);
+        let _ = write!(h, "<tr><td>İşçilik</td><td class='r'>{:.2} {}</td></tr>", c.labor_cost, cur);
+        let _ = write!(h, "<tr><td>Montaj + Nakliye</td><td class='r'>{:.2} {}</td></tr>", c.assembly_cost + c.delivery_cost, cur);
+        let _ = write!(h, "</tbody></table><table class='tot'><tr><td>Ara Toplam (KDV Hariç)</td><td class='r'>{:.2} {}</td></tr>\
 <tr><td>KDV (%{:.0})</td><td class='r'>{:.2} {}</td></tr>\
 <tr class='grand'><td>GENEL TOPLAM</td><td class='r'>{:.2} {}</td></tr></table>\
 <p style='background:#fffbeb;border-left:3px solid #f59e0b;padding:8px'><strong>Notlar:</strong> {}</p></body></html>",
-        c.net_total, cur, c.vat_rate_pct, c.vat_amount, cur, c.grand_total, cur, p.extra_notes);
+            c.net_total, cur, c.vat_rate_pct, c.vat_amount, cur, c.grand_total, cur, p.extra_notes);
+    }
     h
 }
 
 pub fn build_labels_html(p: &ProjectRecord, parts: &[CutPart]) -> String {
-    let mut h = format!("<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>Etiketler {}</title>\
+    let en = is_en();
+    let mut h = format!("<!doctype html><html lang='{}'><head><meta charset='utf-8'><title>{} {}</title>\
 <style>*{{box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}}.g{{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}}\
 .l{{border:1.5px solid #0f172a;border-radius:4px;padding:7px;font-size:11px;page-break-inside:avoid}}\
 .row{{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:4px}}\
-.eb{{width:44px;height:22px;background:#f8fafc;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:8px;color:#475569}}</style></head><body><div class='g'>", p.code);
+.eb{{width:44px;height:22px;background:#f8fafc;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:8px;color:#475569}}</style></head><body><div class='g'>",
+        if en { "en" } else { "tr" },
+        tr("Etiketler", "Part Labels"),
+        p.code);
     for pt in parts {
         let eb = &pt.edge_banding;
         let eb_style = format!(
@@ -112,15 +152,27 @@ pub fn build_labels_html(p: &ProjectRecord, parts: &[CutPart]) -> String {
             edge_css_border(eb.right),
         );
         for _ in 0..pt.quantity {
-            let _ = write!(
-                h,
-                "<div class='l'><strong>{}</strong> <span style='float:right;color:#64748b'>{}</span><br>{} — {}<br><small>{} ({:.0}mm)</small>\
+            if en {
+                let _ = write!(
+                    h,
+                    "<div class='l'><strong>{}</strong> <span style='float:right;color:#64748b'>{}</span><br>{} — {}<br><small>{} ({:.0}mm)</small>\
+<div class='row'><div><strong>Cut: {:.1}×{:.1}mm</strong><br><small>Drills: {} | Band: T{:.1} B{:.1} L{:.1} R{:.1}</small></div>\
+<div class='eb' style='{}'>PVC</div></div></div>",
+                    pt.code, p.code, pt.module_name, pt.name, pt.material_name, pt.thickness,
+                    pt.cut_length, pt.cut_width, pt.ops.len(),
+                    eb.top, eb.bottom, eb.left, eb.right, eb_style
+                );
+            } else {
+                let _ = write!(
+                    h,
+                    "<div class='l'><strong>{}</strong> <span style='float:right;color:#64748b'>{}</span><br>{} — {}<br><small>{} ({:.0}mm)</small>\
 <div class='row'><div><strong>Kesim: {:.1}×{:.1}mm</strong><br><small>Delik: {} | Bant: Ü{:.1} A{:.1} S{:.1} G{:.1}</small></div>\
 <div class='eb' style='{}'>PVC</div></div></div>",
-                pt.code, p.code, pt.module_name, pt.name, pt.material_name, pt.thickness,
-                pt.cut_length, pt.cut_width, pt.ops.len(),
-                eb.top, eb.bottom, eb.left, eb.right, eb_style
-            );
+                    pt.code, p.code, pt.module_name, pt.name, pt.material_name, pt.thickness,
+                    pt.cut_length, pt.cut_width, pt.ops.len(),
+                    eb.top, eb.bottom, eb.left, eb.right, eb_style
+                );
+            }
         }
     }
     h.push_str("</div></body></html>");
@@ -197,7 +249,11 @@ pub fn export_workshop_pack(
     };
 
     if let Err(e) = std::fs::create_dir_all(dir) {
-        summary.errors.push(format!("Klasör oluşturulamadı: {}", e));
+        summary.errors.push(if is_en() {
+            format!("Failed to create folder: {}", e)
+        } else {
+            format!("Klasör oluşturulamadı: {}", e)
+        });
         return summary;
     }
 
@@ -245,7 +301,7 @@ pub fn export_workshop_pack(
 
     // 5. Complete Printable All-Modules Engineering Drawings Book + Per-Module SVG & DXF
     let mats = synthesize_materials_for_pack(project, bundle);
-    let customer_name = account.map(|a| a.name.as_str()).unwrap_or("Belirtilmedi");
+    let customer_name = account.map(|a| a.name.as_str()).unwrap_or(tr("Belirtilmedi", "Not Specified"));
     let proj_label = format!("{} — {}", project.code, project.title);
 
     write_file(
@@ -255,9 +311,11 @@ pub fn export_workshop_pack(
 
     let mod_dir = dir.join("moduller");
     if let Err(e) = std::fs::create_dir_all(&mod_dir) {
-        summary
-            .errors
-            .push(format!("moduller klasörü oluşturulamadı: {}", e));
+        summary.errors.push(if is_en() {
+            format!("Failed to create moduller folder: {}", e)
+        } else {
+            format!("moduller klasörü oluşturulamadı: {}", e)
+        });
     } else {
         for (idx, cab) in project.design.cabinets.iter().enumerate() {
             let spec = build_module_drawing_spec(

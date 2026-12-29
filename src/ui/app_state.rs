@@ -1,5 +1,6 @@
 use crate::core::async_solver::{AsyncSolver, SolverRequest};
 use crate::core::cost_engine::build_manufacturing_bundle;
+use crate::core::i18n::{is_en, set_lang, tr, AppLang};
 use crate::core::kitchen_generator::{KitchenGeneratorConfig, WardrobeGeneratorConfig};
 use crate::core::material_resolver::{
     diagnose_project_materials, refresh_material_snapshots, MaterialDiagnostic, StyleTier,
@@ -49,10 +50,10 @@ impl RenderMode3D {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Wireframe => "Tel Kafes",
-            Self::ShadedEdges => "CAD",
-            Self::Solid => "Tam 3D",
-            Self::StudioRender => "Stüdyo Render",
+            Self::Wireframe => tr("Tel Kafes", "Wireframe"),
+            Self::ShadedEdges => tr("CAD", "CAD"),
+            Self::Solid => tr("Tam 3D", "Full 3D"),
+            Self::StudioRender => tr("Stüdyo Render", "Studio Render"),
         }
     }
 }
@@ -88,7 +89,7 @@ pub struct CustomCabinetDraft {
 impl Default for CustomCabinetDraft {
     fn default() -> Self {
         Self {
-            name: "3 Kapaklı Tek Raflı Dolap".to_string(),
+            name: tr("3 Kapaklı Tek Raflı Dolap", "3-Door 1-Shelf Cabinet").to_string(),
             width: 1200.0,
             height: 820.0,
             depth: 560.0,
@@ -139,6 +140,7 @@ impl CustomCabinetDraft {
 
 pub struct AppState {
     pub db: AppDatabase,
+    pub lang: AppLang,
     pub active_tab: AppTab,
     pub active_project_idx: usize,
     pub selection: Selection,
@@ -205,8 +207,11 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(db: AppDatabase) -> Self {
+        let lang = db.get_ui_lang();
+        set_lang(lang);
         let mut s = Self {
             db,
+            lang,
             active_tab: AppTab::Designer,
             active_project_idx: 0,
             selection: Selection::None,
@@ -288,8 +293,27 @@ impl AppState {
         self.toast = Some((msg.into(), now + 3.8));
     }
 
+    pub fn recompute_all(&mut self) {
+        self.bundle_dirty = true;
+        self.ensure_bundle();
+    }
+
+    pub fn set_language(&mut self, lang: AppLang, now: f64) {
+        self.lang = lang;
+        set_lang(lang);
+        self.db.set_ui_lang(lang);
+        self.recompute_all();
+        self.notify(
+            tr(
+                "Dil Türkçe olarak değiştirildi.",
+                "Language switched to English.",
+            ),
+            now,
+        );
+    }
+
     pub fn push_undo(&mut self) {
-        self.push_undo_named("Sahne Düzenleme");
+        self.push_undo_named(tr("Sahne Düzenleme", "Scene Edit"));
     }
 
     pub fn push_undo_named(&mut self, label: impl Into<String>) {
@@ -335,7 +359,12 @@ impl AppState {
                 self.redo_stack.push(HistoryEntry { label: lbl.clone(), snapshot: d });
             }
             self.save_active_project();
-            self.notify(format!("Geri alındı: {} (Ctrl+Z)", lbl), now);
+            let msg = if is_en() {
+                format!("Undone: {} (Ctrl+Z)", lbl)
+            } else {
+                format!("Geri alındı: {} (Ctrl+Z)", lbl)
+            };
+            self.notify(msg, now);
         }
     }
 
@@ -352,7 +381,12 @@ impl AppState {
                 self.undo_stack.push(HistoryEntry { label: lbl.clone(), snapshot: d });
             }
             self.save_active_project();
-            self.notify(format!("İleri alındı: {} (Ctrl+Y)", lbl), now);
+            let msg = if is_en() {
+                format!("Redone: {} (Ctrl+Y)", lbl)
+            } else {
+                format!("İleri alındı: {} (Ctrl+Y)", lbl)
+            };
+            self.notify(msg, now);
         }
     }
 
@@ -379,7 +413,12 @@ impl AppState {
         }
         self.clear_selection();
         self.save_active_project();
-        self.notify(format!("Geçmiş noktasına dönüldü: {}", lbl), now);
+        let msg = if is_en() {
+            format!("Restored history state: {}", lbl)
+        } else {
+            format!("Geçmiş noktasına dönüldü: {}", lbl)
+        };
+        self.notify(msg, now);
     }
 
     pub fn mark_dirty(&mut self) {
@@ -583,29 +622,39 @@ impl AppState {
         if !self.selected_cabinets.is_empty() {
             let ids = self.selected_cabinets.clone();
             let count = ids.len();
-            self.push_undo_named(format!("{} Mobilya Silindi", count));
+            let undo_lbl = if is_en() {
+                format!("Deleted {} Cabinet(s)", count)
+            } else {
+                format!("{} Mobilya Silindi", count)
+            };
+            self.push_undo_named(undo_lbl);
             if let Some(p) = self.active_project_mut() {
                 p.design.cabinets.retain(|c| !ids.contains(&c.id));
             }
             self.clear_selection();
             self.save_active_project();
-            self.notify(format!("{} mobilya silindi.", count), now);
+            let msg = if is_en() {
+                format!("Deleted {} cabinet(s).", count)
+            } else {
+                format!("{} mobilya silindi.", count)
+            };
+            self.notify(msg, now);
         } else if let Selection::Fixture(fid) = self.selection.clone() {
-            self.push_undo_named("Duvar Elemanı Silindi");
+            self.push_undo_named(tr("Duvar Elemanı Silindi", "Deleted Wall Fixture"));
             if let Some(p) = self.active_project_mut() {
                 p.design.fixtures.retain(|f| f.id != fid);
             }
             self.clear_selection();
             self.save_active_project();
-            self.notify("Duvar elemanı silindi.", now);
+            self.notify(tr("Duvar elemanı silindi.", "Wall fixture deleted."), now);
         } else if let Selection::Structure(sid) = self.selection.clone() {
-            self.push_undo_named("Kolon/Kiriş Silindi");
+            self.push_undo_named(tr("Kolon/Kiriş Silindi", "Deleted Column/Beam"));
             if let Some(p) = self.active_project_mut() {
                 p.design.structures.retain(|s| s.id != sid);
             }
             self.clear_selection();
             self.save_active_project();
-            self.notify("Kolon/Kiriş silindi.", now);
+            self.notify(tr("Kolon/Kiriş silindi.", "Column/beam deleted."), now);
         }
     }
 }

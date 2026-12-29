@@ -6,6 +6,7 @@ mod mcp;
 mod ui;
 
 use crate::core::cabinet_engine::create_cabinet_from_preset;
+use crate::core::i18n::{is_en, set_lang, tr, AppLang};
 use crate::core::room_engine::{create_room_template, RoomShape};
 use crate::core::types::{gen_id, today_iso, AutoTrimConfig, CabinetCategory, ProjectRecord, RoomDesign};
 use crate::db::database::AppDatabase;
@@ -25,6 +26,7 @@ struct AtolyeApp {
     vp: Viewport3DState,
     p2: Plan2DState,
     applied_dark_theme: bool,
+    applied_lang: AppLang,
     show_mcp_dialog: bool,
 }
 
@@ -38,11 +40,13 @@ impl AtolyeApp {
             init_gl_renderer(&mut vp, gl);
         }
         let applied_dark_theme = state.dark_theme;
+        let applied_lang = state.lang;
         Self {
             state,
             vp,
             p2: Plan2DState::default(),
             applied_dark_theme,
+            applied_lang,
             show_mcp_dialog: false,
         }
     }
@@ -70,7 +74,7 @@ impl AtolyeApp {
         let prj = ProjectRecord {
             id: gen_id("prj"),
             code: format!("PRJ-2026-{:03}", self.state.db.projects.len() + 1),
-            title: "Yeni L-Mutfak Projesi".into(),
+            title: tr("Yeni L-Mutfak Projesi", "New L-Kitchen Project").into(),
             account_id: self
                 .state
                 .db
@@ -96,7 +100,12 @@ impl AtolyeApp {
         self.state.clear_selection();
         self.state.active_tab = AppTab::Designer;
         self.state.mark_dirty();
-        self.state.notify(format!("{} oluşturuldu.", prj.code), now);
+        let created_msg = if is_en() {
+            format!("Created {}.", prj.code)
+        } else {
+            format!("{} oluşturuldu.", prj.code)
+        };
+        self.state.notify(created_msg, now);
     }
 }
 
@@ -409,6 +418,14 @@ impl eframe::App for AtolyeApp {
             apply_windows_theme(ctx, self.state.dark_theme);
             self.applied_dark_theme = self.state.dark_theme;
         }
+        if self.state.lang != self.applied_lang {
+            let win_title = tr(
+                "FurniCAD — 3D Parametrik Mobilya CAD/CAM & Atölye ERP",
+                "FurniCAD — 3D Parametric Furniture CAD/CAM & Workshop ERP",
+            );
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(win_title.to_string()));
+            self.applied_lang = self.state.lang;
+        }
         let dark = self.state.dark_theme;
 
         // Global Ctrl+Z / Ctrl+Y / Ctrl+S + CAD shortcuts (only when no text input is focused)
@@ -421,14 +438,22 @@ impl eframe::App for AtolyeApp {
         }
         if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::S)) {
             self.state.save_active_project();
-            self.state.notify("Proje kaydedildi (Ctrl+S).", now);
+            self.state.notify(
+                tr("Proje kaydedildi (Ctrl+S).", "Project saved (Ctrl+S)."),
+                now,
+            );
         }
         if !typing && self.state.active_tab == AppTab::Designer {
             if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::A)) {
                 self.state.select_all_cabinets();
                 let n = self.state.selected_cabinet_count();
                 if n > 0 {
-                    self.state.notify(format!("{} mobilyanın tamamı seçildi (Ctrl+A).", n), now);
+                    let msg = if is_en() {
+                        format!("Selected all {} cabinets (Ctrl+A).", n)
+                    } else {
+                        format!("{} mobilyanın tamamı seçildi (Ctrl+A).", n)
+                    };
+                    self.state.notify(msg, now);
                 }
             }
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -450,14 +475,25 @@ impl eframe::App for AtolyeApp {
             if ctx.input(|i| i.key_pressed(egui::Key::X)) {
                 self.state.xray_doors = !self.state.xray_doors;
                 self.state.notify(
-                    if self.state.xray_doors { "İç Röntgen Modu AKTİF (X)." } else { "İç Röntgen Modu kapatıldı." },
+                    if self.state.xray_doors {
+                        tr("İç Röntgen Modu AKTİF (X).", "Interior X-Ray Mode ON (X).")
+                    } else {
+                        tr("İç Röntgen Modu kapatıldı.", "Interior X-Ray Mode OFF.")
+                    },
                     now,
                 );
             }
             if ctx.input(|i| i.key_pressed(egui::Key::S) && !i.modifiers.ctrl) {
                 self.state.snap_enabled = !self.state.snap_enabled;
                 self.state.notify(
-                    if self.state.snap_enabled { "Duvar/Köşe Snap AKTİF (S)." } else { "Serbest Yerleşim Modu (Snap Kapalı)." },
+                    if self.state.snap_enabled {
+                        tr("Duvar/Köşe Snap AKTİF (S).", "Wall/Corner Snap ON (S).")
+                    } else {
+                        tr(
+                            "Serbest Yerleşim Modu (Snap Kapalı).",
+                            "Free Placement Mode (Snap OFF).",
+                        )
+                    },
                     now,
                 );
             }
@@ -483,59 +519,72 @@ impl eframe::App for AtolyeApp {
             .frame(menu_frame)
             .show(ctx, |ui| {
                 egui::menu::bar(ui, |ui| {
-                    ui.menu_button("Dosya", |ui| {
-                        if ui.button("Yeni Proje").clicked() {
+                    ui.menu_button(tr("Dosya", "File"), |ui| {
+                        if ui.button(tr("Yeni Proje", "New Project")).clicked() {
                             self.create_new_project(now);
                             ui.close_menu();
                         }
-                        if ui.button("Kaydet  (Ctrl+S)").clicked() {
+                        if ui.button(tr("Kaydet  (Ctrl+S)", "Save  (Ctrl+S)")).clicked() {
                             self.state.save_active_project();
-                            self.state.notify("Proje kaydedildi.", now);
+                            self.state
+                                .notify(tr("Proje kaydedildi.", "Project saved."), now);
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("MCP Sunucusu (AI Bağlantısı)...").clicked() {
+                        if ui
+                            .button(tr(
+                                "MCP Sunucusu (AI Bağlantısı)...",
+                                "MCP Server (AI Integration)...",
+                            ))
+                            .clicked()
+                        {
                             self.show_mcp_dialog = true;
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Çıkış").clicked() {
+                        if ui.button(tr("Çıkış", "Exit")).clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             ui.close_menu();
                         }
                     });
 
-                    ui.menu_button("Düzenle", |ui| {
-                        if ui.button("Geri Al  (Ctrl+Z)").clicked() {
+                    ui.menu_button(tr("Düzenle", "Edit"), |ui| {
+                        if ui.button(tr("Geri Al  (Ctrl+Z)", "Undo  (Ctrl+Z)")).clicked() {
                             self.state.undo(now);
                             ui.close_menu();
                         }
-                        if ui.button("İleri Al  (Ctrl+Y)").clicked() {
+                        if ui.button(tr("İleri Al  (Ctrl+Y)", "Redo  (Ctrl+Y)")).clicked() {
                             self.state.redo(now);
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Tümünü Seç  (Ctrl+A)").clicked() {
+                        if ui
+                            .button(tr("Tümünü Seç  (Ctrl+A)", "Select All  (Ctrl+A)"))
+                            .clicked()
+                        {
                             self.state.select_all_cabinets();
                             ui.close_menu();
                         }
-                        if ui.button("Seçimi Temizle  (Esc)").clicked() {
+                        if ui
+                            .button(tr("Seçimi Temizle  (Esc)", "Clear Selection  (Esc)"))
+                            .clicked()
+                        {
                             self.state.clear_selection();
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Sil  (Del)").clicked() {
+                        if ui.button(tr("Sil  (Del)", "Delete  (Del)")).clicked() {
                             self.state.delete_selected_items(now);
                             ui.close_menu();
                         }
                     });
 
-                    ui.menu_button("Görünüm", |ui| {
+                    ui.menu_button(tr("Görünüm", "View"), |ui| {
                         for (idx, lbl) in [
-                            (0usize, "3D Görünüm"),
-                            (1usize, "3D + 2D Plan"),
-                            (2usize, "2D Plan"),
-                            (3usize, "2D Cephe"),
+                            (0usize, tr("3D Görünüm", "3D View")),
+                            (1usize, tr("3D + 2D Plan", "3D + 2D Plan")),
+                            (2usize, tr("2D Plan", "2D Plan")),
+                            (3usize, tr("2D Cephe", "2D Elevation")),
                         ] {
                             let checked = self.state.active_tab == AppTab::Designer && self.state.view_mode == idx;
                             if ui.selectable_label(checked, lbl).clicked() {
@@ -545,27 +594,66 @@ impl eframe::App for AtolyeApp {
                             }
                         }
                         ui.separator();
-                        if ui.checkbox(&mut self.state.xray_doors, "İç Röntgen  (X)").changed() {
+                        if ui
+                            .checkbox(
+                                &mut self.state.xray_doors,
+                                tr("İç Röntgen  (X)", "Interior X-Ray  (X)"),
+                            )
+                            .changed()
+                        {
                             ui.close_menu();
                         }
-                        if ui.checkbox(&mut self.state.show_3d_gizmo, "3D Gizmo").changed() {
+                        if ui
+                            .checkbox(&mut self.state.show_3d_gizmo, tr("3D Gizmo", "3D Gizmo"))
+                            .changed()
+                        {
                             ui.close_menu();
                         }
-                        if ui.checkbox(&mut self.state.snap_enabled, "Duvar/Köşe Snap  (S)").changed() {
+                        if ui
+                            .checkbox(
+                                &mut self.state.snap_enabled,
+                                tr("Duvar/Köşe Snap  (S)", "Wall/Corner Snap  (S)"),
+                            )
+                            .changed()
+                        {
                             ui.close_menu();
                         }
                         if self.state.explode_pct > 0.0
-                            && ui.button("Patlatılmış Görünüm Sıfırla").clicked()
+                            && ui
+                                .button(tr(
+                                    "Patlatılmış Görünüm Sıfırla",
+                                    "Reset Exploded View",
+                                ))
+                                .clicked()
                         {
                             self.state.explode_pct = 0.0;
-                            self.state.notify("Patlatılmış görünüm sıfırlandı.", now);
+                            self.state.notify(
+                                tr("Patlatılmış görünüm sıfırlandı.", "Exploded view reset."),
+                                now,
+                            );
                             ui.close_menu();
                         }
                         ui.separator();
+                        ui.menu_button(tr("Dil / Language", "Language / Dil"), |ui| {
+                            if ui
+                                .selectable_label(self.state.lang == AppLang::Tr, "Türkçe (TR)")
+                                .clicked()
+                            {
+                                self.state.set_language(AppLang::Tr, now);
+                                ui.close_menu();
+                            }
+                            if ui
+                                .selectable_label(self.state.lang == AppLang::En, "English (EN)")
+                                .clicked()
+                            {
+                                self.state.set_language(AppLang::En, now);
+                                ui.close_menu();
+                            }
+                        });
                         let theme_lbl = if self.state.dark_theme {
-                            "Tema: Windows Açık'a Geç"
+                            tr("Tema: Windows Açık'a Geç", "Theme: Switch to Light")
                         } else {
-                            "Tema: Windows Koyu'ya Geç"
+                            tr("Tema: Windows Koyu'ya Geç", "Theme: Switch to Dark")
                         };
                         if ui.button(theme_lbl).clicked() {
                             self.state.dark_theme = !self.state.dark_theme;
@@ -573,9 +661,15 @@ impl eframe::App for AtolyeApp {
                             self.applied_dark_theme = self.state.dark_theme;
                             self.state.notify(
                                 if self.state.dark_theme {
-                                    "Windows Koyu CAD teması etkin."
+                                    tr(
+                                        "Windows Koyu CAD teması etkin.",
+                                        "Windows Dark CAD theme enabled.",
+                                    )
                                 } else {
-                                    "Windows Açık CAD teması etkin."
+                                    tr(
+                                        "Windows Açık CAD teması etkin.",
+                                        "Windows Light CAD theme enabled.",
+                                    )
                                 },
                                 now,
                             );
@@ -583,52 +677,79 @@ impl eframe::App for AtolyeApp {
                         }
                     });
 
-                    ui.menu_button("Tasarım", |ui| {
-                        if ui.selectable_label(self.state.active_tab == AppTab::Designer, "Mekan & Dolap").clicked() {
+                    ui.menu_button(tr("Tasarım", "Design"), |ui| {
+                        if ui
+                            .selectable_label(
+                                self.state.active_tab == AppTab::Designer,
+                                tr("Mekan & Dolap", "Room & Cabinets"),
+                            )
+                            .clicked()
+                        {
                             self.state.active_tab = AppTab::Designer;
                             ui.close_menu();
                         }
-                        if ui.selectable_label(self.state.active_tab == AppTab::CustomCad, "Özel Parça CAD").clicked() {
+                        if ui
+                            .selectable_label(
+                                self.state.active_tab == AppTab::CustomCad,
+                                tr("Özel Parça CAD", "Custom Part CAD"),
+                            )
+                            .clicked()
+                        {
                             self.state.active_tab = AppTab::CustomCad;
                             ui.close_menu();
                         }
                         ui.separator();
                         let auto_selected = self.state.active_tab == AppTab::Designer && self.state.left_tab == 2;
-                        if ui.selectable_label(auto_selected, "Oto Yerleşim (Mutfak / Gardırop)").clicked() {
+                        if ui
+                            .selectable_label(
+                                auto_selected,
+                                tr(
+                                    "Oto Yerleşim (Mutfak / Gardırop)",
+                                    "Auto-Layout (Kitchen / Wardrobe)",
+                                ),
+                            )
+                            .clicked()
+                        {
                             self.state.active_tab = AppTab::Designer;
                             self.state.left_tab = 2;
                             ui.close_menu();
                         }
                     });
 
-                    ui.menu_button("İmalat & CNC", |ui| {
-                        if ui.button("Kesim Listesi").clicked() {
+                    ui.menu_button(tr("İmalat & CNC", "Manufacturing & CNC"), |ui| {
+                        if ui.button(tr("Kesim Listesi", "Cutlist")).clicked() {
                             self.state.active_tab = AppTab::Manufacturing;
                             self.state.mfg_subtab = 1;
                             ui.close_menu();
                         }
-                        if ui.button("Plaka Nesting").clicked() {
+                        if ui.button(tr("Plaka Nesting", "Sheet Nesting")).clicked() {
                             self.state.active_tab = AppTab::Manufacturing;
                             self.state.mfg_subtab = 0;
                             ui.close_menu();
                         }
-                        if ui.button("CNC G-Kodu").clicked() {
+                        if ui.button(tr("CNC G-Kodu", "CNC G-Code")).clicked() {
                             self.state.active_tab = AppTab::Manufacturing;
                             self.state.mfg_subtab = 2;
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Modül İmalat Resimleri (Tekil Pafta)").clicked() {
+                        if ui
+                            .button(tr(
+                                "Modül İmalat Resimleri (Tekil Pafta)",
+                                "Module Blueprints (4-View Sheets)",
+                            ))
+                            .clicked()
+                        {
                             self.state.active_tab = AppTab::Manufacturing;
                             self.state.mfg_subtab = 3;
                             ui.close_menu();
                         }
                     });
 
-                    ui.menu_button("Teklif & ERP", |ui| {
+                    ui.menu_button(tr("Teklif & ERP", "Quote & ERP"), |ui| {
                         for (tab, lbl) in [
-                            (AppTab::Dashboard, "Panel"),
-                            (AppTab::Quoting, "Teklif"),
+                            (AppTab::Dashboard, tr("Panel", "Dashboard")),
+                            (AppTab::Quoting, tr("Teklif", "Quote")),
                         ] {
                             if ui.selectable_label(self.state.active_tab == tab, lbl).clicked() {
                                 self.state.active_tab = tab;
@@ -637,12 +758,12 @@ impl eframe::App for AtolyeApp {
                         }
                         ui.separator();
                         for (tab, lbl) in [
-                            (AppTab::Accounts, "Cariler"),
-                            (AppTab::Cash, "Kasa"),
-                            (AppTab::Inventory, "Stoklar"),
-                            (AppTab::Purchasing, "Satın Alma"),
-                            (AppTab::Employees, "Personel"),
-                            (AppTab::Settings, "Ayarlar"),
+                            (AppTab::Accounts, tr("Cariler", "Customers")),
+                            (AppTab::Cash, tr("Kasa", "Cash")),
+                            (AppTab::Inventory, tr("Stoklar", "Inventory")),
+                            (AppTab::Purchasing, tr("Satın Alma", "Purchasing")),
+                            (AppTab::Employees, tr("Personel", "Personnel")),
+                            (AppTab::Settings, tr("Ayarlar", "Settings")),
                         ] {
                             if ui.selectable_label(self.state.active_tab == tab, lbl).clicked() {
                                 self.state.active_tab = tab;
@@ -689,9 +810,9 @@ impl eframe::App for AtolyeApp {
                     ui.separator();
                     ui.add_space(2.0);
 
-                    // Crisp Project Selector Group
+                    // Crisp Project Selector Group + Quick New Project
                     ui.label(
-                        egui::RichText::new("Proje:")
+                        egui::RichText::new(tr("Proje:", "Project:"))
                             .size(12.0)
                             .color(text_muted),
                     );
@@ -699,10 +820,10 @@ impl eframe::App for AtolyeApp {
                         .state
                         .active_project()
                         .map(|p| format!("{} — {}", p.code, p.title))
-                        .unwrap_or_else(|| "Proje Yok".into());
+                        .unwrap_or_else(|| tr("Proje Yok", "No Project").into());
                     let prev_idx = self.state.active_project_idx;
                     egui::ComboBox::from_id_salt("top_proj_cb")
-                        .width(340.0)
+                        .width(300.0)
                         .selected_text(egui::RichText::new(cur_title).size(12.0).strong())
                         .show_ui(ui, |ui| {
                             for (i, p) in self.state.db.projects.iter().enumerate() {
@@ -719,10 +840,28 @@ impl eframe::App for AtolyeApp {
                         self.state.mark_dirty();
                     }
 
-                    // Right-aligned desktop status strip
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(tr("+ Yeni", "+ New"))
+                                    .size(11.5)
+                                    .strong(),
+                            )
+                            .corner_radius(CornerRadius::same(3)),
+                        )
+                        .on_hover_text(tr("Yeni proje oluştur", "Create new project"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        self.create_new_project(now);
+                    }
+
+                    // Right-aligned desktop status strip + Theme & TR|EN Language Toggle
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let pill_bg = if dark { Color32::from_rgb(41, 44, 51) } else { Color32::WHITE };
                         let dot_col = if dark { Color32::from_rgb(52, 211, 153) } else { Color32::from_rgb(16, 124, 16) };
+
+                        // SQLite status indicator
                         egui::Frame::new()
                             .fill(pill_bg)
                             .stroke(Stroke::new(1.0_f32, divider_col))
@@ -736,13 +875,111 @@ impl eframe::App for AtolyeApp {
                                 });
                             })
                             .response
-                            .on_hover_text("Yerel SQLite veritabanı bağlı ve otomatik senkronize");
+                            .on_hover_text(tr(
+                                "Yerel SQLite veritabanı bağlı ve otomatik senkronize",
+                                "Local SQLite database connected & auto-synced",
+                            ));
+
+                        // Light / Dark Theme Toggle Button
+                        let theme_btn_lbl = if dark {
+                            tr("Açık", "Light")
+                        } else {
+                            tr("Koyu", "Dark")
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(theme_btn_lbl)
+                                        .size(11.5)
+                                        .strong()
+                                        .color(text_primary),
+                                )
+                                .fill(pill_bg)
+                                .stroke(Stroke::new(1.0_f32, divider_col))
+                                .corner_radius(CornerRadius::same(3)),
+                            )
+                            .on_hover_text(tr(
+                                "Açık / Koyu Windows temasını değiştir",
+                                "Switch Light / Dark Windows theme",
+                            ))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            self.state.dark_theme = !self.state.dark_theme;
+                            apply_windows_theme(ctx, self.state.dark_theme);
+                            self.applied_dark_theme = self.state.dark_theme;
+                            self.state.notify(
+                                if self.state.dark_theme {
+                                    tr(
+                                        "Windows Koyu CAD teması etkin.",
+                                        "Windows Dark CAD theme enabled.",
+                                    )
+                                } else {
+                                    tr(
+                                        "Windows Açık CAD teması etkin.",
+                                        "Windows Light CAD theme enabled.",
+                                    )
+                                },
+                                now,
+                            );
+                        }
+
+                        // Crisp Prominent TR | EN Segmented Language Toggle Pill
+                        let mut pending_lang: Option<AppLang> = None;
+                        let active_lang = self.state.lang;
+                        let active_pill_bg = Color32::from_rgb(0, 103, 192);
+                        egui::Frame::new()
+                            .fill(pill_bg)
+                            .stroke(Stroke::new(1.0_f32, divider_col))
+                            .corner_radius(CornerRadius::same(3))
+                            .inner_margin(Margin::same(2))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    for (lang_opt, code_lbl, tip) in [
+                                        (AppLang::Tr, "TR", "Türkçe arayüz ve imalat çıktıları"),
+                                        (AppLang::En, "EN", "English UI & manufacturing exports"),
+                                    ] {
+                                        let is_sel = active_lang == lang_opt;
+                                        let (fg, bg) = if is_sel {
+                                            (Color32::WHITE, active_pill_bg)
+                                        } else {
+                                            (text_muted, Color32::TRANSPARENT)
+                                        };
+                                        let btn = egui::Button::new(
+                                            egui::RichText::new(code_lbl)
+                                                .size(11.0)
+                                                .strong()
+                                                .color(fg),
+                                        )
+                                        .fill(bg)
+                                        .stroke(Stroke::NONE)
+                                        .corner_radius(CornerRadius::same(2))
+                                        .min_size(Vec2::new(28.0, 18.0));
+                                        if ui
+                                            .add(btn)
+                                            .on_hover_text(tip)
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .clicked()
+                                            && !is_sel
+                                        {
+                                            pending_lang = Some(lang_opt);
+                                        }
+                                    }
+                                });
+                            });
+                        if let Some(new_lang) = pending_lang {
+                            self.state.set_language(new_lang, now);
+                        }
 
                         if self.state.active_tab == AppTab::Designer {
                             ui.label(
-                                egui::RichText::new("Ctrl+Z/Y · Ctrl+S · F Odak · S Snap · X Röntgen")
-                                    .size(11.0)
-                                    .color(text_muted),
+                                egui::RichText::new(tr(
+                                    "Ctrl+Z/Y · Ctrl+S · F Odak · S Snap · X Röntgen",
+                                    "Ctrl+Z/Y · Ctrl+S · F Fit · S Snap · X X-Ray",
+                                ))
+                                .size(11.0)
+                                .color(text_muted),
                             );
                         }
                     });
@@ -756,18 +993,18 @@ impl eframe::App for AtolyeApp {
             .stroke(Stroke::new(1.0_f32, divider_col));
         egui::SidePanel::left("nav_panel")
             .resizable(false)
-            .exact_width(164.0)
+            .exact_width(176.0)
             .frame(nav_frame)
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
 
-                nav_section_header(ui, "TASARIM & ÜRETİM", dark);
+                nav_section_header(ui, tr("TASARIM & ÜRETİM", "DESIGN & CAM"), dark);
                 let design_items = [
-                    (AppTab::Dashboard, "▪", "Panel & İş Emri"),
-                    (AppTab::Designer, "►", "Mekan & Dolap"),
-                    (AppTab::CustomCad, "+", "Özel Parça CAD"),
-                    (AppTab::Manufacturing, "»", "İmalat & CNC"),
-                    (AppTab::Quoting, "₺", "Teklif & Onay"),
+                    (AppTab::Dashboard, "▪", tr("Panel & İş Emri", "Dashboard & Jobs")),
+                    (AppTab::Designer, "►", tr("Mekan & Dolap", "Room & Cabinets")),
+                    (AppTab::CustomCad, "+", tr("Özel Parça CAD", "Custom Part CAD")),
+                    (AppTab::Manufacturing, "»", tr("İmalat & CNC", "Manufacturing & CNC")),
+                    (AppTab::Quoting, "₺", tr("Teklif & Onay", "Quote & Approval")),
                 ];
                 for (tab, icon, lbl) in design_items {
                     if nav_rail_item(ui, icon, lbl, self.state.active_tab == tab, dark).clicked() {
@@ -778,14 +1015,14 @@ impl eframe::App for AtolyeApp {
                 ui.add_space(6.0);
                 ui.separator();
 
-                nav_section_header(ui, "ATÖLYE ERP", dark);
+                nav_section_header(ui, tr("ATÖLYE ERP", "WORKSHOP ERP"), dark);
                 let erp_items = [
-                    (AppTab::Accounts, "•", "Cariler"),
-                    (AppTab::Cash, "₺", "Kasa / Çek"),
-                    (AppTab::Inventory, "▪", "Stoklar"),
-                    (AppTab::Purchasing, "→", "Satın Alma"),
-                    (AppTab::Employees, "•", "Personel"),
-                    (AppTab::Settings, "±", "Ayarlar"),
+                    (AppTab::Accounts, "•", tr("Cariler", "Customers")),
+                    (AppTab::Cash, "₺", tr("Kasa / Çek", "Cash & Bank")),
+                    (AppTab::Inventory, "▪", tr("Stoklar", "Inventory")),
+                    (AppTab::Purchasing, "→", tr("Satın Alma", "Purchasing")),
+                    (AppTab::Employees, "•", tr("Personel", "Personnel")),
+                    (AppTab::Settings, "±", tr("Ayarlar", "Settings")),
                 ];
                 for (tab, icon, lbl) in erp_items {
                     if nav_rail_item(ui, icon, lbl, self.state.active_tab == tab, dark).clicked() {
@@ -803,7 +1040,7 @@ impl eframe::App for AtolyeApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                egui::RichText::new("FurniCAD v3.0 · Glow 3D")
+                                egui::RichText::new("FurniCAD v3.1 · Glow 3D")
                                     .size(10.5)
                                     .color(text_muted),
                             );
@@ -854,7 +1091,11 @@ impl eframe::App for AtolyeApp {
                 Color32::from_rgb(248, 250, 252)
             };
 
-            egui::Window::new("MCP Sunucusu (AI Bağlantısı)")
+            egui::Window::new(tr(
+                "MCP Sunucusu (AI Bağlantısı)",
+                "MCP Server (AI Integration)",
+            ))
+                .id(egui::Id::new("mcp_server_dialog"))
                 .open(&mut open)
                 .resizable(true)
                 .collapsible(false)
@@ -863,9 +1104,10 @@ impl eframe::App for AtolyeApp {
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .show(ctx, |ui| {
                     ui.label(
-                        egui::RichText::new(
+                        egui::RichText::new(tr(
                             "FurniCAD dahili Model Context Protocol (MCP) JSON-RPC 2.0 stdio sunucusu ile AI ajanları projelerinizi okuyabilir, dolap ekleyip güncelleyebilir, kesim listesi ve CNC dosyalarını üretebilir.",
-                        )
+                            "With FurniCAD's built-in Model Context Protocol (MCP) JSON-RPC 2.0 stdio server, AI agents can inspect projects, add/update cabinets, and generate cutlists, blueprints, and CNC files.",
+                        ))
                         .size(12.0)
                         .color(text_muted),
                     );
@@ -881,7 +1123,11 @@ impl eframe::App for AtolyeApp {
                                 .num_columns(2)
                                 .spacing([10.0, 4.0])
                                 .show(ui, |ui| {
-                                    ui.label(egui::RichText::new("Komut:").strong().color(text_muted));
+                                    ui.label(
+                                        egui::RichText::new(tr("Komut:", "Command:"))
+                                            .strong()
+                                            .color(text_muted),
+                                    );
                                     ui.label(
                                         egui::RichText::new(format!("{} --mcp", exe_path))
                                             .monospace()
@@ -890,7 +1136,11 @@ impl eframe::App for AtolyeApp {
                                     );
                                     ui.end_row();
 
-                                    ui.label(egui::RichText::new("SQLite DB:").strong().color(text_muted));
+                                    ui.label(
+                                        egui::RichText::new("SQLite DB:")
+                                            .strong()
+                                            .color(text_muted),
+                                    );
                                     ui.label(
                                         egui::RichText::new(&db_path_display)
                                             .monospace()
@@ -899,7 +1149,11 @@ impl eframe::App for AtolyeApp {
                                     );
                                     ui.end_row();
 
-                                    ui.label(egui::RichText::new("Protokol:").strong().color(text_muted));
+                                    ui.label(
+                                        egui::RichText::new(tr("Protokol:", "Protocol:"))
+                                            .strong()
+                                            .color(text_muted),
+                                    );
                                     ui.label(
                                         egui::RichText::new(format!(
                                             "MCP JSON-RPC 2.0 (stdio) · {} v{} · 2024-11-05 / 2025-03-26",
@@ -916,16 +1170,30 @@ impl eframe::App for AtolyeApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new("İstemci JSON Konfigürasyonu (mcpServers.furnicad)")
-                                .strong()
-                                .size(12.5)
-                                .color(text_primary),
+                            egui::RichText::new(tr(
+                                "İstemci JSON Konfigürasyonu (mcpServers.furnicad)",
+                                "Client JSON Configuration (mcpServers.furnicad)",
+                            ))
+                            .strong()
+                            .size(12.5)
+                            .color(text_primary),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("JSON Konfigürasyonu Kopyala").clicked() {
+                            if ui
+                                .button(tr(
+                                    "JSON Konfigürasyonu Kopyala",
+                                    "Copy JSON Configuration",
+                                ))
+                                .clicked()
+                            {
                                 ctx.copy_text(config_json.clone());
-                                self.state
-                                    .notify("MCP JSON konfigürasyonu panoya kopyalandı.", now);
+                                self.state.notify(
+                                    tr(
+                                        "MCP JSON konfigürasyonu panoya kopyalandı.",
+                                        "MCP JSON configuration copied to clipboard.",
+                                    ),
+                                    now,
+                                );
                             }
                         });
                     });
@@ -941,15 +1209,24 @@ impl eframe::App for AtolyeApp {
                     ui.add_space(8.0);
                     let mcp_tools = mcp::tool_catalog_summary();
                     let mcp_resources = mcp::resource_catalog_summary();
-                    ui.label(
-                        egui::RichText::new(format!(
+                    let tools_hdr = if is_en() {
+                        format!(
+                            "Available MCP Tools ({}) & Resources ({})",
+                            mcp_tools.len(),
+                            mcp_resources.len()
+                        )
+                    } else {
+                        format!(
                             "Kullanılabilir MCP Araçları ({}) ve Kaynaklar ({})",
                             mcp_tools.len(),
                             mcp_resources.len()
-                        ))
-                        .strong()
-                        .size(12.5)
-                        .color(text_primary),
+                        )
+                    };
+                    ui.label(
+                        egui::RichText::new(tools_hdr)
+                            .strong()
+                            .size(12.5)
+                            .color(text_primary),
                     );
                     ui.add_space(3.0);
 
@@ -964,8 +1241,16 @@ impl eframe::App for AtolyeApp {
                                 .spacing([12.0, 5.0])
                                 .min_col_width(180.0)
                                 .show(ui, |ui| {
-                                    ui.label(egui::RichText::new("Araç / Kaynak").strong().color(win_blue));
-                                    ui.label(egui::RichText::new("Açıklama").strong().color(win_blue));
+                                    ui.label(
+                                        egui::RichText::new(tr("Araç / Kaynak", "Tool / Resource"))
+                                            .strong()
+                                            .color(win_blue),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(tr("Açıklama", "Description"))
+                                            .strong()
+                                            .color(win_blue),
+                                    );
                                     ui.end_row();
 
                                     for (name, desc) in &mcp_tools {
@@ -1092,9 +1377,15 @@ fn main() -> eframe::Result<()> {
 
     let db_path = resolve_db_path();
     let db = AppDatabase::open(&db_path).expect("SQLite veritabanı açılamadı");
+    let initial_lang = db.get_ui_lang();
+    set_lang(initial_lang);
+    let initial_title = tr(
+        "FurniCAD — 3D Parametrik Mobilya CAD/CAM & Atölye ERP",
+        "FurniCAD — 3D Parametric Furniture CAD/CAM & Workshop ERP",
+    );
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("FurniCAD — 3D Parametrik Mobilya CAD/CAM & Atölye ERP")
+            .with_title(initial_title)
             .with_inner_size([1480.0, 920.0])
             .with_min_inner_size([1100.0, 680.0]),
         renderer: eframe::Renderer::Glow,

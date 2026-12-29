@@ -1,5 +1,6 @@
 use crate::core::cabinet_engine::{create_cabinet_from_preset, preset_defaults};
 use crate::core::cost_engine::build_manufacturing_bundle;
+use crate::core::i18n::{current_lang, is_en, set_lang, tr, AppLang, LangGuard};
 use crate::core::kitchen_generator::{
     generate_kitchen_layout, generate_wardrobe_layout, KitchenGeneratorConfig, WardrobeDoorMode,
     WardrobeGeneratorConfig,
@@ -31,67 +32,134 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 
-/// Returns a static summary of all 12 FurniCAD MCP tools with Turkish descriptions for the GUI dialog.
+/// Returns a localized summary of all 13 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
 pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
     vec![
         (
             "list_projects",
-            "SQLite veritabanındaki tüm projeleri, oda ölçülerini ve dolap sayılarını listeler.",
+            tr(
+                "SQLite veritabanındaki tüm projeleri, oda ölçülerini ve dolap sayılarını listeler.",
+                "Lists all SQLite projects with room dimensions and cabinet counts.",
+            ),
         ),
         (
             "get_project_summary",
-            "Projenin duvar, tesisat, kolon/kiriş, dolap (baza/ayak/taç/davlumbaz dahil) ve stil özetini döner.",
+            tr(
+                "Projenin duvar, tesisat, kolon/kiriş, dolap (baza/ayak/taç/davlumbaz dahil) ve stil özetini döner.",
+                "Returns project walls, MEP fixtures, columns/beams, cabinets (plinth/legs/crown/hood), and style summary.",
+            ),
         ),
         (
             "list_catalog_categories",
-            "28 modüllü mutfak, gardırop ve yaşam alanı kataloğunu varsayılan ölçülerle listeler.",
+            tr(
+                "28 modüllü mutfak, gardırop ve yaşam alanı kataloğunu varsayılan ölçülerle listeler.",
+                "Lists all 28 kitchen, wardrobe, and living space catalog categories with default dimensions.",
+            ),
         ),
         (
             "list_materials",
-            "Stoktaki plaka malzemeleri (MDFLAM, Suntalam, Cam, Masif) ve PVC kenar bantlarını listeler.",
+            tr(
+                "Stoktaki plaka malzemeleri (MDFLAM, Suntalam, Cam, Masif) ve PVC kenar bantlarını listeler.",
+                "Lists stock sheet materials (MDF, chipboard, glass, solid wood) and PVC edge bands.",
+            ),
         ),
         (
             "add_cabinet",
-            "Katalogdan yeni dolap oluşturur, otomatik duvar/köşe hizalaması yapar ve SQLite'a kaydeder.",
+            tr(
+                "Katalogdan yeni dolap oluşturur, otomatik duvar/köşe hizalaması yapar ve SQLite'a kaydeder.",
+                "Creates a new cabinet from the catalog, auto-snaps to walls/corners, and saves to SQLite.",
+            ),
         ),
         (
             "update_cabinet",
-            "Mevcut dolabın ölçü, konum, raf, yan kapama, baza/ayak, taç ve davlumbaz ayarlarını günceller; çarpışmaları otomatik çözer.",
+            tr(
+                "Mevcut dolabın ölçü, konum, raf, yan kapama, baza/ayak, taç ve davlumbaz ayarlarını günceller; çarpışmaları otomatik çözer.",
+                "Updates cabinet dimensions, position, shelves, end panels, plinth/legs, crown, and hood settings with clash resolution.",
+            ),
         ),
         (
             "remove_cabinet",
-            "Belirtilen dolabı projeden siler ve veritabanına kaydeder.",
+            tr(
+                "Belirtilen dolabı projeden siler ve veritabanına kaydeder.",
+                "Removes the specified cabinet from the project and saves to SQLite.",
+            ),
         ),
         (
             "generate_auto_layout",
-            "Oda duvar ve tesisatlarına göre otomatik Mutfak veya Gardırop yerleşimi üretir (önizleme veya doğrudan uygulama).",
+            tr(
+                "Oda duvar ve tesisatlarına göre otomatik Mutfak veya Gardırop yerleşimi üretir (önizleme veya doğrudan uygulama).",
+                "Generates MEP-aware automatic Kitchen or Wardrobe layouts (dry-run preview or apply).",
+            ),
         ),
         (
             "calculate_cutlist_bom",
-            "Kesim listesi, hırdavat BOM, plaka nesting verimliliği, tezgah/baza/taç metrajı ve tam maliyet dökümü hesaplar.",
+            tr(
+                "Kesim listesi, hırdavat BOM, plaka nesting verimliliği, tezgah/baza/taç metrajı ve tam maliyet dökümü hesaplar.",
+                "Computes cutlist, hardware BOM, 2D sheet nesting yield, trim meters, and full workshop cost breakdown.",
+            ),
         ),
         (
             "check_project_health",
-            "3D dolap çarpışmaları, oda sınır taşmaları, eksik/stoksuz malzemeler ve tesisat çakışmalarını denetler.",
+            tr(
+                "3D dolap çarpışmaları, oda sınır taşmaları, eksik/stoksuz malzemeler ve tesisat çakışmalarını denetler.",
+                "Checks 3D cabinet collisions, room bounds, missing/low-stock materials, and MEP fixture overlaps.",
+            ),
         ),
         (
             "export_workshop_files",
-            "Kesim listesi CSV, teklif HTML, etiket HTML, tüm plakaların DXF + CNC G-Kodu (.nc) ve modül imalat resimlerini dışa aktarır.",
+            tr(
+                "Kesim listesi CSV, teklif HTML, etiket HTML, tüm plakaların DXF + CNC G-Kodu (.nc) ve modül imalat resimlerini dışa aktarır.",
+                "Exports cutlist CSV, quote HTML, part labels HTML, sheet DXF + CNC G-Code (.nc), and module blueprints.",
+            ),
         ),
         (
             "export_module_drawings",
-            "Tek bir modül veya tüm proje için 4 görünüşlü teknik imalat resimlerini (SVG, AutoCAD DXF ve yazdırılabilir HTML kitapçık) dışa aktarır.",
+            tr(
+                "Tek bir modül veya tüm proje için 4 görünüşlü teknik imalat resimlerini (SVG, AutoCAD DXF ve yazdırılabilir HTML kitapçık) dışa aktarır.",
+                "Exports 4-view technical manufacturing drawings (SVG, AutoCAD DXF, printable HTML book) for one or all modules.",
+            ),
+        ),
+        (
+            "set_language",
+            tr(
+                "Uygulama ve MCP sunucusu dilini Türkçe ('tr') veya İngilizce ('en') olarak değiştirir ve SQLite'a kaydeder.",
+                "Switches the active application and MCP server language between Turkish ('tr') and English ('en') and persists it to SQLite.",
+            ),
         ),
     ]
 }
 
-/// Returns a static summary of all MCP resources exposed by FurniCAD.
+/// Returns a localized summary of all MCP resources exposed by FurniCAD.
 pub fn resource_catalog_summary() -> Vec<(&'static str, &'static str)> {
     vec![
-        ("furnicad://projects", "Kayıtlı tüm FurniCAD projelerinin JSON özeti"),
-        ("furnicad://materials", "Stok plaka malzemeleri, kenar bantları ve hırdavat kataloğu"),
-        ("furnicad://catalog", "28 parametrik mobilya kategorisi ve varsayılan ölçüleri"),
-        ("furnicad://project/{id}", "Belirli bir projenin tam oda ve dolap tasarımı"),
+        (
+            "furnicad://projects",
+            tr(
+                "Kayıtlı tüm FurniCAD projelerinin JSON özeti",
+                "JSON summary of all saved FurniCAD projects",
+            ),
+        ),
+        (
+            "furnicad://materials",
+            tr(
+                "Stok plaka malzemeleri, kenar bantları ve hırdavat kataloğu",
+                "Stock sheet materials, edge bands, and hardware catalog",
+            ),
+        ),
+        (
+            "furnicad://catalog",
+            tr(
+                "28 parametrik mobilya kategorisi ve varsayılan ölçüleri",
+                "28 parametric cabinet categories and default dimensions",
+            ),
+        ),
+        (
+            "furnicad://project/{id}",
+            tr(
+                "Belirli bir projenin tam oda ve dolap tasarımı",
+                "Full room and cabinet design for a specific project",
+            ),
+        ),
     ]
 }
 
@@ -152,6 +220,7 @@ pub struct McpServer {
 impl McpServer {
     pub fn open(db_path: &str) -> Result<Self, String> {
         let db = AppDatabase::open(db_path)?;
+        set_lang(db.get_ui_lang());
         Ok(Self { db })
     }
 
@@ -383,6 +452,7 @@ impl McpServer {
             "list_projects" => Ok(self.build_projects_payload()),
             "get_project_summary" => self.tool_get_project_summary(args),
             "list_catalog_categories" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
                 let domain = opt_str(args, "domain");
                 Ok(self.build_catalog_payload(domain))
             }
@@ -394,13 +464,25 @@ impl McpServer {
             "update_cabinet" => self.tool_update_cabinet(args),
             "remove_cabinet" => self.tool_remove_cabinet(args),
             "generate_auto_layout" => self.tool_generate_auto_layout(args),
-            "calculate_cutlist_bom" => self.tool_calculate_cutlist_bom(args),
+            "calculate_cutlist_bom" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_calculate_cutlist_bom(args)
+            }
             "check_project_health" => self.tool_check_project_health(args),
-            "export_workshop_files" => self.tool_export_workshop_files(args),
-            "export_module_drawings" => self.tool_export_module_drawings(args),
+            "export_workshop_files" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_export_workshop_files(args)
+            }
+            "export_module_drawings" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_export_module_drawings(args)
+            }
+            "set_language" => self.tool_set_language(args),
             _ => Err(format!(
-                "Bilinmeyen araç '{}'. Mevcut araçlar: {}",
+                "{} '{}'. {}: {}",
+                tr("Bilinmeyen araç", "Unknown tool"),
                 name,
+                tr("Mevcut araçlar", "Available tools"),
                 tool_catalog_summary()
                     .into_iter()
                     .map(|(k, _)| k)
@@ -454,13 +536,42 @@ impl McpServer {
             .ok_or_else(|| "Veritabanında kayıtlı proje bulunamadı.".to_string())
     }
 
+    fn tool_set_language(&mut self, args: &Value) -> Result<Value, String> {
+        let raw = req_str(args, "lang")?;
+        let norm = raw.trim().to_ascii_lowercase();
+        let lang = match norm.as_str() {
+            "en" | "eng" | "english" => AppLang::En,
+            "tr" | "tur" | "turkish" | "turkce" | "türkçe" => AppLang::Tr,
+            _ => {
+                return Err(format!(
+                    "{}: '{}' ({})",
+                    tr("Geçersiz dil kodu", "Invalid language code"),
+                    raw,
+                    tr("Desteklenenler: 'tr', 'en'", "Supported: 'tr', 'en'")
+                ));
+            }
+        };
+        self.db.set_ui_lang(lang);
+        set_lang(lang);
+        Ok(json!({
+            "lang": lang.code(),
+            "label": lang.label(),
+            "persisted": true,
+            "message": if is_en() {
+                "Language switched to English (en)."
+            } else {
+                "Dil Türkçe (tr) olarak ayarlandı."
+            }
+        }))
+    }
+
     fn customer_name_for(&self, account_id: &str) -> String {
         self.db
             .accounts
             .iter()
             .find(|a| a.id == account_id)
             .map(|a| a.name.clone())
-            .unwrap_or_else(|| "Belirtilmedi".to_string())
+            .unwrap_or_else(|| tr("Belirtilmedi", "Not Specified").to_string())
     }
 
     fn build_projects_payload(&self) -> Value {
@@ -538,6 +649,7 @@ impl McpServer {
             .collect();
         json!({
             "count": items.len(),
+            "lang": current_lang().code(),
             "categories": items
         })
     }
@@ -1923,7 +2035,7 @@ fn parse_wardrobe_door_mode(raw: &str) -> Result<WardrobeDoorMode, String> {
 }
 
 // ============================================================
-// MCP Tools JSON Schema Definitions (All 12 Tools)
+// MCP Tools JSON Schema Definitions (All 13 Bilingual Tools)
 // ============================================================
 
 fn build_tools_schema() -> Vec<Value> {
@@ -1934,7 +2046,7 @@ fn build_tools_schema() -> Vec<Value> {
     vec![
         json!({
             "name": "list_projects",
-            "description": "List all FurniCAD projects stored in SQLite (id, code, name, customer_name, room dimensions, cabinet_count, updated_at).",
+            "description": "List all FurniCAD projects stored in SQLite (id, code, name, customer_name, room dimensions, cabinet_count, updated_at). / SQLite veritabanındaki tüm projeleri listeler.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -1943,7 +2055,7 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "get_project_summary",
-            "description": "Return a full structured summary of a project's walls, MEP fixtures, columns/beams, cabinets (including base_support, leg_style, crown_mode, hood_config), auto_trim, and style_palette.",
+            "description": "Return a full structured summary of a project's walls, MEP fixtures, columns/beams, cabinets (base_support, leg_style, crown_mode, hood_config), auto_trim, and style_palette. / Projenin duvar, tesisat, dolap ve stil özetini döner.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1953,17 +2065,18 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "list_catalog_categories",
-            "description": "List all 28 FurniCAD cabinet catalog categories with key name, Turkish label, domain (Mutfak/Gardırop/Diğer), subgroup, short_spec, and default W×H×D dimensions.",
+            "description": "List all 28 FurniCAD cabinet catalog categories with key name, localized label (EN/TR), domain, subgroup, short_spec, and default W×H×D dimensions. / 28 modüllü mobilya kataloğunu listeler.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "domain": { "type": "string", "description": "Optional filter: Mutfak, Gardırop, or Diğer" }
+                    "domain": { "type": "string", "description": "Optional filter: Kitchen/Mutfak, Wardrobe/Gardırop, or LivingOther/Diğer" },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
                 }
             }
         }),
         json!({
             "name": "list_materials",
-            "description": "List stock sheet materials (MDFLAM, Suntalam, Glass, Solid Wood) and PVC edge bands from SQLite.",
+            "description": "List stock sheet materials (MDFLAM, Suntalam, Glass, Solid Wood) and PVC edge bands from SQLite. / Stoktaki plaka malzemeleri ve PVC kenar bantlarını listeler.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1973,7 +2086,7 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "add_cabinet",
-            "description": "Create a parametric cabinet from the 28-item catalog, apply dimension/feature overrides, auto-place against walls/corners if x/z omitted, persist to SQLite, and return the created cabinet.",
+            "description": "Create a parametric cabinet from the 28-item catalog, apply dimension/feature overrides, auto-place against walls/corners if x/z omitted, persist to SQLite, and return the created cabinet. / Katalogdan yeni dolap ekler ve SQLite'a kaydeder.",
             "inputSchema": {
                 "type": "object",
                 "required": ["category"],
@@ -2005,7 +2118,7 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "update_cabinet",
-            "description": "Update an existing cabinet's dimensions, position, shelves, end panels, base support/legs, crown/light rail, corner geometry, or hood configuration, automatically run 3D clash reconciliation, save to SQLite, and return the updated cabinet and move delta.",
+            "description": "Update an existing cabinet's dimensions, position, shelves, end panels, base support/legs, crown/light rail, corner geometry, or hood configuration with automatic 3D clash reconciliation. / Mevcut dolabı günceller ve çarpışmaları çözer.",
             "inputSchema": {
                 "type": "object",
                 "required": ["cabinet_id"],
@@ -2044,7 +2157,7 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "remove_cabinet",
-            "description": "Remove a cabinet from a project by cabinet_id and persist the change to SQLite.",
+            "description": "Remove a cabinet from a project by cabinet_id and persist the change to SQLite. / Belirtilen dolabı projeden siler ve kaydeder.",
             "inputSchema": {
                 "type": "object",
                 "required": ["cabinet_id"],
@@ -2056,7 +2169,7 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "generate_auto_layout",
-            "description": "Run FurniCAD's rule-based MEP-aware automatic kitchen or wardrobe layout generator. Set apply=true to replace the project's cabinets and save, or omit/false for a dry-run preview.",
+            "description": "Run FurniCAD's rule-based MEP-aware automatic kitchen or wardrobe layout generator (preview or apply). / Otomatik mutfak veya gardırop yerleşimi üretir.",
             "inputSchema": {
                 "type": "object",
                 "required": ["mode"],
@@ -2072,18 +2185,19 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "calculate_cutlist_bom",
-            "description": "Run full parametric cutlist generation, hardware BOM, 2D sheet nesting, countertop/plinth/crown trim meters, and full workshop cost breakdown.",
+            "description": "Run full parametric cutlist generation, hardware BOM, 2D sheet nesting, countertop/plinth/crown trim meters, and full workshop cost breakdown. / Kesim listesi, hırdavat BOM, nesting ve maliyet dökümü hesaplar.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "project_id": { "type": "string" },
-                    "nesting_mode": { "type": "string", "enum": ["maxrects", "guillotine"] }
+                    "nesting_mode": { "type": "string", "enum": ["maxrects", "guillotine"] },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
                 }
             }
         }),
         json!({
             "name": "check_project_health",
-            "description": "Run production readiness diagnostics: 3D cabinet collisions, out-of-room bounds, unmapped/missing/low-stock materials, unplaced nesting parts, and MEP fixture overlaps.",
+            "description": "Run production readiness diagnostics: 3D cabinet collisions, out-of-room bounds, unmapped/missing/low-stock materials, unplaced nesting parts, and MEP fixture overlaps. / Üretim sağlığı, çarpışma, stok ve tesisat denetimi yapar.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2093,7 +2207,7 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "export_workshop_files",
-            "description": "Export complete workshop manufacturing package (cutlist CSV, quote HTML, labels HTML, all nested sheets' DXF + CNC G-Code .nc files, and per-module technical drawings book + SVG/DXF) into output_dir.",
+            "description": "Export complete workshop manufacturing package (cutlist CSV, quote HTML, labels HTML, all nested sheets' DXF + CNC G-Code .nc files, and per-module technical drawings book + SVG/DXF) into output_dir. / Tüm atölye imalat paketini dışa aktarır.",
             "inputSchema": {
                 "type": "object",
                 "required": ["output_dir"],
@@ -2101,13 +2215,14 @@ fn build_tools_schema() -> Vec<Value> {
                     "project_id": { "type": "string" },
                     "output_dir": { "type": "string", "description": "Target directory path for exported workshop files" },
                     "nesting_mode": { "type": "string", "enum": ["maxrects", "guillotine"] },
-                    "post_processor": { "type": "string", "enum": ["grbl", "mach3"] }
+                    "post_processor": { "type": "string", "enum": ["grbl", "mach3"] },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
                 }
             }
         }),
         json!({
             "name": "export_module_drawings",
-            "description": "Generate and export 4-view technical manufacturing drawings (Front/X-Ray, Side Section A-A, Top Section B-B, 30-deg Isometric Callout + Title Block) as vector SVG, AutoCAD AC1009 DXF, and printable A4 landscape HTML book for one cabinet or all cabinets in a project.",
+            "description": "Generate and export 4-view technical manufacturing drawings (Front/X-Ray, Side Section A-A, Top Section B-B, 30-deg Isometric Callout + Title Block) as SVG, AutoCAD AC1009 DXF, and printable HTML book. / Modül bazlı 4 görünüşlü teknik imalat resimlerini (SVG/DXF/HTML) dışa aktarır.",
             "inputSchema": {
                 "type": "object",
                 "required": ["output_dir"],
@@ -2115,7 +2230,19 @@ fn build_tools_schema() -> Vec<Value> {
                     "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
                     "cabinet_id": { "type": "string", "description": "Optional cabinet ID to export a single module. Exports all modules if omitted." },
                     "output_dir": { "type": "string", "description": "Target directory path for exported SVG/DXF/HTML manufacturing drawings." },
-                    "format": { "type": "string", "enum": ["all", "svg", "html", "dxf"], "description": "Output format selection (default: all)." }
+                    "format": { "type": "string", "enum": ["all", "svg", "html", "dxf"], "description": "Output format selection (default: all)." },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
+                }
+            }
+        }),
+        json!({
+            "name": "set_language",
+            "description": "Switch the active FurniCAD UI & MCP output language between Turkish ('tr') and English ('en') and persist the preference in SQLite. / Aktif uygulama ve MCP dilini Türkçe ('tr') veya İngilizce ('en') olarak ayarlar ve kaydeder.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["lang"],
+                "properties": {
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Target language code: 'en' (English) or 'tr' (Turkish)." }
                 }
             }
         }),
@@ -2221,14 +2348,14 @@ mod tests {
             .expect("ping response");
         assert_eq!(ping_resp["result"], json!({}));
 
-        // 4. tools/list returns all 12 tools with valid object inputSchema
+        // 4. tools/list returns all 13 tools with valid object inputSchema
         let tools_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .expect("tools/list response");
         let tools = tools_resp["result"]["tools"]
             .as_array()
             .expect("tools array");
-        assert_eq!(tools.len(), 12, "Must expose exactly 12 FurniCAD MCP tools");
+        assert_eq!(tools.len(), 13, "Must expose exactly 13 FurniCAD MCP tools");
 
         let expected_names = [
             "list_projects",
@@ -2243,6 +2370,7 @@ mod tests {
             "check_project_health",
             "export_workshop_files",
             "export_module_drawings",
+            "set_language",
         ];
         for name in expected_names {
             let t = tools
@@ -2254,7 +2382,7 @@ mod tests {
         }
 
         // 5. Helper config JSON & summary consistency
-        assert_eq!(tool_catalog_summary().len(), 12);
+        assert_eq!(tool_catalog_summary().len(), 13);
         let cfg_str = mcp_client_config_json(
             r"C:\İşler\FurniCAD\atolye-cad-rs\AtolyeCAD.exe",
             Some(r"C:\data\test.sqlite"),

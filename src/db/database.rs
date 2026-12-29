@@ -353,6 +353,26 @@ impl AppDatabase {
     pub fn backup_to(&self, dst: &Path) -> bool {
         std::fs::copy(&self.db_path, dst).is_ok()
     }
+
+    #[allow(dead_code)]
+    pub fn get_ui_lang(&self) -> crate::core::i18n::AppLang {
+        if let Ok(raw) = self.conn.query_row(
+            "SELECT json FROM kv_json WHERE table_name='app_prefs' AND id='app_ui_lang'",
+            [],
+            |r| r.get::<_, String>(0),
+        ) {
+            if let Ok(code) = serde_json::from_str::<String>(&raw) {
+                return crate::core::i18n::AppLang::from_code(&code);
+            }
+            return crate::core::i18n::AppLang::from_code(&raw);
+        }
+        crate::core::i18n::AppLang::Tr
+    }
+
+    #[allow(dead_code)]
+    pub fn set_ui_lang(&self, lang: crate::core::i18n::AppLang) {
+        self.put("app_prefs", "app_ui_lang", &lang.code());
+    }
 }
 
 pub fn default_settings() -> WorkshopSettings {

@@ -5,6 +5,7 @@ use super::cad_camera::{
 use super::gl3d::{capture_viewport_png, GlRenderer, GlSceneData, MatProps, Vert};
 use crate::core::cabinet_engine::{convert_cabinet_category, generate_cabinet_parts};
 use crate::core::custom_solid::{build_filleted_polygon, polygon_bounds};
+use crate::core::i18n::{is_en, tr};
 use crate::core::room_engine::*;
 use crate::core::types::*;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
@@ -936,29 +937,29 @@ pub fn pick_3d_subpart(
 
 pub fn subpart_role_label(role: Part3DRole, is_left: Option<bool>) -> &'static str {
     match role {
-        Part3DRole::Door => "Kapak",
-        Part3DRole::Glass => "Cam Kapak",
-        Part3DRole::Shelf => "Raf",
-        Part3DRole::GlassShelf => "Cam Raf",
-        Part3DRole::Drawer => "Çekmece",
+        Part3DRole::Door => tr("Kapak", "Door"),
+        Part3DRole::Glass => tr("Cam Kapak", "Glass Door"),
+        Part3DRole::Shelf => tr("Raf", "Shelf"),
+        Part3DRole::GlassShelf => tr("Cam Raf", "Glass Shelf"),
+        Part3DRole::Drawer => tr("Çekmece", "Drawer"),
         Part3DRole::EndPanel => match is_left {
-            Some(true) => "Sol Yan Kapama",
-            Some(false) => "Sağ Yan Kapama",
-            None => "Yan Kapama",
+            Some(true) => tr("Sol Yan Kapama", "Left End Panel"),
+            Some(false) => tr("Sağ Yan Kapama", "Right End Panel"),
+            None => tr("Yan Kapama", "End Panel"),
         },
-        Part3DRole::SideLeft => "Sol Yan Dikme",
-        Part3DRole::SideRight => "Sağ Yan Dikme",
-        Part3DRole::Back => "Arkalık",
-        Part3DRole::Plinth => "Baza",
-        Part3DRole::Leg => "Mobilya Ayağı",
-        Part3DRole::Crown => "Üst Taç Profili",
-        Part3DRole::LightRail => "Alt Işık Bandı",
-        Part3DRole::HoodFascia => "Davlumbaz Ön Ahşap Klapa",
-        Part3DRole::HoodRail => "Davlumbaz Bağlantı Kaydı",
-        Part3DRole::HoodDuct => "Davlumbaz Bacası",
-        Part3DRole::Rod => "Askı Borusu",
-        Part3DRole::Appliance => "Davlumbaz / Ankastre",
-        Part3DRole::Body => "Gövde",
+        Part3DRole::SideLeft => tr("Sol Yan Dikme", "Left Side Panel"),
+        Part3DRole::SideRight => tr("Sağ Yan Dikme", "Right Side Panel"),
+        Part3DRole::Back => tr("Arkalık", "Back Panel"),
+        Part3DRole::Plinth => tr("Baza", "Plinth"),
+        Part3DRole::Leg => tr("Mobilya Ayağı", "Furniture Leg"),
+        Part3DRole::Crown => tr("Üst Taç Profili", "Crown Molding"),
+        Part3DRole::LightRail => tr("Alt Işık Bandı", "Light Rail"),
+        Part3DRole::HoodFascia => tr("Davlumbaz Ön Ahşap Klapa", "Hood Front Wood Fascia"),
+        Part3DRole::HoodRail => tr("Davlumbaz Bağlantı Kaydı", "Hood Mounting Rail"),
+        Part3DRole::HoodDuct => tr("Davlumbaz Bacası", "Hood Duct"),
+        Part3DRole::Rod => tr("Askı Borusu", "Hanging Rod"),
+        Part3DRole::Appliance => tr("Davlumbaz / Ankastre", "Hood / Built-In"),
+        Part3DRole::Body => tr("Gövde", "Carcass"),
     }
 }
 
@@ -2574,7 +2575,14 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
     if let Some(res) = taken_res {
         match res {
             Ok(msg) => st.notify(msg, now),
-            Err(err) => st.notify(format!("Render PNG hatası: {}", err), now),
+            Err(err) => st.notify(
+                if is_en() {
+                    format!("Render PNG error: {}", err)
+                } else {
+                    format!("Render PNG hatası: {}", err)
+                },
+                now,
+            ),
         }
     }
 
@@ -2595,11 +2603,11 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
         // Group 1: Camera Views
         grp_frame().show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
-            if ui.small_button("İzo").on_hover_text("İzometrik kamera görünümü").clicked() { vp.cam.set_iso(); }
-            if ui.small_button("Üst").on_hover_text("Üstten bakış").clicked() { vp.cam.set_top(); }
-            if ui.small_button("Ön").on_hover_text("Önden bakış").clicked() { vp.cam.set_front(); }
-            if ui.small_button("Yan").on_hover_text("Yandan bakış").clicked() { vp.cam.set_right(); }
-            if ui.small_button("Sığdır").on_hover_text("Seçimi veya sahneyi ekrana sığdır (F)").clicked() {
+            if ui.small_button(tr("İzo", "Iso")).on_hover_text(tr("İzometrik kamera görünümü", "Isometric camera view")).clicked() { vp.cam.set_iso(); }
+            if ui.small_button(tr("Üst", "Top")).on_hover_text(tr("Üstten bakış", "Top view")).clicked() { vp.cam.set_top(); }
+            if ui.small_button(tr("Ön", "Front")).on_hover_text(tr("Önden bakış", "Front view")).clicked() { vp.cam.set_front(); }
+            if ui.small_button(tr("Yan", "Side")).on_hover_text(tr("Yandan bakış", "Side view")).clicked() { vp.cam.set_right(); }
+            if ui.small_button(tr("Sığdır", "Fit")).on_hover_text(tr("Seçimi veya sahneyi ekrana sığdır (F)", "Fit selection or scene to view (F)")).clicked() {
                 fit_requested = true;
             }
         });
@@ -2607,22 +2615,36 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
         // Group 2: Projection & Navigation
         grp_frame().show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let proj_lbl = vp.cam.projection.label();
-            if ui.small_button(proj_lbl).on_hover_text("Perspektif / Ortografik (CAD) projeksiyon geçişi").clicked() {
+            let proj_lbl = if is_en() {
+                match vp.cam.projection {
+                    ProjectionMode::Perspective => "Perspective",
+                    ProjectionMode::Orthographic => "Ortho",
+                }
+            } else {
+                vp.cam.projection.label()
+            };
+            if ui.small_button(proj_lbl).on_hover_text(tr("Perspektif / Ortografik (CAD) projeksiyon geçişi", "Toggle Perspective / Orthographic (CAD) projection")).clicked() {
                 vp.cam.projection = match vp.cam.projection {
                     ProjectionMode::Perspective => ProjectionMode::Orthographic,
                     ProjectionMode::Orthographic => ProjectionMode::Perspective,
                 };
             }
-            let preset_lbl = vp.cam.preset.label();
-            if ui.small_button(preset_lbl).on_hover_text("Orta tuş davranışını değiştir (CAD Pan / Blender Orbit)").clicked() {
+            let preset_lbl = if is_en() {
+                match vp.cam.preset {
+                    CadNavPreset::CadStandard => "CAD (Mid:Pan)",
+                    CadNavPreset::BlenderSolidWorks => "Blender (Mid:Orbit)",
+                }
+            } else {
+                vp.cam.preset.label()
+            };
+            if ui.small_button(preset_lbl).on_hover_text(tr("Orta tuş davranışını değiştir (CAD Pan / Blender Orbit)", "Switch middle-button navigation (CAD Pan / Blender Orbit)")).clicked() {
                 vp.cam.preset = match vp.cam.preset {
                     CadNavPreset::CadStandard => CadNavPreset::BlenderSolidWorks,
                     CadNavPreset::BlenderSolidWorks => CadNavPreset::CadStandard,
                 };
             }
-            ui.toggle_value(&mut vp.cam.invert_zoom, "Ters Zoom")
-                .on_hover_text("Fare tekerleği yakınlaşma/uzaklaşma yönünü tersine çevir");
+            ui.toggle_value(&mut vp.cam.invert_zoom, tr("Ters Zoom", "Invert Zoom"))
+                .on_hover_text(tr("Fare tekerleği yakınlaşma/uzaklaşma yönünü tersine çevir", "Invert mouse wheel zoom direction"));
         });
 
         // Group 3: Render Mode
@@ -2630,34 +2652,44 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
             ui.spacing_mut().item_spacing.x = 3.0;
             for m in RenderMode3D::ALL {
                 let short_lbl = match m {
-                    RenderMode3D::Wireframe => "Tel",
+                    RenderMode3D::Wireframe => tr("Tel", "Wire"),
                     RenderMode3D::ShadedEdges => "CAD",
-                    RenderMode3D::Solid => "Tam 3D",
-                    RenderMode3D::StudioRender => "Stüdyo",
+                    RenderMode3D::Solid => tr("Tam 3D", "Full 3D"),
+                    RenderMode3D::StudioRender => tr("Stüdyo", "Studio"),
+                };
+                let tip = if is_en() {
+                    match m {
+                        RenderMode3D::Wireframe => "Wireframe",
+                        RenderMode3D::ShadedEdges => "CAD Shaded",
+                        RenderMode3D::Solid => "Full 3D Solid",
+                        RenderMode3D::StudioRender => "Studio Render",
+                    }
+                } else {
+                    m.label()
                 };
                 ui.selectable_value(&mut st.render_mode, m, short_lbl)
-                    .on_hover_text(m.label());
+                    .on_hover_text(tip);
             }
             if st.render_mode == RenderMode3D::StudioRender {
                 ui.add(
                     egui::DragValue::new(&mut st.studio_light_deg)
                         .range(0.0..=360.0)
                         .speed(2.0)
-                        .prefix("Işık ")
+                        .prefix(tr("Işık ", "Light "))
                         .suffix("°"),
                 )
-                .on_hover_text("Stüdyo ışık açısı");
+                .on_hover_text(tr("Stüdyo ışık açısı", "Studio light angle"));
             }
         });
 
         // Group 4: Scene Toggles
         grp_frame().show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
-            ui.toggle_value(&mut st.show_walls, "Duvar").on_hover_text("Duvarları ve zemini göster/gizle");
-            ui.toggle_value(&mut st.show_fixtures, "Tesisat").on_hover_text("Pencere, kapı ve tesisatları göster/gizle");
-            ui.checkbox(&mut st.show_countertop, "Tezgah")
-                .on_hover_text("Tezgah ve süpürgeliği göster/gizle (üst 10cm kayıtları görmek için kapatabilirsiniz)");
-            ui.toggle_value(&mut st.xray_doors, "X-Ray").on_hover_text("Kapakları şeffaf yap (iç rafları ve bölmeleri gör)");
+            ui.toggle_value(&mut st.show_walls, tr("Duvar", "Walls")).on_hover_text(tr("Duvarları ve zemini göster/gizle", "Show/hide walls and floor"));
+            ui.toggle_value(&mut st.show_fixtures, tr("Tesisat", "MEP")).on_hover_text(tr("Pencere, kapı ve tesisatları göster/gizle", "Show/hide windows, doors, and utilities"));
+            ui.checkbox(&mut st.show_countertop, tr("Tezgah", "Countertop"))
+                .on_hover_text(tr("Tezgah ve süpürgeliği göster/gizle (üst 10cm kayıtları görmek için kapatabilirsiniz)", "Show/hide countertop and backsplash (toggle off to inspect top 100mm rails)"));
+            ui.toggle_value(&mut st.xray_doors, tr("Röntgen", "X-Ray")).on_hover_text(tr("Kapakları şeffaf yap (iç rafları ve bölmeleri gör)", "Make doors transparent (inspect interior shelves & compartments)"));
         });
     });
 
@@ -2670,31 +2702,31 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().slider_width = 72.0;
-                ui.label(egui::RichText::new("Kapak:").size(11.0).color(pal.text_muted));
+                ui.label(egui::RichText::new(tr("Kapak:", "Doors:")).size(11.0).color(pal.text_muted));
                 ui.add(
                     egui::Slider::new(&mut st.door_open_pct, 0.0..=100.0)
                         .max_decimals(0)
                         .suffix("%")
                         .show_value(true),
                 )
-                .on_hover_text("Kapak ve çekmece açılma yüzdesi");
+                .on_hover_text(tr("Kapak ve çekmece açılma yüzdesi", "Door & drawer opening percentage"));
             });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().slider_width = 72.0;
-                ui.label(egui::RichText::new("Patlat:").size(11.0).color(pal.text_muted));
+                ui.label(egui::RichText::new(tr("Patlat:", "Explode:")).size(11.0).color(pal.text_muted));
                 ui.add(
                     egui::Slider::new(&mut st.explode_pct, 0.0..=100.0)
                         .max_decimals(0)
                         .suffix("%")
                         .show_value(true),
                 )
-                .on_hover_text("Patlatılmış Montaj Görünümü — tüm parçaları ayırarak birleşimleri incele");
+                .on_hover_text(tr("Patlatılmış Montaj Görünümü — tüm parçaları ayırarak birleşimleri incele", "Exploded Assembly View — separate all parts to inspect joints"));
             });
-            if ui.small_button("PNG").on_hover_text("Yüksek kaliteli 3D Render PNG kaydet").clicked() {
+            if ui.small_button("PNG").on_hover_text(tr("Yüksek kaliteli 3D Render PNG kaydet", "Save high-quality 3D Render PNG")).clicked() {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_file_name("atolyecad_render.png")
-                    .add_filter("PNG Görüntü", &["png"])
+                    .add_filter(tr("PNG Görüntü", "PNG Image"), &["png"])
                     .save_file()
                 {
                     vp.pending_screenshot = Some(path);
@@ -2797,7 +2829,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                         Vec3::Y,
                         hc.fascia_height_mm,
                         Color32::from_rgb(245, 158, 11),
-                        "↑↓ Yükseklik",
+                        tr("↑↓ Yükseklik", "↑↓ Height"),
                     )?;
                     let h_bot = mk_handle(
                         1,
@@ -2805,7 +2837,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                         Vec3::Y,
                         hc.fascia_bottom_offset_mm,
                         Color32::from_rgb(16, 185, 129),
-                        "↑↓ Alt Kot",
+                        tr("↑↓ Alt Kot", "↑↓ Bottom Offset"),
                     )?;
                     let h_front = mk_handle(
                         2,
@@ -2813,7 +2845,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                         front_n,
                         hc.fascia_front_offset_mm,
                         Color32::from_rgb(56, 189, 248),
-                        "↔ Ön Mesafe",
+                        tr("↔ Ön Mesafe", "↔ Front Offset"),
                     )?;
                     Some(HoodFasciaHandlesLayout {
                         cab_id: c.id.clone(),
@@ -2938,7 +2970,11 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                     }
                 }
                 if let Some(h) = chosen {
-                    st.push_undo_coalesced("hood_fascia_3d", "Davlumbaz Ön Ahşap 3D Düzenlendi", now);
+                    st.push_undo_coalesced(
+                        "hood_fascia_3d",
+                        tr("Davlumbaz Ön Ahşap 3D Düzenlendi", "Hood Front Wood 3D Edited"),
+                        now,
+                    );
                     vp.drag = DragTarget::HoodFasciaHandle {
                         id: hh.cab_id.clone(),
                         handle_kind: h.kind,
@@ -2966,7 +3002,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                 let ring_d = min_dist_to_ring(pp, &g.ring_pts);
                 if ring_d <= 9.0 && (chosen.is_none() || ring_d < best_d) {
                     let start_angle = (pp.y - g.origin_scr.y).atan2(pp.x - g.origin_scr.x);
-                    st.push_undo_named("3D Gizmo Döndürme");
+                    st.push_undo_named(tr("3D Gizmo Döndürme", "3D Gizmo Rotate"));
                     vp.drag = DragTarget::GizmoRotate {
                         id: g.cab_id.clone(),
                         start_rot: g.cab_rot_y,
@@ -2975,7 +3011,12 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                     };
                     hit_gizmo = true;
                 } else if let Some((axis, sdir, mm_per_px)) = chosen {
-                    st.push_undo_named(format!("3D Gizmo {} Taşıma", match axis { 0 => "X", 1 => "Y", _ => "Z" }));
+                    let ax = match axis { 0 => "X", 1 => "Y", _ => "Z" };
+                    st.push_undo_named(if is_en() {
+                        format!("3D Gizmo {} Move", ax)
+                    } else {
+                        format!("3D Gizmo {} Taşıma", ax)
+                    });
                     vp.drag = DragTarget::GizmoAxis {
                         id: g.cab_id.clone(),
                         axis,
@@ -2996,7 +3037,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                 Selection::Cabinet(id) => {
                     if !ctrl_down {
                         st.select_single_cabinet(id.clone());
-                        st.push_undo_named("3D Mobilya Taşıma");
+                        st.push_undo_named(tr("3D Mobilya Taşıma", "3D Move Cabinet"));
                         if let Some(cab) = st.active_project().and_then(|p| p.design.cabinets.iter().find(|c| c.id == id)) {
                             let hit_pt = ray_plane_y(&ray, cab.y * 0.001).unwrap_or(Vec3::new(cab.x * 0.001, 0.0, cab.z * 0.001));
                             vp.drag = DragTarget::Cabinet {
@@ -3011,13 +3052,13 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                 }
                 Selection::Fixture(id) => {
                     st.select_fixture(id.clone());
-                    st.push_undo_named("3D Tesisat Taşıma");
+                    st.push_undo_named(tr("3D Tesisat Taşıma", "3D Move Fixture"));
                     let wall_id = st.active_project().and_then(|p| p.design.fixtures.iter().find(|f| f.id == id).map(|f| f.wall_id.clone())).unwrap_or_default();
                     vp.drag = DragTarget::Fixture { id, wall_id };
                 }
                 Selection::Structure(id) => {
                     st.select_structure(id.clone());
-                    st.push_undo_named("3D Kolon/Kiriş Taşıma");
+                    st.push_undo_named(tr("3D Kolon/Kiriş Taşıma", "3D Move Column/Beam"));
                     if let Some(cs) = st.active_project().and_then(|p| p.design.structures.iter().find(|s| s.id == id)) {
                         let hit_pt = ray_plane_y(&ray, (cs.y + cs.height * 0.5) * 0.001)
                             .or_else(|| ray_plane_y(&ray, cs.y * 0.001))
@@ -3121,7 +3162,12 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                 let d_px = (pp - start_pointer).dot(screen_dir);
                 let step = if st.grid_snap_mm > 0.0 && !ui.input(|i| i.modifiers.alt) { st.grid_snap_mm } else { 10.0 };
                 let d_mm = ((d_px * mm_per_px) / step).round() * step;
-                let mut warn_text = format!("3D Eksen Kilidi Δ{}: {:+.0} mm", match axis { 0 => "X", 1 => "Y", _ => "Z" }, d_mm);
+                let ax = match axis { 0 => "X", 1 => "Y", _ => "Z" };
+                let mut warn_text = if is_en() {
+                    format!("3D Axis Lock Δ{}: {:+.0} mm", ax, d_mm)
+                } else {
+                    format!("3D Eksen Kilidi Δ{}: {:+.0} mm", ax, d_mm)
+                };
                 let gizmo_snap_th = if st.snap_enabled { 90.0 } else { 0.0 };
                 if let Some(prj) = st.active_project_mut() {
                     if let Some(idx) = prj.design.cabinets.iter().position(|c| c.id == id) {
@@ -3143,7 +3189,11 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                 c.corner_angle_deg = ang;
                             }
                             if !res.collided_with.is_empty() {
-                                warn_text = format!("Çarpışma Engellendi: {}", res.collided_with.join(", "));
+                                warn_text = if is_en() {
+                                    format!("Collision Blocked: {}", res.collided_with.join(", "))
+                                } else {
+                                    format!("Çarpışma Engellendi: {}", res.collided_with.join(", "))
+                                };
                             }
                         }
                     }
@@ -3163,7 +3213,11 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                         c.rotation_y = new_rot;
                     }
                 }
-                st.status_warning = format!("Açı: {:.0}° (Shift: 90° kilidi)", new_rot);
+                st.status_warning = if is_en() {
+                    format!("Angle: {:.0}° (Shift: 90° snap)", new_rot)
+                } else {
+                    format!("Açı: {:.0}° (Shift: 90° kilidi)", new_rot)
+                };
                 st.mark_dirty();
             }
         }
@@ -3172,22 +3226,38 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                 let d_px = (pp - start_pointer).dot(screen_dir);
                 let step = if shift_down { 1.0_f32 } else { 5.0_f32 };
                 let snapped = ((start_val + d_px * mm_per_px) / step).round() * step;
-                st.push_undo_coalesced("hood_fascia_3d", "Davlumbaz Ön Ahşap 3D Düzenlendi", now);
+                st.push_undo_coalesced(
+                    "hood_fascia_3d",
+                    tr("Davlumbaz Ön Ahşap 3D Düzenlendi", "Hood Front Wood 3D Edited"),
+                    now,
+                );
                 let mut badge_msg = String::new();
                 if let Some(prj) = st.active_project_mut() {
                     if let Some(c) = prj.design.cabinets.iter_mut().find(|c| c.id == id) {
                         match handle_kind {
                             0 => {
                                 c.hood_config.fascia_height_mm = snapped.clamp(60.0, 650.0);
-                                badge_msg = format!("Ön Ahşap Yükseklik: {:.0} mm", c.hood_config.fascia_height_mm);
+                                badge_msg = if is_en() {
+                                    format!("Front Wood Height: {:.0} mm", c.hood_config.fascia_height_mm)
+                                } else {
+                                    format!("Ön Ahşap Yükseklik: {:.0} mm", c.hood_config.fascia_height_mm)
+                                };
                             }
                             1 => {
                                 c.hood_config.fascia_bottom_offset_mm = snapped.clamp(-80.0, 300.0);
-                                badge_msg = format!("Ön Ahşap Alt Kot: {:+.0} mm", c.hood_config.fascia_bottom_offset_mm);
+                                badge_msg = if is_en() {
+                                    format!("Bottom Offset: {:+.0} mm", c.hood_config.fascia_bottom_offset_mm)
+                                } else {
+                                    format!("Ön Ahşap Alt Kot: {:+.0} mm", c.hood_config.fascia_bottom_offset_mm)
+                                };
                             }
                             _ => {
                                 c.hood_config.fascia_front_offset_mm = snapped.clamp(-120.0, 80.0);
-                                badge_msg = format!("Ön Mesafe: {:+.0} mm", c.hood_config.fascia_front_offset_mm);
+                                badge_msg = if is_en() {
+                                    format!("Front Offset: {:+.0} mm", c.hood_config.fascia_front_offset_mm)
+                                } else {
+                                    format!("Ön Mesafe: {:+.0} mm", c.hood_config.fascia_front_offset_mm)
+                                };
                             }
                         }
                     }
@@ -3223,14 +3293,30 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                             warn_text = ch;
                         } else if res.snapped_corner_id.is_some() {
                             if let Some(ang) = res.snapped_corner_angle_deg {
-                                warn_text = format!("Duvar köşesine tam oturdu ({:.1}° köşe kilidi).", ang);
+                                warn_text = if is_en() {
+                                    format!("Snapped to wall corner ({:.1}° corner lock).", ang)
+                                } else {
+                                    format!("Duvar köşesine tam oturdu ({:.1}° köşe kilidi).", ang)
+                                };
                             } else {
-                                warn_text = "Duvar köşesine tam oturdu (L-Köşe kilidi).".into();
+                                warn_text = tr(
+                                    "Duvar köşesine tam oturdu (L-Köşe kilidi).",
+                                    "Snapped to wall corner (L-Corner lock).",
+                                )
+                                .into();
                             }
                         } else if !res.collided_with.is_empty() {
-                            warn_text = format!("Çarpışma Engellendi: {}", res.collided_with.join(", "));
+                            warn_text = if is_en() {
+                                format!("Collision Blocked: {}", res.collided_with.join(", "))
+                            } else {
+                                format!("Çarpışma Engellendi: {}", res.collided_with.join(", "))
+                            };
                         } else if !res.utility_warnings.is_empty() {
-                            warn_text = format!("Tesisat Uyarısı: {}", res.utility_warnings.join(" | "));
+                            warn_text = if is_en() {
+                                format!("Utility Warning: {}", res.utility_warnings.join(" | "))
+                            } else {
+                                format!("Tesisat Uyarısı: {}", res.utility_warnings.join(" | "))
+                            };
                         }
                     }
                 }
@@ -3303,10 +3389,17 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                             prj.design.structures[idx].z = nz;
                         }
                         let cs = &prj.design.structures[idx];
-                        status = format!(
-                            "{} — X: {:.0} mm, Y: {:.0} mm, Z: {:.0} mm (Shift: Yükseklik)",
-                            s_name, cs.x, cs.y, cs.z
-                        );
+                        status = if is_en() {
+                            format!(
+                                "{} — X: {:.0} mm, Y: {:.0} mm, Z: {:.0} mm (Shift: Elevation)",
+                                s_name, cs.x, cs.y, cs.z
+                            )
+                        } else {
+                            format!(
+                                "{} — X: {:.0} mm, Y: {:.0} mm, Z: {:.0} mm (Shift: Yükseklik)",
+                                s_name, cs.x, cs.y, cs.z
+                            )
+                        };
                     }
                 }
                 st.status_warning = status;
@@ -3401,6 +3494,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
     let renderer_opt = vp.renderer.clone();
     let scene_arc = Arc::new(scene);
     let shot_out = vp.screenshot_result.clone();
+    let saved_prefix = tr("3D Render PNG kaydedildi", "3D Render PNG saved");
     let cb = egui_glow::CallbackFn::new(move |info, painter| {
         let gl = painter.gl();
         if let Some(r) = &renderer_opt {
@@ -3412,7 +3506,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
         if let Some(path) = &pending_shot {
             let vp_px = info.viewport_in_pixels();
             let res = capture_viewport_png(gl, vp_px.left_px, vp_px.from_bottom_px, vp_px.width_px, vp_px.height_px, path)
-                .map(|_| format!("3D Render PNG kaydedildi: {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("render.png")));
+                .map(|_| format!("{}: {}", saved_prefix, path.file_name().and_then(|n| n.to_str()).unwrap_or("render.png")));
             *shot_out.lock().unwrap() = Some(res);
         }
     });
@@ -3523,9 +3617,21 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                     .active_project()
                     .and_then(|p| p.design.cabinets.iter().find(|c| c.id == hh.cab_id))
                     .map(|c| match h.kind {
-                        0 => format!("Ön Ahşap Yükseklik: {:.0} mm", c.hood_config.fascia_height_mm),
-                        1 => format!("Ön Ahşap Alt Kot: {:+.0} mm", c.hood_config.fascia_bottom_offset_mm),
-                        _ => format!("Ön Mesafe: {:+.0} mm", c.hood_config.fascia_front_offset_mm),
+                        0 => if is_en() {
+                            format!("Front Wood Height: {:.0} mm", c.hood_config.fascia_height_mm)
+                        } else {
+                            format!("Ön Ahşap Yükseklik: {:.0} mm", c.hood_config.fascia_height_mm)
+                        },
+                        1 => if is_en() {
+                            format!("Bottom Offset: {:+.0} mm", c.hood_config.fascia_bottom_offset_mm)
+                        } else {
+                            format!("Ön Ahşap Alt Kot: {:+.0} mm", c.hood_config.fascia_bottom_offset_mm)
+                        },
+                        _ => if is_en() {
+                            format!("Front Offset: {:+.0} mm", c.hood_config.fascia_front_offset_mm)
+                        } else {
+                            format!("Ön Mesafe: {:+.0} mm", c.hood_config.fascia_front_offset_mm)
+                        },
                     })
                     .unwrap_or_else(|| h.tag.to_string());
                 let lbl = if active { live_val } else { format!("{} · {}", h.tag, live_val) };
@@ -3598,19 +3704,23 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                             ui.label(
-                                egui::RichText::new("Davlumbaz:")
+                                egui::RichText::new(tr("Davlumbaz:", "Hood:"))
                                     .strong()
                                     .size(11.0)
                                     .color(pal.text_primary),
                             );
                             for (style, lbl) in [
-                                (HoodStyle::BuiltInCabinet, "Gömme"),
-                                (HoodStyle::FrontWoodFascia, "Ön Ahşap (2 Kayıt)"),
-                                (HoodStyle::ChimneyExposed, "Açık Baca"),
-                                (HoodStyle::SlopedGlass, "Eğik Cam"),
+                                (HoodStyle::BuiltInCabinet, tr("Gömme", "Built-In")),
+                                (HoodStyle::FrontWoodFascia, tr("Ön Ahşap (2 Kayıt)", "Front Wood (2 Rails)")),
+                                (HoodStyle::ChimneyExposed, tr("Açık Baca", "Chimney")),
+                                (HoodStyle::SlopedGlass, tr("Eğik Cam", "Sloped Glass")),
                             ] {
                                 if ctx_chip_btn(ui, pal, lbl, hc.style == style, pal.accent).clicked() {
-                                    st.push_undo_named(format!("Davlumbaz Tipi: {}", lbl));
+                                    st.push_undo_named(if is_en() {
+                                        format!("Hood Style: {}", lbl)
+                                    } else {
+                                        format!("Davlumbaz Tipi: {}", lbl)
+                                    });
                                     if let Some(p) = st.active_project_mut() {
                                         if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == hood_id) {
                                             c.hood_config.style = style;
@@ -3621,8 +3731,8 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                             }
                             if hc.style == HoodStyle::FrontWoodFascia {
                                 ui.separator();
-                                if ctx_chip_btn(ui, pal, "Yan Gövde", hc.include_side_panels, pal.emerald).clicked() {
-                                    st.push_undo_named("Davlumbaz Yan Gövde");
+                                if ctx_chip_btn(ui, pal, tr("Yan Gövde", "Side Panels"), hc.include_side_panels, pal.emerald).clicked() {
+                                    st.push_undo_named(tr("Davlumbaz Yan Gövde", "Hood Side Panels"));
                                     if let Some(p) = st.active_project_mut() {
                                         if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == hood_id) {
                                             c.hood_config.include_side_panels = !c.hood_config.include_side_panels;
@@ -3630,8 +3740,8 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                     }
                                     changed = true;
                                 }
-                                if ctx_chip_btn(ui, pal, "Baca Kutusu", hc.show_chimney_box, pal.cyan).clicked() {
-                                    st.push_undo_named("Davlumbaz Baca Kutusu");
+                                if ctx_chip_btn(ui, pal, tr("Baca Kutusu", "Chimney Box"), hc.show_chimney_box, pal.cyan).clicked() {
+                                    st.push_undo_named(tr("Davlumbaz Baca Kutusu", "Hood Chimney Box"));
                                     if let Some(p) = st.active_project_mut() {
                                         if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == hood_id) {
                                             c.hood_config.show_chimney_box = !c.hood_config.show_chimney_box;
@@ -3639,11 +3749,15 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                     }
                                     changed = true;
                                 }
-                                ui.label(egui::RichText::new("Kayıt:").size(10.5).color(pal.text_muted));
+                                ui.label(egui::RichText::new(tr("Kayıt:", "Rail:")).size(10.5).color(pal.text_muted));
                                 for rw in [80.0_f32, 100.0, 120.0] {
                                     let active = (hc.rail_width_mm - rw).abs() < 1.0;
                                     if ctx_chip_btn(ui, pal, &format!("{:.0} mm", rw), active, pal.indigo).clicked() {
-                                        st.push_undo_named(format!("Davlumbaz Kayıt: {:.0} mm", rw));
+                                        st.push_undo_named(if is_en() {
+                                            format!("Hood Rail: {:.0} mm", rw)
+                                        } else {
+                                            format!("Davlumbaz Kayıt: {:.0} mm", rw)
+                                        });
                                         if let Some(p) = st.active_project_mut() {
                                             if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == hood_id) {
                                                 c.hood_config.rail_width_mm = rw;
@@ -3672,12 +3786,14 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
     ui.add_space(2.0);
     let (hint_rect, _) = ui.allocate_exact_size(Vec2::new(canvas_size.x, hint_h), Sense::hover());
     let default_hint = match vp.cam.preset {
-        CadNavPreset::CadStandard => {
-            "Orta Sürükle: Pan | Shift+Orta / Sağ Sürükle: Orbit | Tekerlek: İmleç Zoom | Çift Orta/F: Sığdır | Sol Sürükle: Taşı"
-        }
-        CadNavPreset::BlenderSolidWorks => {
-            "Orta / Sağ Sürükle: Orbit | Shift+Orta: Pan | Tekerlek: İmleç Zoom | Çift Orta/F: Sığdır | Sol Sürükle: Taşı"
-        }
+        CadNavPreset::CadStandard => tr(
+            "Orta Sürükle: Pan | Shift+Orta / Sağ Sürükle: Orbit | Tekerlek: İmleç Zoom | Çift Orta/F: Sığdır | Sol Sürükle: Taşı",
+            "Middle Drag: Pan | Shift+Mid / Right Drag: Orbit | Wheel: Cursor Zoom | Dbl-Mid/F: Fit | Left Drag: Move",
+        ),
+        CadNavPreset::BlenderSolidWorks => tr(
+            "Orta / Sağ Sürükle: Orbit | Shift+Orta: Pan | Tekerlek: İmleç Zoom | Çift Orta/F: Sığdır | Sol Sürükle: Taşı",
+            "Mid / Right Drag: Orbit | Shift+Mid: Pan | Wheel: Cursor Zoom | Dbl-Mid/F: Fit | Left Drag: Move",
+        ),
     };
     let hint = if !st.status_warning.is_empty() {
         st.status_warning.as_str()
@@ -3768,13 +3884,13 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                             Selection::Fixture(id) => {
                                 ui.set_min_width(220.0);
                                 ui.label(
-                                    egui::RichText::new("Tesisat / Pencere İşlemleri")
+                                    egui::RichText::new(tr("Tesisat / Pencere İşlemleri", "Fixture / Window Actions"))
                                         .strong()
                                         .color(pal.text_primary),
                                 );
                                 ui.separator();
-                                if ui.button("Bu Elemanı Sil").clicked() {
-                                    st.push_undo_named("Tesisat Silindi");
+                                if ui.button(tr("Bu Elemanı Sil", "Delete This Fixture")).clicked() {
+                                    st.push_undo_named(tr("Tesisat Silindi", "Fixture Deleted"));
                                     if let Some(p) = st.active_project_mut() {
                                         p.design.fixtures.retain(|x| x.id != id);
                                     }
@@ -3782,7 +3898,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                     st.save_active_project();
                                     vp.context_menu_open = false;
                                 }
-                                if ui.small_button("Kapat").clicked() {
+                                if ui.small_button(tr("Kapat", "Close")).clicked() {
                                     vp.context_menu_open = false;
                                 }
                             }
@@ -3794,7 +3910,11 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                     })
                                 });
                                 if let Some((sname, stype, sw, sh, sd, room_h)) = info {
-                                    let tlbl = if stype == StructureType::Column { "Kolon" } else { "Kiriş" };
+                                    let tlbl = if stype == StructureType::Column {
+                                        tr("Kolon", "Column")
+                                    } else {
+                                        tr("Kiriş", "Beam")
+                                    };
                                     ui.label(
                                         egui::RichText::new(format!("{} ({})", sname, tlbl))
                                             .strong()
@@ -3806,8 +3926,8 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                             .color(pal.text_muted),
                                     );
                                     ui.separator();
-                                    if ui.button("Kolon ↔ Kiriş Değiştir").clicked() {
-                                        st.push_undo_named("Kolon/Kiriş Tipi Değiştirildi");
+                                    if ui.button(tr("Kolon ↔ Kiriş Değiştir", "Toggle Column ↔ Beam")).clicked() {
+                                        st.push_undo_named(tr("Kolon/Kiriş Tipi Değiştirildi", "Column/Beam Type Changed"));
                                         if let Some(p) = st.active_project_mut() {
                                             if let Some(cs) = p.design.structures.iter_mut().find(|x| x.id == id) {
                                                 if cs.struct_type == StructureType::Column {
@@ -3816,6 +3936,8 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                                     cs.y = (room_h - cs.height).max(0.0).round();
                                                     if cs.name.starts_with("Kolon") {
                                                         cs.name = cs.name.replacen("Kolon", "Kiriş", 1);
+                                                    } else if cs.name.starts_with("Column") {
+                                                        cs.name = cs.name.replacen("Column", "Beam", 1);
                                                     }
                                                 } else {
                                                     cs.struct_type = StructureType::Column;
@@ -3823,17 +3945,19 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                                     cs.height = room_h;
                                                     if cs.name.starts_with("Kiriş") {
                                                         cs.name = cs.name.replacen("Kiriş", "Kolon", 1);
+                                                    } else if cs.name.starts_with("Beam") {
+                                                        cs.name = cs.name.replacen("Beam", "Column", 1);
                                                     }
                                                 }
                                             }
                                         }
                                         st.mark_dirty();
                                         st.save_active_project();
-                                        st.notify("Yapı elemanı tipi değiştirildi.", now);
+                                        st.notify(tr("Yapı elemanı tipi değiştirildi.", "Structural element type changed."), now);
                                         vp.context_menu_open = false;
                                     }
-                                    if ui.button("Tavana Yasla").clicked() {
-                                        st.push_undo_named("Tavana Yaslandı");
+                                    if ui.button(tr("Tavana Yasla", "Snap to Ceiling")).clicked() {
+                                        st.push_undo_named(tr("Tavana Yaslandı", "Snapped to Ceiling"));
                                         if let Some(p) = st.active_project_mut() {
                                             if let Some(cs) = p.design.structures.iter_mut().find(|x| x.id == id) {
                                                 cs.y = (room_h - cs.height).max(0.0).round();
@@ -3841,21 +3965,21 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                                         }
                                         st.mark_dirty();
                                         st.save_active_project();
-                                        st.notify("Yapı elemanı tavana yaslandı.", now);
+                                        st.notify(tr("Yapı elemanı tavana yaslandı.", "Structural element snapped to ceiling."), now);
                                         vp.context_menu_open = false;
                                     }
                                     ui.separator();
-                                    if ui.button("Sil").clicked() {
-                                        st.push_undo_named("Kolon/Kiriş Silindi");
+                                    if ui.button(tr("Sil", "Delete")).clicked() {
+                                        st.push_undo_named(tr("Kolon/Kiriş Silindi", "Column/Beam Deleted"));
                                         if let Some(p) = st.active_project_mut() {
                                             p.design.structures.retain(|x| x.id != id);
                                         }
                                         st.clear_selection();
                                         st.save_active_project();
-                                        st.notify("Kolon/Kiriş silindi.", now);
+                                        st.notify(tr("Kolon/Kiriş silindi.", "Column/Beam deleted."), now);
                                         vp.context_menu_open = false;
                                     }
-                                    if ui.small_button("Kapat").clicked() {
+                                    if ui.small_button(tr("Kapat", "Close")).clicked() {
                                         vp.context_menu_open = false;
                                     }
                                 } else {
@@ -4013,10 +4137,14 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             .inner_margin(egui::Margin::symmetric(7, 3))
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(format!("Alt Birim: {}", subpart_role_label(role, subpart_is_left)))
-                        .strong()
-                        .size(11.0)
-                        .color(badge_text),
+                    egui::RichText::new(if is_en() {
+                        format!("Sub-Part: {}", subpart_role_label(role, subpart_is_left))
+                    } else {
+                        format!("Alt Birim: {}", subpart_role_label(role, subpart_is_left))
+                    })
+                    .strong()
+                    .size(11.0)
+                    .color(badge_text),
                 );
             });
     }
@@ -4035,7 +4163,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 ctx_card_frame(pal, true).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new("Köşe Açısı & Ön Form")
+                            egui::RichText::new(tr("Köşe Açısı & Ön Form", "Corner Angle & Front Style"))
                                 .strong()
                                 .size(11.5)
                                 .color(pal.text_primary),
@@ -4055,7 +4183,11 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         for ang in [60.0_f32, 90.0, 120.0, 135.0, 150.0] {
                             let active = (cab_snap.corner_angle_deg - ang).abs() < 0.6;
                             if ctx_chip_btn(ui, pal, &format!("{:.0}°", ang), active, amber).clicked() {
-                                st.push_undo_named(format!("Köşe Açısı: {:.0}°", ang));
+                                st.push_undo_named(if is_en() {
+                                    format!("Corner Angle: {:.0}°", ang)
+                                } else {
+                                    format!("Köşe Açısı: {:.0}°", ang)
+                                });
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.corner_angle_deg = ang;
@@ -4069,13 +4201,13 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                     if ctx_chip_btn(
                         ui,
                         pal,
-                        "Çapraz Ön Kapak",
+                        tr("Çapraz Ön Kapak", "Diagonal Front Door"),
                         cab_snap.corner_diagonal_front,
                         cyan,
                     )
                     .clicked()
                     {
-                        st.push_undo_named("Çapraz Ön Kapak Değiştirildi");
+                        st.push_undo_named(tr("Çapraz Ön Kapak Değiştirildi", "Diagonal Front Door Toggled"));
                         if let Some(p) = st.active_project_mut() {
                             if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                 c.corner_diagonal_front = !c.corner_diagonal_front;
@@ -4091,14 +4223,14 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             ctx_card_frame(pal, hl_shelf).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("Raflar")
+                        egui::RichText::new(tr("Raflar", "Shelves"))
                             .strong()
                             .size(11.5)
                             .color(pal.text_primary),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ctx_chip_btn(ui, pal, "+", false, amber).clicked() {
-                            st.push_undo_named("Raf Eklendi");
+                            st.push_undo_named(tr("Raf Eklendi", "Shelf Added"));
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.shelf_count = (c.shelf_count + 1).clamp(0, 12);
@@ -4113,7 +4245,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                                 .color(pal.text_primary),
                         );
                         if ctx_chip_btn(ui, pal, "−", false, amber).clicked() {
-                            st.push_undo_named("Raf Azaltıldı");
+                            st.push_undo_named(tr("Raf Azaltıldı", "Shelf Removed"));
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.shelf_count = (c.shelf_count - 1).clamp(0, 12);
@@ -4127,14 +4259,18 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                     let shelf_modes = [
-                        (ShelfMaterialMode::Body, "Gövde", amber),
-                        (ShelfMaterialMode::Front, "Kapak Rengi", amber),
-                        (ShelfMaterialMode::ClearGlass, "Cam Raf", cyan),
-                        (ShelfMaterialMode::SmokedGlass, "Füme Cam", slate_blue),
+                        (ShelfMaterialMode::Body, tr("Gövde", "Body"), amber),
+                        (ShelfMaterialMode::Front, tr("Kapak Rengi", "Front Color"), amber),
+                        (ShelfMaterialMode::ClearGlass, tr("Cam Raf", "Clear Glass"), cyan),
+                        (ShelfMaterialMode::SmokedGlass, tr("Füme Cam", "Smoked Glass"), slate_blue),
                     ];
                     for (mode, lbl, col) in shelf_modes {
                         if ctx_chip_btn(ui, pal, lbl, cab_snap.shelf_mode == mode, col).clicked() {
-                            st.push_undo_named(format!("Raf Tipi: {}", lbl));
+                            st.push_undo_named(if is_en() {
+                                format!("Shelf Type: {}", lbl)
+                            } else {
+                                format!("Raf Tipi: {}", lbl)
+                            });
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.shelf_mode = mode;
@@ -4156,7 +4292,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             ctx_card_frame(pal, hl_door).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("Kapaklar")
+                        egui::RichText::new(tr("Kapaklar", "Doors"))
                             .strong()
                             .size(11.5)
                             .color(pal.text_primary),
@@ -4165,7 +4301,11 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         ui.spacing_mut().item_spacing.x = 3.0;
                         for n in (0..=6).rev() {
                             if ctx_chip_btn(ui, pal, &n.to_string(), cab_snap.door_count == n, amber).clicked() {
-                                st.push_undo_named(format!("Kapak Sayısı: {}", n));
+                                st.push_undo_named(if is_en() {
+                                    format!("Door Count: {}", n)
+                                } else {
+                                    format!("Kapak Sayısı: {}", n)
+                                });
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.door_count = n;
@@ -4181,13 +4321,17 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                     for (prof, lbl, col) in [
-                        (DoorProfile::Flat, "Düz", amber),
+                        (DoorProfile::Flat, tr("Düz", "Flat"), amber),
                         (DoorProfile::Shaker, "Shaker", amber),
-                        (DoorProfile::Glass, "Camlı", cyan),
+                        (DoorProfile::Glass, tr("Camlı", "Glass"), cyan),
                         (DoorProfile::Gola, "Gola", amber),
                     ] {
                         if ctx_chip_btn(ui, pal, lbl, cab_snap.door_profile == prof, col).clicked() {
-                            st.push_undo_named(format!("Kapak Profili: {}", lbl));
+                            st.push_undo_named(if is_en() {
+                                format!("Door Profile: {}", lbl)
+                            } else {
+                                format!("Kapak Profili: {}", lbl)
+                            });
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.door_profile = prof;
@@ -4201,11 +4345,11 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                     for (sw, lbl) in [
-                        (DoorSwing::Left, "Sol"),
-                        (DoorSwing::Right, "Sağ"),
-                        (DoorSwing::Double, "Çift"),
-                        (DoorSwing::Lift, "Kalkar"),
-                        (DoorSwing::Sliding, "Sürgü"),
+                        (DoorSwing::Left, tr("Sol", "Left")),
+                        (DoorSwing::Right, tr("Sağ", "Right")),
+                        (DoorSwing::Double, tr("Çift", "Double")),
+                        (DoorSwing::Lift, tr("Kalkar", "Lift")),
+                        (DoorSwing::Sliding, tr("Sürgü", "Sliding")),
                     ] {
                         let active = if sw == DoorSwing::Sliding {
                             cab_snap.door_swing == DoorSwing::Sliding || cab_snap.door_style == DoorStyle::Sliding
@@ -4213,7 +4357,11 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                             cab_snap.door_swing == sw && cab_snap.door_style != DoorStyle::Sliding
                         };
                         if ctx_chip_btn(ui, pal, lbl, active, slate_blue).clicked() {
-                            st.push_undo_named(format!("Açılış Yönü: {}", lbl));
+                            st.push_undo_named(if is_en() {
+                                format!("Door Swing: {}", lbl)
+                            } else {
+                                format!("Açılış Yönü: {}", lbl)
+                            });
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.door_swing = sw;
@@ -4239,7 +4387,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             ctx_card_frame(pal, hl_side).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new("Yan Kapamalar")
+                        egui::RichText::new(tr("Yan Kapamalar", "End Panels"))
                             .strong()
                             .size(11.5)
                             .color(pal.text_primary),
@@ -4248,8 +4396,8 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         let both_on = cab_snap.left_end_panel != EndPanelMode::None
                             && cab_snap.right_end_panel != EndPanelMode::None;
                         if both_on {
-                            if ctx_chip_btn(ui, pal, "Kaldır", false, pal.danger).clicked() {
-                                st.push_undo_named("Yan Kapamalar Kaldırıldı");
+                            if ctx_chip_btn(ui, pal, tr("Kaldır", "Remove"), false, pal.danger).clicked() {
+                                st.push_undo_named(tr("Yan Kapamalar Kaldırıldı", "End Panels Removed"));
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.left_end_panel = EndPanelMode::None;
@@ -4259,8 +4407,8 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                                 edited_cab = true;
                             }
                         }
-                        if ctx_chip_btn(ui, pal, "Her İki Yana Kapama", both_on, emerald).clicked() {
-                            st.push_undo_named("Her İki Yana Kapama");
+                        if ctx_chip_btn(ui, pal, tr("Her İki Yana Kapama", "Both Sides"), both_on, emerald).clicked() {
+                            st.push_undo_named(tr("Her İki Yana Kapama", "Both End Panels"));
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.left_end_panel = EndPanelMode::FrontMatch;
@@ -4273,18 +4421,22 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 });
                 ui.add_space(3.0);
                 let ep_opts = [
-                    (EndPanelMode::None, "Yok", amber),
-                    (EndPanelMode::FrontMatch, "Kapak", emerald),
-                    (EndPanelMode::FullToFloor, "Yere Kadar", amber),
+                    (EndPanelMode::None, tr("Yok", "None"), amber),
+                    (EndPanelMode::FrontMatch, tr("Kapak", "Front"), emerald),
+                    (EndPanelMode::FullToFloor, tr("Yere Kadar", "To Floor"), amber),
                     (EndPanelMode::ShakerMatch, "Shaker", Color32::from_rgb(217, 119, 6)),
-                    (EndPanelMode::GlassSide, "Cam", cyan),
+                    (EndPanelMode::GlassSide, tr("Cam", "Glass"), cyan),
                 ];
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    ui.label(egui::RichText::new("Sol:").size(10.5).color(pal.text_muted));
+                    ui.label(egui::RichText::new(tr("Sol:", "Left:")).size(10.5).color(pal.text_muted));
                     for &(mode, lbl, col) in &ep_opts {
                         if ctx_chip_btn(ui, pal, lbl, cab_snap.left_end_panel == mode, col).clicked() {
-                            st.push_undo_named(format!("Sol Yan Kapama: {}", lbl));
+                            st.push_undo_named(if is_en() {
+                                format!("Left End Panel: {}", lbl)
+                            } else {
+                                format!("Sol Yan Kapama: {}", lbl)
+                            });
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.left_end_panel = mode;
@@ -4297,10 +4449,14 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    ui.label(egui::RichText::new("Sağ:").size(10.5).color(pal.text_muted));
+                    ui.label(egui::RichText::new(tr("Sağ:", "Right:")).size(10.5).color(pal.text_muted));
                     for &(mode, lbl, col) in &ep_opts {
                         if ctx_chip_btn(ui, pal, lbl, cab_snap.right_end_panel == mode, col).clicked() {
-                            st.push_undo_named(format!("Sağ Yan Kapama: {}", lbl));
+                            st.push_undo_named(if is_en() {
+                                format!("Right End Panel: {}", lbl)
+                            } else {
+                                format!("Sağ Yan Kapama: {}", lbl)
+                            });
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.right_end_panel = mode;
@@ -4316,7 +4472,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             let hl_body = matches!(subpart, Some(Part3DRole::Body | Part3DRole::Back));
             ctx_card_frame(pal, hl_body).show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new("Gövde (Üst Tabla & Arkalık)")
+                    egui::RichText::new(tr("Gövde (Üst Tabla & Arkalık)", "Carcass (Top Panel & Back)"))
                         .strong()
                         .size(11.5)
                         .color(pal.text_primary),
@@ -4335,12 +4491,16 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         m => m,
                     };
                     for (mode, lbl) in [
-                        (TopPanelMode::SolidTop, "Tam Üst Tabla"),
-                        (TopPanelMode::Stretchers, "Kayıtlı"),
-                        (TopPanelMode::Open, "Üstü Açık"),
+                        (TopPanelMode::SolidTop, tr("Tam Üst Tabla", "Solid Top")),
+                        (TopPanelMode::Stretchers, tr("Kayıtlı", "Stretchers")),
+                        (TopPanelMode::Open, tr("Üstü Açık", "Open Top")),
                     ] {
                         if ctx_chip_btn(ui, pal, lbl, eff_top == mode, amber).clicked() {
-                            st.push_undo_named(format!("Üst Tabla: {}", lbl));
+                            st.push_undo_named(if is_en() {
+                                format!("Top Panel: {}", lbl)
+                            } else {
+                                format!("Üst Tabla: {}", lbl)
+                            });
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.top_panel_mode = mode;
@@ -4354,12 +4514,16 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                     for (bt, lbl) in [
-                        (BackType::Groove, "Kanallı"),
-                        (BackType::Overlay, "Bindirme"),
-                        (BackType::None, "Arkalıksız"),
+                        (BackType::Groove, tr("Kanallı", "Grooved")),
+                        (BackType::Overlay, tr("Bindirme", "Overlay")),
+                        (BackType::None, tr("Arkalıksız", "No Back")),
                     ] {
                         if ctx_chip_btn(ui, pal, lbl, cab_snap.back_type == bt, slate_blue).clicked() {
-                            st.push_undo_named(format!("Arkalık: {}", lbl));
+                            st.push_undo_named(if is_en() {
+                                format!("Back Panel: {}", lbl)
+                            } else {
+                                format!("Arkalık: {}", lbl)
+                            });
                             if let Some(p) = st.active_project_mut() {
                                 if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                     c.back_type = bt;
@@ -4379,7 +4543,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 let hl_base = matches!(subpart, Some(Part3DRole::Plinth | Part3DRole::Leg));
                 ctx_card_frame(pal, hl_base).show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new("Baza & Ayak")
+                        egui::RichText::new(tr("Baza & Ayak", "Plinth & Legs"))
                             .strong()
                             .size(11.5)
                             .color(pal.text_primary),
@@ -4388,13 +4552,17 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         for (mode, lbl) in [
-                            (BaseSupportMode::ContinuousPlinth, "Birleşik Baza"),
-                            (BaseSupportMode::PlinthBoard, "Tekil Baza"),
-                            (BaseSupportMode::VisibleLegs, "Görünür Ayak"),
-                            (BaseSupportMode::None, "Ayaksız"),
+                            (BaseSupportMode::ContinuousPlinth, tr("Birleşik Baza", "Continuous Plinth")),
+                            (BaseSupportMode::PlinthBoard, tr("Tekil Baza", "Module Plinth")),
+                            (BaseSupportMode::VisibleLegs, tr("Görünür Ayak", "Visible Legs")),
+                            (BaseSupportMode::None, tr("Ayaksız", "No Base")),
                         ] {
                             if ctx_chip_btn(ui, pal, lbl, cab_snap.base_support == mode, amber).clicked() {
-                                st.push_undo_named(format!("Alt Destek: {}", lbl));
+                                st.push_undo_named(if is_en() {
+                                    format!("Base Support: {}", lbl)
+                                } else {
+                                    format!("Alt Destek: {}", lbl)
+                                });
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.base_support = mode;
@@ -4412,13 +4580,17 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                             for (ls, lbl) in [
-                                (LegStyle::ChromeRound, "Krom"),
-                                (LegStyle::MatteBlackSquare, "Mat Siyah"),
-                                (LegStyle::WoodTapered, "Ahşap"),
-                                (LegStyle::BrushedBrass, "Pirinç"),
+                                (LegStyle::ChromeRound, tr("Krom", "Chrome")),
+                                (LegStyle::MatteBlackSquare, tr("Mat Siyah", "Matte Black")),
+                                (LegStyle::WoodTapered, tr("Ahşap", "Wood")),
+                                (LegStyle::BrushedBrass, tr("Pirinç", "Brass")),
                             ] {
                                 if ctx_chip_btn(ui, pal, lbl, cab_snap.leg_style == ls, cyan).clicked() {
-                                    st.push_undo_named(format!("Ayak Tipi: {}", lbl));
+                                    st.push_undo_named(if is_en() {
+                                        format!("Leg Style: {}", lbl)
+                                    } else {
+                                        format!("Ayak Tipi: {}", lbl)
+                                    });
                                     if let Some(p) = st.active_project_mut() {
                                         if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                             c.leg_style = ls;
@@ -4441,7 +4613,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 let hl_trim = matches!(subpart, Some(Part3DRole::Crown | Part3DRole::LightRail));
                 ctx_card_frame(pal, hl_trim).show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new("Taç & Işık Bandı")
+                        egui::RichText::new(tr("Taç & Işık Bandı", "Crown & Light Rail"))
                             .strong()
                             .size(11.5)
                             .color(pal.text_primary),
@@ -4449,14 +4621,18 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                     ui.add_space(3.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(egui::RichText::new("Üst Taç:").size(10.5).color(pal.text_muted));
+                        ui.label(egui::RichText::new(tr("Üst Taç:", "Crown:")).size(10.5).color(pal.text_muted));
                         for (mode, lbl) in [
-                            (TrimJoinMode::None, "Yok"),
-                            (TrimJoinMode::PerModule, "Tekil"),
-                            (TrimJoinMode::JoinedRun, "Birleşik Sıra"),
+                            (TrimJoinMode::None, tr("Yok", "None")),
+                            (TrimJoinMode::PerModule, tr("Tekil", "Per Module")),
+                            (TrimJoinMode::JoinedRun, tr("Birleşik Sıra", "Joined Run")),
                         ] {
                             if ctx_chip_btn(ui, pal, lbl, cab_snap.crown_mode == mode, amber).clicked() {
-                                st.push_undo_named(format!("Üst Taç: {}", lbl));
+                                st.push_undo_named(if is_en() {
+                                    format!("Crown Molding: {}", lbl)
+                                } else {
+                                    format!("Üst Taç: {}", lbl)
+                                });
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.crown_mode = mode;
@@ -4469,14 +4645,18 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(egui::RichText::new("Işık Bandı:").size(10.5).color(pal.text_muted));
+                        ui.label(egui::RichText::new(tr("Işık Bandı:", "Light Rail:")).size(10.5).color(pal.text_muted));
                         for (mode, lbl) in [
-                            (TrimJoinMode::None, "Yok"),
-                            (TrimJoinMode::PerModule, "Tekil"),
-                            (TrimJoinMode::JoinedRun, "Birleşik Sıra"),
+                            (TrimJoinMode::None, tr("Yok", "None")),
+                            (TrimJoinMode::PerModule, tr("Tekil", "Per Module")),
+                            (TrimJoinMode::JoinedRun, tr("Birleşik Sıra", "Joined Run")),
                         ] {
                             if ctx_chip_btn(ui, pal, lbl, cab_snap.light_rail_mode == mode, cyan).clicked() {
-                                st.push_undo_named(format!("Alt Işık Bandı: {}", lbl));
+                                st.push_undo_named(if is_en() {
+                                    format!("Light Rail: {}", lbl)
+                                } else {
+                                    format!("Alt Işık Bandı: {}", lbl)
+                                });
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.light_rail_mode = mode;
@@ -4503,7 +4683,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                 );
                 ctx_card_frame(pal, hl_hood).show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new("Davlumbaz & Ön Ahşap")
+                        egui::RichText::new(tr("Davlumbaz & Ön Ahşap", "Hood & Front Wood"))
                             .strong()
                             .size(11.5)
                             .color(pal.text_primary),
@@ -4512,13 +4692,17 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         for (style, lbl) in [
-                            (HoodStyle::BuiltInCabinet, "Gömme"),
-                            (HoodStyle::FrontWoodFascia, "Ön Ahşap (2 Kayıt)"),
-                            (HoodStyle::ChimneyExposed, "Açık Baca"),
-                            (HoodStyle::SlopedGlass, "Eğik Cam"),
+                            (HoodStyle::BuiltInCabinet, tr("Gömme", "Built-In")),
+                            (HoodStyle::FrontWoodFascia, tr("Ön Ahşap (2 Kayıt)", "Front Wood (2 Rails)")),
+                            (HoodStyle::ChimneyExposed, tr("Açık Baca", "Chimney")),
+                            (HoodStyle::SlopedGlass, tr("Eğik Cam", "Sloped Glass")),
                         ] {
                             if ctx_chip_btn(ui, pal, lbl, cab_snap.hood_config.style == style, amber).clicked() {
-                                st.push_undo_named(format!("Davlumbaz Tipi: {}", lbl));
+                                st.push_undo_named(if is_en() {
+                                    format!("Hood Style: {}", lbl)
+                                } else {
+                                    format!("Davlumbaz Tipi: {}", lbl)
+                                });
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.hood_config.style = style;
@@ -4532,8 +4716,8 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         ui.add_space(3.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                            if ctx_chip_btn(ui, pal, "Yan Gövde", cab_snap.hood_config.include_side_panels, emerald).clicked() {
-                                st.push_undo_named("Davlumbaz Yan Gövde");
+                            if ctx_chip_btn(ui, pal, tr("Yan Gövde", "Side Panels"), cab_snap.hood_config.include_side_panels, emerald).clicked() {
+                                st.push_undo_named(tr("Davlumbaz Yan Gövde", "Hood Side Panels"));
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.hood_config.include_side_panels = !c.hood_config.include_side_panels;
@@ -4541,8 +4725,8 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                                 }
                                 edited_cab = true;
                             }
-                            if ctx_chip_btn(ui, pal, "Baca Kutusu", cab_snap.hood_config.show_chimney_box, cyan).clicked() {
-                                st.push_undo_named("Davlumbaz Baca Kutusu");
+                            if ctx_chip_btn(ui, pal, tr("Baca Kutusu", "Chimney Box"), cab_snap.hood_config.show_chimney_box, cyan).clicked() {
+                                st.push_undo_named(tr("Davlumbaz Baca Kutusu", "Hood Chimney Box"));
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         c.hood_config.show_chimney_box = !c.hood_config.show_chimney_box;
@@ -4554,11 +4738,15 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         ui.add_space(2.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 3.0;
-                            ui.label(egui::RichText::new("Klapa H:").size(10.5).color(pal.text_muted));
+                            ui.label(egui::RichText::new(tr("Klapa H:", "Fascia H:")).size(10.5).color(pal.text_muted));
                             for fh in [160.0_f32, 220.0, 320.0, 450.0] {
                                 let act = (cab_snap.hood_config.fascia_height_mm - fh).abs() < 1.0;
                                 if ctx_chip_btn(ui, pal, &format!("{:.0}", fh), act, slate_blue).clicked() {
-                                    st.push_undo_named(format!("Ön Ahşap Yükseklik: {:.0} mm", fh));
+                                    st.push_undo_named(if is_en() {
+                                        format!("Front Wood Height: {:.0} mm", fh)
+                                    } else {
+                                        format!("Ön Ahşap Yükseklik: {:.0} mm", fh)
+                                    });
                                     if let Some(p) = st.active_project_mut() {
                                         if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                             c.hood_config.fascia_height_mm = fh;
@@ -4576,8 +4764,8 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             ui.add_space(2.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
-                if ctx_chip_btn(ui, pal, "Çoğalt (Kopyala)", false, cyan).clicked() {
-                    st.push_undo_named("Modül Çoğaltıldı");
+                if ctx_chip_btn(ui, pal, tr("Çoğalt (Kopyala)", "Duplicate"), false, cyan).clicked() {
+                    st.push_undo_named(tr("Modül Çoğaltıldı", "Module Duplicated"));
                     let new_id = gen_id("cab");
                     let mut created = false;
                     let mut dup_notice = None;
@@ -4585,7 +4773,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         if let Some(orig) = p.design.cabinets.iter().find(|x| x.id == cab_id).cloned() {
                             let mut dup = orig.clone();
                             dup.id = new_id.clone();
-                            dup.name = format!("{} (Kopya)", orig.name);
+                            dup.name = format!("{} ({})", orig.name, tr("Kopya", "Copy"));
                             let rad = orig.rotation_y.to_radians();
                             dup.x = (orig.x + orig.width * rad.cos()).round();
                             dup.z = (orig.z - orig.width * rad.sin()).round();
@@ -4609,12 +4797,12 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                         }
                         st.select_single_cabinet(new_id);
                         st.save_active_project();
-                        st.notify("Modül çoğaltıldı.", now);
+                        st.notify(tr("Modül çoğaltıldı.", "Module duplicated."), now);
                     }
                     should_close = true;
                 }
-                if ctx_chip_btn(ui, pal, "+90° Döndür", false, amber).clicked() {
-                    st.push_undo_named("Modül +90° Döndürüldü");
+                if ctx_chip_btn(ui, pal, tr("+90° Döndür", "Rotate +90°"), false, amber).clicked() {
+                    st.push_undo_named(tr("Modül +90° Döndürüldü", "Module Rotated +90°"));
                     if let Some(p) = st.active_project_mut() {
                         if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                             c.rotation_y = (c.rotation_y + 90.0).rem_euclid(360.0);
@@ -4622,14 +4810,14 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                     }
                     edited_cab = true;
                 }
-                if ctx_chip_btn(ui, pal, "Sil", false, pal.danger).clicked() {
-                    st.push_undo_named("Modül Silindi");
+                if ctx_chip_btn(ui, pal, tr("Sil", "Delete"), false, pal.danger).clicked() {
+                    st.push_undo_named(tr("Modül Silindi", "Module Deleted"));
                     if let Some(p) = st.active_project_mut() {
                         p.design.cabinets.retain(|x| x.id != cab_id);
                     }
                     st.clear_selection();
                     st.save_active_project();
-                    st.notify("Modül silindi.", now);
+                    st.notify(tr("Modül silindi.", "Module deleted."), now);
                     should_close = true;
                 }
             });
@@ -4637,7 +4825,7 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             // 6. COLLAPSIBLE INTERCHANGEABLE CONVERT LIST
             ui.add_space(2.0);
             egui::CollapsingHeader::new(
-                egui::RichText::new("Modül Tipini Dönüştür")
+                egui::RichText::new(tr("Modül Tipini Dönüştür", "Convert Module Type"))
                     .size(11.5)
                     .color(pal.text_primary),
             )
@@ -4645,28 +4833,28 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             .default_open(false)
             .show(ui, |ui| {
                 let swaps: &[(CabinetCategory, Option<i32>, &str)] = &[
-                    (CabinetCategory::Custom, None, "Özel Parametrik Dolap"),
-                    (CabinetCategory::Base, None, "Alt Dolap (Çift Kapak)"),
-                    (CabinetCategory::Drawer, Some(2), "2 Çekmeceli Alt"),
-                    (CabinetCategory::Drawer, Some(3), "3 Çekmeceli Alt"),
-                    (CabinetCategory::Drawer, Some(4), "4 Çekmeceli Alt"),
-                    (CabinetCategory::Sink, None, "Evye Alt Dolabı"),
-                    (CabinetCategory::Hob, None, "Ocak Altı Dolap"),
-                    (CabinetCategory::Dishwasher, None, "Bulaşık Makinesi Nişi"),
-                    (CabinetCategory::Island, None, "Mutfak Adası"),
-                    (CabinetCategory::CornerLBase, None, "L-Köşe Alt Dolap"),
-                    (CabinetCategory::Wall, None, "Üst Dolap (Standart)"),
-                    (CabinetCategory::LiftWall, None, "Kalkar Kapaklı Üst"),
-                    (CabinetCategory::Hood, None, "Davlumbaz Dolabı"),
-                    (CabinetCategory::OvenTall, None, "Ankastre Fırın Boy"),
-                    (CabinetCategory::Fridge, None, "Buzdolabı Kabini"),
-                    (CabinetCategory::HingedWardrobe, None, "Menteşeli Gardırop"),
-                    (CabinetCategory::Wardrobe, None, "Sürgülü Raydolap"),
-                    (CabinetCategory::DressingOpen, None, "Açık Giyinme Modülü"),
-                    (CabinetCategory::CornerWardrobe, None, "L-Köşe Gardırop"),
-                    (CabinetCategory::TopBridgeCabinet, None, "Yüklük Üst Dolap"),
-                    (CabinetCategory::SlopedWardrobe, None, "Eğimli Tavan Dolabı"),
-                    (CabinetCategory::Bookshelf, None, "Kitaplık / Açık Raf"),
+                    (CabinetCategory::Custom, None, tr("Özel Parametrik Dolap", "Custom Parametric")),
+                    (CabinetCategory::Base, None, tr("Alt Dolap (Çift Kapak)", "Base Cabinet (Double)")),
+                    (CabinetCategory::Drawer, Some(2), tr("2 Çekmeceli Alt", "2-Drawer Base")),
+                    (CabinetCategory::Drawer, Some(3), tr("3 Çekmeceli Alt", "3-Drawer Base")),
+                    (CabinetCategory::Drawer, Some(4), tr("4 Çekmeceli Alt", "4-Drawer Base")),
+                    (CabinetCategory::Sink, None, tr("Evye Alt Dolabı", "Sink Base Cabinet")),
+                    (CabinetCategory::Hob, None, tr("Ocak Altı Dolap", "Hob Base Cabinet")),
+                    (CabinetCategory::Dishwasher, None, tr("Bulaşık Makinesi Nişi", "Dishwasher Niche")),
+                    (CabinetCategory::Island, None, tr("Mutfak Adası", "Kitchen Island")),
+                    (CabinetCategory::CornerLBase, None, tr("L-Köşe Alt Dolap", "L-Corner Base")),
+                    (CabinetCategory::Wall, None, tr("Üst Dolap (Standart)", "Wall Cabinet (Std)")),
+                    (CabinetCategory::LiftWall, None, tr("Kalkar Kapaklı Üst", "Lift-Up Wall")),
+                    (CabinetCategory::Hood, None, tr("Davlumbaz Dolabı", "Hood Cabinet")),
+                    (CabinetCategory::OvenTall, None, tr("Ankastre Fırın Boy", "Built-In Oven Tall")),
+                    (CabinetCategory::Fridge, None, tr("Buzdolabı Kabini", "Fridge Housing")),
+                    (CabinetCategory::HingedWardrobe, None, tr("Menteşeli Gardırop", "Hinged Wardrobe")),
+                    (CabinetCategory::Wardrobe, None, tr("Sürgülü Raydolap", "Sliding Wardrobe")),
+                    (CabinetCategory::DressingOpen, None, tr("Açık Giyinme Modülü", "Open Dressing Unit")),
+                    (CabinetCategory::CornerWardrobe, None, tr("L-Köşe Gardırop", "L-Corner Wardrobe")),
+                    (CabinetCategory::TopBridgeCabinet, None, tr("Yüklük Üst Dolap", "Top Bridge Cabinet")),
+                    (CabinetCategory::SlopedWardrobe, None, tr("Eğimli Tavan Dolabı", "Sloped Ceiling Unit")),
+                    (CabinetCategory::Bookshelf, None, tr("Kitaplık / Açık Raf", "Bookshelf / Open")),
                 ];
                 egui::Grid::new(("ctx_swap_grid", cab_id))
                     .num_columns(2)
@@ -4676,14 +4864,19 @@ pub(crate) fn render_cabinet_subpart_context_menu(
                             let is_cur = cab_snap.category == cat
                                 && (drw.is_none() || Some(cab_snap.drawer_count) == drw);
                             if ctx_chip_btn(ui, pal, lbl, is_cur, amber).clicked() {
-                                st.push_undo_named(format!("Dönüştürüldü: {}", lbl));
+                                let msg = if is_en() {
+                                    format!("Converted to: {}", lbl)
+                                } else {
+                                    format!("Dönüştürüldü: {}", lbl)
+                                };
+                                st.push_undo_named(msg.clone());
                                 if let Some(p) = st.active_project_mut() {
                                     if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
                                         convert_cabinet_category(c, cat, drw);
                                     }
                                 }
                                 edited_cab = true;
-                                st.notify(format!("Dönüştürüldü: {}", lbl), now);
+                                st.notify(msg, now);
                                 should_close = true;
                             }
                             if idx % 2 == 1 {

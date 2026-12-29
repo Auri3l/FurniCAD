@@ -1,6 +1,7 @@
 use super::app_state::{AppState, Selection};
 use super::viewport3d::{render_cabinet_subpart_context_menu, snap_structure_xz};
 use crate::core::cabinet_engine::create_cabinet_from_preset;
+use crate::core::i18n::{is_en, tr};
 use crate::core::room_engine::*;
 use crate::core::types::*;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
@@ -395,12 +396,12 @@ pub(crate) fn cabinet_2d_label_world_pos(
 
 fn fixture_short(kind: WallFixtureKind) -> &'static str {
     match kind {
-        WallFixtureKind::Window => "PEN",
-        WallFixtureKind::Door => "KAPI",
-        WallFixtureKind::GasPipeValve => "GAZ",
-        WallFixtureKind::WaterValve => "SU",
-        WallFixtureKind::ElectricalOutlet => "PRİZ",
-        WallFixtureKind::CombiBoiler => "KOMBİ",
+        WallFixtureKind::Window => tr("PEN", "WIN"),
+        WallFixtureKind::Door => tr("KAPI", "DOOR"),
+        WallFixtureKind::GasPipeValve => tr("GAZ", "GAS"),
+        WallFixtureKind::WaterValve => tr("SU", "WATER"),
+        WallFixtureKind::ElectricalOutlet => tr("PRİZ", "OUTLET"),
+        WallFixtureKind::CombiBoiler => tr("KOMBİ", "BOILER"),
     }
 }
 
@@ -454,16 +455,28 @@ fn cabinet_2d_fill(
 
 fn cabinet_2d_short_label(cat: CabinetCategory) -> &'static str {
     match cat {
-        CabinetCategory::Island => "Ada",
-        CabinetCategory::CornerLBase => "L-Alt",
-        CabinetCategory::CornerLWall => "L-Üst",
-        CabinetCategory::Wardrobe => "Raydolap",
-        CabinetCategory::HingedWardrobe => "Gardırop",
-        CabinetCategory::CornerWardrobe => "Köşe Gard.",
-        CabinetCategory::SlopedWardrobe => "Eğimli",
-        CabinetCategory::DressingOpen => "Giyinme",
-        CabinetCategory::ShoeWardrobe => "Ayakkabılık",
-        CabinetCategory::TopBridgeCabinet => "Yüklük",
+        CabinetCategory::Base => tr("Alt", "Base"),
+        CabinetCategory::Drawer => tr("Çekm.", "Drawer"),
+        CabinetCategory::Sink => tr("Evye", "Sink"),
+        CabinetCategory::Hob => tr("Ocak", "Hob"),
+        CabinetCategory::Dishwasher => tr("Bulaşık", "DW"),
+        CabinetCategory::Wall => tr("Üst", "Wall"),
+        CabinetCategory::LiftWall => tr("Kalkar", "Lift"),
+        CabinetCategory::Hood => tr("Davl.", "Hood"),
+        CabinetCategory::Fridge => tr("Buzdolabı", "Fridge"),
+        CabinetCategory::OvenTall => tr("Fırın", "Oven"),
+        CabinetCategory::Island => tr("Ada", "Island"),
+        CabinetCategory::CornerLBase => tr("L-Alt", "L-Base"),
+        CabinetCategory::CornerLWall => tr("L-Üst", "L-Wall"),
+        CabinetCategory::BlindCornerBase => tr("Kör", "Blind"),
+        CabinetCategory::Wardrobe => tr("Raydolap", "Sliding"),
+        CabinetCategory::HingedWardrobe => tr("Gardırop", "Wardrobe"),
+        CabinetCategory::CornerWardrobe => tr("Köşe Gard.", "Corner W."),
+        CabinetCategory::SlopedWardrobe => tr("Eğimli", "Sloped"),
+        CabinetCategory::DressingOpen => tr("Giyinme", "Dressing"),
+        CabinetCategory::ShoeWardrobe => tr("Ayakkabılık", "Shoe"),
+        CabinetCategory::TopBridgeCabinet => tr("Yüklük", "Bridge"),
+        CabinetCategory::FillerStrip => tr("Dolgu", "Filler"),
         _ => cat.label().split(' ').next().unwrap_or("Mod"),
     }
 }
@@ -812,16 +825,16 @@ pub fn render_plan_2d(
     // Tool strip (laid out FIRST before measuring canvas height)
     ui.horizontal_wrapped(|ui| {
         let tools = [
-            (0, "Seç/Sürükle"),
-            (1, "Duvar"),
-            (2, "Pencere"),
-            (3, "Kapı"),
-            (4, "Doğalgaz"),
-            (5, "Su Vanası"),
-            (6, "Priz"),
-            (7, "Kombi"),
-            (8, "Kolon"),
-            (9, "Cetvel"),
+            (0, tr("Seç/Sürükle", "Select/Drag")),
+            (1, tr("Duvar", "Wall")),
+            (2, tr("Pencere", "Window")),
+            (3, tr("Kapı", "Door")),
+            (4, tr("Doğalgaz", "Gas")),
+            (5, tr("Su Vanası", "Water")),
+            (6, tr("Priz", "Outlet")),
+            (7, tr("Kombi", "Boiler")),
+            (8, tr("Kolon", "Column")),
+            (9, tr("Cetvel", "Measure")),
         ];
         for (idx, lbl) in tools {
             if ui.selectable_label(st.plan_tool == idx, lbl).clicked() {
@@ -834,19 +847,23 @@ pub fn render_plan_2d(
             }
         }
         ui.separator();
-        if ui.small_button("Sığdır").clicked() {
+        if ui.small_button(tr("Sığdır", "Fit")).clicked() {
             fit_requested = true;
         }
-        if ui.small_button("Tümünü Seç").clicked() {
+        if ui.small_button(tr("Tümünü Seç", "Select All")).clicked() {
             st.select_all_cabinets();
         }
         let sel_cnt = st.selected_cabinet_count();
         if sel_cnt > 0 {
             ui.colored_label(
                 pal.sel_badge_col,
-                format!("Seçili: {} modül", sel_cnt),
+                if is_en() {
+                    format!("Selected: {} mod", sel_cnt)
+                } else {
+                    format!("Seçili: {} modül", sel_cnt)
+                },
             );
-            if ui.small_button("Temizle").clicked() {
+            if ui.small_button(tr("Temizle", "Clear")).clicked() {
                 st.clear_selection();
             }
         }
@@ -1101,7 +1118,7 @@ pub fn render_plan_2d(
                                 });
                             }
                             st.save_active_project();
-                            st.notify("Yeni duvar eklendi (köşeler otomatik algılandı).", now);
+                            st.notify(tr("Yeni duvar eklendi (köşeler otomatik algılandı).", "New wall added (corners auto-detected)."), now);
                         }
                     } else {
                         p2.wall_start = Some((swx, swz));
@@ -1147,13 +1164,20 @@ pub fn render_plan_2d(
                         }
                         st.select_fixture(fid);
                         st.save_active_project();
-                        st.notify(format!("Duvara yerleştirildi: {}", kind.label()), now);
+                        st.notify(
+                            if is_en() {
+                                format!("Placed on wall: {}", kind.label())
+                            } else {
+                                format!("Duvara yerleştirildi: {}", kind.label())
+                            },
+                            now,
+                        );
                     } else {
-                        st.notify("Lütfen bir duvarın yakınına tıklayın.", now);
+                        st.notify(tr("Lütfen bir duvarın yakınına tıklayın.", "Please click near a wall."), now);
                     }
                 }
                 8 => {
-                    st.push_undo_named("Kolon Eklendi");
+                    st.push_undo_named(tr("Kolon Eklendi", "Column Added"));
                     let cid = gen_id("col");
                     if let Some(prj) = st.active_project_mut() {
                         let h = prj.design.height;
@@ -1162,7 +1186,11 @@ pub fn render_plan_2d(
                         prj.design.structures.push(RoomStructure {
                             id: cid.clone(),
                             struct_type: StructureType::Column,
-                            name: format!("Kolon {}", prj.design.structures.len() + 1),
+                            name: if is_en() {
+                                format!("Column {}", prj.design.structures.len() + 1)
+                            } else {
+                                format!("Kolon {}", prj.design.structures.len() + 1)
+                            },
                             x,
                             y: 0.0,
                             z,
@@ -1173,7 +1201,7 @@ pub fn render_plan_2d(
                     }
                     st.select_structure(cid);
                     st.save_active_project();
-                    st.notify("300×300mm kolon eklendi.", now);
+                    st.notify(tr("300×300mm kolon eklendi.", "300×300mm column added."), now);
                 }
                 9 => {
                     if p2.ruler_start.is_none() {
@@ -1246,7 +1274,7 @@ pub fn render_plan_2d(
             let mut started_resize = false;
             if let Some((ref rid, lp, rp, sx, sz, sw, rot)) = active_resize_handles {
                 if pos.distance(lp) <= 10.0 {
-                    st.push_undo_named("Modül Genişliği Değiştirildi");
+                    st.push_undo_named(tr("Modül Genişliği Değiştirildi", "Module Width Resized"));
                     p2.resizing_cab = Some(ResizeDragState {
                         id: rid.clone(),
                         side: -1,
@@ -1258,7 +1286,7 @@ pub fn render_plan_2d(
                     });
                     started_resize = true;
                 } else if pos.distance(rp) <= 10.0 {
-                    st.push_undo_named("Modül Genişliği Değiştirildi");
+                    st.push_undo_named(tr("Modül Genişliği Değiştirildi", "Module Width Resized"));
                     p2.resizing_cab = Some(ResizeDragState {
                         id: rid.clone(),
                         side: 1,
@@ -1282,7 +1310,11 @@ pub fn render_plan_2d(
                     // If clicking a cabinet that is already in a multi-selection (and not holding Ctrl/Shift),
                     // start rigid multi-drag for ALL selected cabinets!
                     if st.is_cabinet_selected(&id) && st.selected_cabinet_count() > 1 && !multi_mod {
-                        st.push_undo_named(format!("{} Mobilya Taşındı", st.selected_cabinet_count()));
+                        st.push_undo_named(if is_en() {
+                            format!("Moved {} Cabinets", st.selected_cabinet_count())
+                        } else {
+                            format!("{} Mobilya Taşındı", st.selected_cabinet_count())
+                        });
                         let base_positions: Vec<(String, f32, f32)> = st
                             .active_project()
                             .map(|p| {
@@ -1305,7 +1337,7 @@ pub fn render_plan_2d(
                             st.select_single_cabinet(id.clone());
                         }
                         if st.is_cabinet_selected(&id) && st.selected_cabinet_count() == 1 {
-                            st.push_undo_named("Mobilya Taşındı");
+                            st.push_undo_named(tr("Mobilya Taşındı", "Cabinet Moved"));
                             if let Some(c) = st
                                 .active_project()
                                 .and_then(|p| p.design.cabinets.iter().find(|x| x.id == id))
@@ -1317,7 +1349,7 @@ pub fn render_plan_2d(
                 }
                 Selection::Fixture(id) => {
                     st.select_fixture(id.clone());
-                    st.push_undo_named("Tesisat Taşındı");
+                    st.push_undo_named(tr("Tesisat Taşındı", "Fixture Moved"));
                     let wid = st
                         .active_project()
                         .and_then(|p| p.design.fixtures.iter().find(|x| x.id == id).map(|x| x.wall_id.clone()))
@@ -1326,7 +1358,7 @@ pub fn render_plan_2d(
                 }
                 Selection::Structure(id) => {
                     st.select_structure(id.clone());
-                    st.push_undo_named("Kolon/Kiriş Taşındı");
+                    st.push_undo_named(tr("Kolon/Kiriş Taşındı", "Column/Beam Moved"));
                     if let Some(cs) = st
                         .active_project()
                         .and_then(|p| p.design.structures.iter().find(|s| s.id == id))
@@ -1343,7 +1375,7 @@ pub fn render_plan_2d(
                         })
                     });
                     if let Some((vpt, endpoints)) = hit_vertex {
-                        st.push_undo_named("Duvar Köşesi Taşındı");
+                        st.push_undo_named(tr("Duvar Köşesi Taşındı", "Wall Corner Moved"));
                         p2.dragging_wall_vertex = Some(WallVertexDragState {
                             endpoints,
                             cur_world: (vpt.x, vpt.y),
@@ -1378,7 +1410,11 @@ pub fn render_plan_2d(
             };
             let raw_w = if rs.side > 0 { rs.start_width + proj } else { rs.start_width - proj };
             let new_w = ((raw_w / step).round() * step).clamp(100.0, 3600.0);
-            let mut warn_msg = format!("Genişlik Yeniden Boyutlandırılıyor: {:.0} mm (Alt: 10mm hassas)", new_w);
+            let mut warn_msg = if is_en() {
+                format!("Resizing Width: {:.0} mm (Alt: 10mm fine)", new_w)
+            } else {
+                format!("Genişlik Yeniden Boyutlandırılıyor: {:.0} mm (Alt: 10mm hassas)", new_w)
+            };
             if let Some(prj) = st.active_project_mut() {
                 let mut old_pos = (0.0, 0.0, 0.0);
                 if let Some(c) = prj.design.cabinets.iter_mut().find(|x| x.id == rs.id) {
@@ -1471,13 +1507,29 @@ pub fn render_plan_2d(
                     if let Some(ch) = res.corner_hint {
                         warn = ch;
                     } else if let Some(ang) = res.snapped_corner_angle_deg {
-                        warn = format!("Duvar köşesine tam oturdu ({:.0}° Köşe kilidi).", ang);
+                        warn = if is_en() {
+                            format!("Snapped to wall corner ({:.0}° corner lock).", ang)
+                        } else {
+                            format!("Duvar köşesine tam oturdu ({:.0}° Köşe kilidi).", ang)
+                        };
                     } else if res.snapped_corner_id.is_some() {
-                        warn = "Duvar köşesine tam oturdu (L-Köşe kilidi).".into();
+                        warn = tr(
+                            "Duvar köşesine tam oturdu (L-Köşe kilidi).",
+                            "Snapped to wall corner (L-Corner lock).",
+                        )
+                        .into();
                     } else if !res.collided_with.is_empty() {
-                        warn = format!("Çarpışma Engellendi: {}", res.collided_with.join(", "));
+                        warn = if is_en() {
+                            format!("Collision Blocked: {}", res.collided_with.join(", "))
+                        } else {
+                            format!("Çarpışma Engellendi: {}", res.collided_with.join(", "))
+                        };
                     } else if !res.utility_warnings.is_empty() {
-                        warn = format!("Tesisat Uyarısı: {}", res.utility_warnings.join(" | "));
+                        warn = if is_en() {
+                            format!("Utility Warning: {}", res.utility_warnings.join(" | "))
+                        } else {
+                            format!("Tesisat Uyarısı: {}", res.utility_warnings.join(" | "))
+                        };
                     }
                 }
             }
@@ -1623,13 +1675,25 @@ pub fn render_plan_2d(
                         })
                         .collect();
                     if !ang_parts.is_empty() {
-                        status = format!(
-                            "Duvar Köşesi — Açı: {} | Duvarlar: {}",
-                            ang_parts.join(" / "),
-                            len_parts.join(" / ")
-                        );
+                        status = if is_en() {
+                            format!(
+                                "Wall Corner — Angle: {} | Walls: {}",
+                                ang_parts.join(" / "),
+                                len_parts.join(" / ")
+                            )
+                        } else {
+                            format!(
+                                "Duvar Köşesi — Açı: {} | Duvarlar: {}",
+                                ang_parts.join(" / "),
+                                len_parts.join(" / ")
+                            )
+                        };
                     } else {
-                        status = format!("Duvar Ucu — {}", len_parts.join(" / "));
+                        status = if is_en() {
+                            format!("Wall End — {}", len_parts.join(" / "))
+                        } else {
+                            format!("Duvar Ucu — {}", len_parts.join(" / "))
+                        };
                     }
                 }
             }
@@ -1667,11 +1731,19 @@ pub fn render_plan_2d(
                 }
                 if cnt > 0 {
                     st.notify(
-                        format!(
-                            "{} mobilya seçildi ({}).",
-                            st.selected_cabinet_count(),
-                            if crossing { "Kesişim Seçimi" } else { "Pencere Seçimi" }
-                        ),
+                        if is_en() {
+                            format!(
+                                "{} module(s) selected ({}).",
+                                st.selected_cabinet_count(),
+                                if crossing { "Crossing Select" } else { "Window Select" }
+                            )
+                        } else {
+                            format!(
+                                "{} mobilya seçildi ({}).",
+                                st.selected_cabinet_count(),
+                                if crossing { "Kesişim Seçimi" } else { "Pencere Seçimi" }
+                            )
+                        },
                         now,
                     );
                 }
@@ -2132,7 +2204,7 @@ pub fn render_plan_2d(
                 painter.text(
                     body_rect.left_top() + Vec2::new(24.0, 8.5),
                     Align2::CENTER_CENTER,
-                    "KERTME",
+                    tr("KERTME", "NOTCH"),
                     FontId::proportional(8.5),
                     Color32::WHITE,
                 );
@@ -2521,12 +2593,23 @@ pub fn render_plan_2d(
             );
             cab.width = gap.width_mm.max(60.0);
             cab.rotation_y = gap.rotation_y;
-            cab.name = format!("Dolgu/Boşluk Modülü ({:.0})", cab.width);
+            cab.name = if is_en() {
+                format!("Filler/Gap Module ({:.0})", cab.width)
+            } else {
+                format!("Dolgu/Boşluk Modülü ({:.0})", cab.width)
+            };
             prj.design.cabinets.push(cab);
         }
         st.select_single_cabinet(new_id);
         st.save_active_project();
-        st.notify(format!("{:.0}mm boşluk dolduruldu.", gap.width_mm), now);
+        st.notify(
+            if is_en() {
+                format!("Filled {:.0}mm gap.", gap.width_mm)
+            } else {
+                format!("{:.0}mm boşluk dolduruldu.", gap.width_mm)
+            },
+            now,
+        );
     }
 
     // Active Marquee Selection Box preview (AutoCAD Window vs Crossing)
@@ -2538,13 +2621,13 @@ pub fn render_plan_2d(
                 (
                     Color32::from_rgba_unmultiplied(34, 197, 94, 42),
                     Color32::from_rgb(34, 197, 94),
-                    "Kesişim Seçimi",
+                    tr("Kesişim Seçimi", "Crossing Select"),
                 )
             } else {
                 (
                     Color32::from_rgba_unmultiplied(59, 130, 246, 48),
                     Color32::from_rgb(59, 130, 246),
-                    "Pencere Seçimi",
+                    tr("Pencere Seçimi", "Window Select"),
                 )
             };
             painter.rect_filled(mrect, 0.0, fill);
@@ -2606,7 +2689,11 @@ pub fn render_plan_2d(
     let hint_txt = if !st.status_warning.is_empty() {
         st.status_warning.clone()
     } else {
-        "Boş Alan Sürükle: Kutu Seçimi (Sağa:Pencere / Sola:Kesişim) | Ctrl+Tık: Çoklu Seç | Tekerlek: İmleç Zoom | Orta/Sağ Sürükle: Pan".into()
+        tr(
+            "Boş Alan Sürükle: Kutu Seçimi (Sağa:Pencere / Sola:Kesişim) | Ctrl+Tık: Çoklu Seç | Tekerlek: İmleç Zoom | Orta/Sağ Sürükle: Pan",
+            "Drag Empty: Box Select (Right:Window / Left:Crossing) | Ctrl+Click: Multi-Select | Wheel: Cursor Zoom | Mid/Right Drag: Pan",
+        )
+        .into()
     };
     let hint_col = if !st.status_warning.is_empty() {
         pal.hint_warn
@@ -2671,7 +2758,7 @@ pub fn render_plan_2d(
                     .show(ui, |ui| {
                         ui.set_min_width(196.0);
                         ui.label(
-                            egui::RichText::new("Duvar Boyu Düzenle (mm)")
+                            egui::RichText::new(tr("Duvar Boyu Düzenle (mm)", "Edit Wall Length (mm)"))
                                 .size(11.5)
                                 .strong()
                                 .color(if pal.dark {
@@ -2698,7 +2785,7 @@ pub fn render_plan_2d(
                         ui.add_space(5.0);
                         ui.horizontal(|ui| {
                             let ok_btn = egui::Button::new(
-                                egui::RichText::new("Uygula")
+                                egui::RichText::new(tr("Uygula", "Apply"))
                                     .size(11.5)
                                     .strong()
                                     .color(Color32::WHITE),
@@ -2708,7 +2795,7 @@ pub fn render_plan_2d(
                             if ui.add(ok_btn).clicked() {
                                 submit = true;
                             }
-                            if ui.button("İptal").clicked() {
+                            if ui.button(tr("İptal", "Cancel")).clicked() {
                                 cancel = true;
                             }
                         });
@@ -2719,14 +2806,21 @@ pub fn render_plan_2d(
             if let Ok(val) = buf.trim().replace(',', ".").parse::<f32>() {
                 if val.is_finite() && val > 0.0 {
                     let clamped = val.clamp(600.0, 15000.0).round();
-                    st.push_undo_named("Duvar Boyu Değiştirildi");
+                    st.push_undo_named(tr("Duvar Boyu Değiştirildi", "Wall Length Resized"));
                     let resized = st
                         .active_project_mut()
                         .map(|prj| resize_wall_length(&mut prj.design, &wid, clamped))
                         .unwrap_or(false);
                     if resized {
                         st.save_active_project();
-                        st.notify(format!("Duvar boyu {:.0} mm olarak güncellendi.", clamped), now);
+                        st.notify(
+                            if is_en() {
+                                format!("Wall length updated to {:.0} mm.", clamped)
+                            } else {
+                                format!("Duvar boyu {:.0} mm olarak güncellendi.", clamped)
+                            },
+                            now,
+                        );
                     }
                 }
             }
@@ -2781,33 +2875,53 @@ pub fn render_plan_2d(
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
                                 ui.set_min_width(248.0);
-                                ui.strong(format!("Duvar Köşesi ({:.1}°)", corner.angle_deg));
+                                ui.strong(if is_en() {
+                                    format!("Wall Corner ({:.1}°)", corner.angle_deg)
+                                } else {
+                                    format!("Duvar Köşesi ({:.1}°)", corner.angle_deg)
+                                });
                                 ui.separator();
                                 let deg_lbl = format!("{:.0}°", corner.angle_deg);
                                 for (cat, diag, lbl) in [
                                     (
                                         CabinetCategory::CornerLBase,
                                         false,
-                                        format!("+ Köşe Alt Dolap ({})", deg_lbl),
+                                        if is_en() {
+                                            format!("+ Corner Base ({})", deg_lbl)
+                                        } else {
+                                            format!("+ Köşe Alt Dolap ({})", deg_lbl)
+                                        },
                                     ),
                                     (
                                         CabinetCategory::CornerLWall,
                                         false,
-                                        format!("+ Köşe Üst Dolap ({})", deg_lbl),
+                                        if is_en() {
+                                            format!("+ Corner Wall ({})", deg_lbl)
+                                        } else {
+                                            format!("+ Köşe Üst Dolap ({})", deg_lbl)
+                                        },
                                     ),
                                     (
                                         CabinetCategory::CornerWardrobe,
                                         false,
-                                        format!("+ Köşe Gardırop ({})", deg_lbl),
+                                        if is_en() {
+                                            format!("+ Corner Wardrobe ({})", deg_lbl)
+                                        } else {
+                                            format!("+ Köşe Gardırop ({})", deg_lbl)
+                                        },
                                     ),
                                     (
                                         CabinetCategory::CornerLBase,
                                         true,
-                                        format!("+ Çapraz Ön Kapaklı Köşe ({})", deg_lbl),
+                                        if is_en() {
+                                            format!("+ Diagonal Front Corner ({})", deg_lbl)
+                                        } else {
+                                            format!("+ Çapraz Ön Kapaklı Köşe ({})", deg_lbl)
+                                        },
                                     ),
                                 ] {
                                     if ui.button(lbl).clicked() {
-                                        st.push_undo_named("Parametrik Köşe Modülü Eklendi");
+                                        st.push_undo_named(tr("Parametrik Köşe Modülü Eklendi", "Parametric Corner Module Added"));
                                         let new_id = gen_id("cab");
                                         if let Some(prj) = st.active_project_mut() {
                                             let mut cab = create_cabinet_from_preset(
@@ -2824,28 +2938,37 @@ pub fn render_plan_2d(
                                             cab.corner_angle_deg = corner.angle_deg;
                                             cab.corner_diagonal_front = diag;
                                             if diag {
-                                                cab.name = format!(
-                                                    "Çapraz Köşe Alt Dolap ({:.0}°)",
-                                                    corner.angle_deg
-                                                );
+                                                cab.name = if is_en() {
+                                                    format!("Diagonal Corner Base ({:.0}°)", corner.angle_deg)
+                                                } else {
+                                                    format!("Çapraz Köşe Alt Dolap ({:.0}°)", corner.angle_deg)
+                                                };
                                             }
                                             prj.design.cabinets.push(cab);
                                         }
                                         st.select_single_cabinet(new_id);
                                         st.save_active_project();
                                         st.notify(
-                                            format!(
-                                                "Köşeye yerleştirildi ({:.0}°): {}",
-                                                corner.angle_deg,
-                                                cat.label()
-                                            ),
+                                            if is_en() {
+                                                format!(
+                                                    "Placed at corner ({:.0}°): {}",
+                                                    corner.angle_deg,
+                                                    cat.label()
+                                                )
+                                            } else {
+                                                format!(
+                                                    "Köşeye yerleştirildi ({:.0}°): {}",
+                                                    corner.angle_deg,
+                                                    cat.label()
+                                                )
+                                            },
                                             now,
                                         );
                                         p2.corner_popup = None;
                                     }
                                 }
                                 ui.separator();
-                                ui.small("Köşe Açısını Düzenle (45°..170°):");
+                                ui.small(tr("Köşe Açısını Düzenle (45°..170°):", "Edit Corner Angle (45°..170°):"));
                                 ui.horizontal(|ui| {
                                     let dv_resp = ui.add(
                                         egui::DragValue::new(&mut edit_ang)
@@ -2854,7 +2977,7 @@ pub fn render_plan_2d(
                                             .suffix("°"),
                                     );
                                     if dv_resp.drag_started() {
-                                        st.push_undo_named("Duvar Köşe Açısı Değiştirildi");
+                                        st.push_undo_named(tr("Duvar Köşe Açısı Değiştirildi", "Wall Corner Angle Edited"));
                                     }
                                     if dv_resp.changed() {
                                         let push_u = !dv_resp.dragged();
@@ -2877,7 +3000,7 @@ pub fn render_plan_2d(
                                     }
                                 });
                                 ui.separator();
-                                if ui.small_button("Kapat").clicked() {
+                                if ui.small_button(tr("Kapat", "Close")).clicked() {
                                     p2.corner_popup = None;
                                 }
                             });
@@ -2886,7 +3009,7 @@ pub fn render_plan_2d(
         p2.corner_popup_angle = edit_ang;
         if let Some((target_ang, push_undo, save_now)) = apply_corner_angle {
             if push_undo {
-                st.push_undo_named("Duvar Köşe Açısı Değiştirildi");
+                st.push_undo_named(tr("Duvar Köşe Açısı Değiştirildi", "Wall Corner Angle Edited"));
             }
             let updated_corner = st.active_project_mut().and_then(|prj| {
                 // Remember any corner cabinets currently anchored at this corner
@@ -2927,7 +3050,11 @@ pub fn render_plan_2d(
                 if save_now {
                     st.save_active_project();
                     st.notify(
-                        format!("Duvar köşe açısı {:.1}° olarak güncellendi.", nc.angle_deg),
+                        if is_en() {
+                            format!("Wall corner angle updated to {:.1}°.", nc.angle_deg)
+                        } else {
+                            format!("Duvar köşe açısı {:.1}° olarak güncellendi.", nc.angle_deg)
+                        },
                         now,
                     );
                 }
@@ -2986,26 +3113,34 @@ pub fn render_plan_2d(
                             .show(ui, |ui| {
                                 if p2.ctx_multi_count > 1 {
                                     ui.set_min_width(210.0);
-                                    ui.strong(format!("Çoklu Seçim ({} Modül)", p2.ctx_multi_count));
+                                    ui.strong(if is_en() {
+                                        format!("Multi-Select ({} Modules)", p2.ctx_multi_count)
+                                    } else {
+                                        format!("Çoklu Seçim ({} Modül)", p2.ctx_multi_count)
+                                    });
                                     ui.separator();
-                                    if ui.button("↔ Yan Yana Diz (0mm)").clicked() {
+                                    if ui.button(tr("↔ Yan Yana Diz (0mm)", "↔ Align Side-by-Side (0mm)")).clicked() {
                                         align_selected_cabinets_row(st, now);
                                         p2.ctx_open = false;
                                     }
-                                    if ui.button("+90° Seçilileri Döndür").clicked() {
+                                    if ui.button(tr("+90° Seçilileri Döndür", "Rotate Selected +90°")).clicked() {
                                         rotate_selected_cabinets(st, 90.0, now);
                                         p2.ctx_open = false;
                                     }
-                                    if ui.button("Seçilileri Duvara Yasla").clicked() {
+                                    if ui.button(tr("Seçilileri Duvara Yasla", "Snap Selected to Wall")).clicked() {
                                         snap_selected_cabinets_to_wall(st, now);
                                         p2.ctx_open = false;
                                     }
                                     ui.separator();
-                                    if ui.button(format!("Seçili {} Modülü Sil", p2.ctx_multi_count)).clicked() {
+                                    if ui.button(if is_en() {
+                                        format!("Delete {} Selected Modules", p2.ctx_multi_count)
+                                    } else {
+                                        format!("Seçili {} Modülü Sil", p2.ctx_multi_count)
+                                    }).clicked() {
                                         st.delete_selected_items(now);
                                         p2.ctx_open = false;
                                     }
-                                    if ui.small_button("Kapat").clicked() {
+                                    if ui.small_button(tr("Kapat", "Close")).clicked() {
                                         p2.ctx_open = false;
                                     }
                                 } else {
@@ -3017,10 +3152,10 @@ pub fn render_plan_2d(
                                         }
                                         Selection::Fixture(id) => {
                                             ui.set_min_width(190.0);
-                                            ui.strong("Tesisat / Pencere");
+                                            ui.strong(tr("Tesisat / Pencere", "Fixture / Window"));
                                             ui.separator();
-                                            if ui.button("Sil").clicked() {
-                                                st.push_undo_named("Tesisat Silindi");
+                                            if ui.button(tr("Sil", "Delete")).clicked() {
+                                                st.push_undo_named(tr("Tesisat Silindi", "Fixture Deleted"));
                                                 if let Some(p) = st.active_project_mut() {
                                                     p.design.fixtures.retain(|x| x.id != id);
                                                 }
@@ -3028,7 +3163,7 @@ pub fn render_plan_2d(
                                                 st.save_active_project();
                                                 p2.ctx_open = false;
                                             }
-                                            if ui.small_button("Kapat").clicked() {
+                                            if ui.small_button(tr("Kapat", "Close")).clicked() {
                                                 p2.ctx_open = false;
                                             }
                                         }
@@ -3049,12 +3184,16 @@ pub fn render_plan_2d(
                                                 })
                                             });
                                             if let Some((sname, stype, sw, sh, sd, rw, rd, rh)) = info {
-                                                let tlbl = if stype == StructureType::Column { "Kolon" } else { "Kiriş" };
+                                                let tlbl = if stype == StructureType::Column {
+                                                    tr("Kolon", "Column")
+                                                } else {
+                                                    tr("Kiriş", "Beam")
+                                                };
                                                 ui.strong(format!("{} ({})", sname, tlbl));
                                                 ui.small(format!("{:.0}×{:.0}×{:.0} mm", sw, sh, sd));
                                                 ui.separator();
-                                                if ui.button("Kolon ↔ Kiriş Değiştir").clicked() {
-                                                    st.push_undo_named("Kolon/Kiriş Tipi Değiştirildi");
+                                                if ui.button(tr("Kolon ↔ Kiriş Değiştir", "Toggle Column ↔ Beam")).clicked() {
+                                                    st.push_undo_named(tr("Kolon/Kiriş Tipi Değiştirildi", "Column/Beam Type Changed"));
                                                     if let Some(p) = st.active_project_mut() {
                                                         if let Some(cs) = p.design.structures.iter_mut().find(|x| x.id == id) {
                                                             if cs.struct_type == StructureType::Column {
@@ -3063,6 +3202,8 @@ pub fn render_plan_2d(
                                                                 cs.y = (rh - cs.height).max(0.0).round();
                                                                 if cs.name.starts_with("Kolon") {
                                                                     cs.name = cs.name.replacen("Kolon", "Kiriş", 1);
+                                                                } else if cs.name.starts_with("Column") {
+                                                                    cs.name = cs.name.replacen("Column", "Beam", 1);
                                                                 }
                                                             } else {
                                                                 cs.struct_type = StructureType::Column;
@@ -3070,17 +3211,19 @@ pub fn render_plan_2d(
                                                                 cs.height = rh;
                                                                 if cs.name.starts_with("Kiriş") {
                                                                     cs.name = cs.name.replacen("Kiriş", "Kolon", 1);
+                                                                } else if cs.name.starts_with("Beam") {
+                                                                    cs.name = cs.name.replacen("Beam", "Column", 1);
                                                                 }
                                                             }
                                                         }
                                                     }
                                                     st.mark_dirty();
                                                     st.save_active_project();
-                                                    st.notify("Yapı elemanı tipi değiştirildi.", now);
+                                                    st.notify(tr("Yapı elemanı tipi değiştirildi.", "Structural element type changed."), now);
                                                     p2.ctx_open = false;
                                                 }
-                                                if ui.button("Oda Ortasına Al").clicked() {
-                                                    st.push_undo_named("Kolon/Kiriş Ortalandı");
+                                                if ui.button(tr("Oda Ortasına Al", "Center in Room")).clicked() {
+                                                    st.push_undo_named(tr("Kolon/Kiriş Ortalandı", "Column/Beam Centered"));
                                                     if let Some(p) = st.active_project_mut() {
                                                         if let Some(cs) = p.design.structures.iter_mut().find(|x| x.id == id) {
                                                             cs.x = ((rw - cs.width) * 0.5).max(0.0).round();
@@ -3089,11 +3232,11 @@ pub fn render_plan_2d(
                                                     }
                                                     st.mark_dirty();
                                                     st.save_active_project();
-                                                    st.notify("Yapı elemanı oda ortasına alındı.", now);
+                                                    st.notify(tr("Yapı elemanı oda ortasına alındı.", "Structural element centered in room."), now);
                                                     p2.ctx_open = false;
                                                 }
-                                                if ui.button("Sol Üst Köşeye Al").clicked() {
-                                                    st.push_undo_named("Kolon/Kiriş Köşeye Alındı");
+                                                if ui.button(tr("Sol Üst Köşeye Al", "Move to Top-Left Corner")).clicked() {
+                                                    st.push_undo_named(tr("Kolon/Kiriş Köşeye Alındı", "Column/Beam Moved to Corner"));
                                                     if let Some(p) = st.active_project_mut() {
                                                         if let Some(cs) = p.design.structures.iter_mut().find(|x| x.id == id) {
                                                             cs.x = 0.0;
@@ -3102,21 +3245,21 @@ pub fn render_plan_2d(
                                                     }
                                                     st.mark_dirty();
                                                     st.save_active_project();
-                                                    st.notify("Yapı elemanı sol üst köşeye alındı.", now);
+                                                    st.notify(tr("Yapı elemanı sol üst köşeye alındı.", "Structural element moved to top-left corner."), now);
                                                     p2.ctx_open = false;
                                                 }
                                                 ui.separator();
-                                                if ui.button("Sil").clicked() {
-                                                    st.push_undo_named("Kolon/Kiriş Silindi");
+                                                if ui.button(tr("Sil", "Delete")).clicked() {
+                                                    st.push_undo_named(tr("Kolon/Kiriş Silindi", "Column/Beam Deleted"));
                                                     if let Some(p) = st.active_project_mut() {
                                                         p.design.structures.retain(|x| x.id != id);
                                                     }
                                                     st.clear_selection();
                                                     st.save_active_project();
-                                                    st.notify("Kolon/Kiriş silindi.", now);
+                                                    st.notify(tr("Kolon/Kiriş silindi.", "Column/Beam deleted."), now);
                                                     p2.ctx_open = false;
                                                 }
-                                                if ui.small_button("Kapat").clicked() {
+                                                if ui.small_button(tr("Kapat", "Close")).clicked() {
                                                     p2.ctx_open = false;
                                                 }
                                             } else {
@@ -3223,7 +3366,7 @@ pub fn align_selected_cabinets_row(st: &mut AppState, now: f64) {
         }
     }
     st.save_active_project();
-    st.notify("Seçili mobilyalar yan yana (0mm) dizildi.", now);
+    st.notify(tr("Seçili mobilyalar yan yana (0mm) dizildi.", "Selected modules aligned side-by-side (0mm)."), now);
 }
 
 pub fn rotate_selected_cabinets(st: &mut AppState, deg: f32, now: f64) {
@@ -3243,7 +3386,14 @@ pub fn rotate_selected_cabinets(st: &mut AppState, deg: f32, now: f64) {
         }
     }
     st.save_active_project();
-    st.notify(format!("{} mobilya +{:.0}° döndürüldü.", ids.len(), deg), now);
+    st.notify(
+        if is_en() {
+            format!("Rotated {} module(s) by +{:.0}°.", ids.len(), deg)
+        } else {
+            format!("{} mobilya +{:.0}° döndürüldü.", ids.len(), deg)
+        },
+        now,
+    );
 }
 
 pub fn snap_selected_cabinets_to_wall(st: &mut AppState, now: f64) {
@@ -3269,7 +3419,14 @@ pub fn snap_selected_cabinets_to_wall(st: &mut AppState, now: f64) {
         }
     }
     st.save_active_project();
-    st.notify(format!("{} mobilya en yakın duvara/köşeye yaslandı.", ids.len()), now);
+    st.notify(
+        if is_en() {
+            format!("Snapped {} module(s) to nearest wall/corner.", ids.len())
+        } else {
+            format!("{} mobilya en yakın duvara/köşeye yaslandı.", ids.len())
+        },
+        now,
+    );
 }
 
 /// Projects a cabinet onto an elevation wall's canonical viewer-facing axis
@@ -3948,7 +4105,7 @@ fn draw_elevation_cabinet_front(
                 painter.text(
                     oven_r.center(),
                     Align2::CENTER_CENTER,
-                    "Fırın",
+                    tr("Fırın", "Oven"),
                     FontId::proportional(8.5_f32),
                     Color32::from_rgb(226, 232, 240),
                 );
@@ -4289,7 +4446,7 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
     let pal = Cad2DPalette::from_dark(ui.visuals().dark_mode);
     let wall_count = st.active_project().map(|p| p.design.walls.len()).unwrap_or(0);
     if wall_count == 0 {
-        ui.label("Duvar bulunamadı.");
+        ui.label(tr("Duvar bulunamadı.", "No walls found."));
         return;
     }
     if st.elev_wall_idx >= wall_count {
@@ -4297,7 +4454,7 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
     }
 
     ui.horizontal_wrapped(|ui| {
-        ui.label("Cephe Duvarı:");
+        ui.label(tr("Cephe Duvarı:", "Wall:"));
         let wall_tabs: Vec<String> = st
             .active_project()
             .map(|p| {
@@ -4318,14 +4475,18 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
         if sel_cnt > 0 {
             ui.colored_label(
                 pal.sel_badge_col,
-                format!("Seçili: {} modül", sel_cnt),
+                if is_en() {
+                    format!("Selected: {} mod", sel_cnt)
+                } else {
+                    format!("Seçili: {} modül", sel_cnt)
+                },
             );
-            if ui.small_button("Temizle").clicked() {
+            if ui.small_button(tr("Temizle", "Clear")).clicked() {
                 st.clear_selection();
             }
         } else if st.selected_fixture_id().is_some() {
-            ui.colored_label(pal.inner_span_col, "Seçili: Tesisat/Açıklık");
-            if ui.small_button("Temizle").clicked() {
+            ui.colored_label(pal.inner_span_col, tr("Seçili: Tesisat/Açıklık", "Selected: Fixture/Opening"));
+            if ui.small_button(tr("Temizle", "Clear")).clicked() {
                 st.clear_selection();
             }
         }
@@ -4616,7 +4777,7 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
         (858.0_f32, "+858"),
         (1460.0_f32, "+1460"),
         (2180.0_f32, "+2180"),
-        (wall_height, "Tavan"),
+        (wall_height, tr("Tavan", "Ceiling")),
     ] {
         if y > wall_height + 1.0_f32 {
             continue;
@@ -5029,7 +5190,7 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
             painter.text(
                 badge_rect.center(),
                 Align2::CENTER_CENTER,
-                "KERTME",
+                tr("KERTME", "NOTCH"),
                 FontId::proportional(8.5_f32),
                 Color32::WHITE,
             );
@@ -5129,13 +5290,18 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
     // 7. 3-Tier Automatic CAD Dimension Chains
     // Tier 1 (Top Outer Chain): Total wall length (`wall_length`)
     let y_dim_outer = wrect.top() - 56.0_f32;
+    let total_wall_lbl = if is_en() {
+        format!("Total Wall: {:.0} mm", total_len)
+    } else {
+        format!("Toplam Duvar: {:.0} mm", total_len)
+    };
     draw_cad_dim_h(
         &painter,
         wrect.left(),
         wrect.right(),
         y_dim_outer,
         wrect.top(),
-        &format!("Toplam Duvar: {:.0} mm", total_len),
+        &total_wall_lbl,
         pal.dim_primary,
         pal.dim_pill_bg,
         10.0_f32,
@@ -5147,13 +5313,18 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
     let ix0 = start_x + inner_t_min * scale;
     let ix1 = start_x + inner_t_max * scale;
     let usable_span = (inner_t_max - inner_t_min).max(0.0_f32);
+    let inner_net_lbl = if is_en() {
+        format!("Inner Net: {:.0} mm", usable_span)
+    } else {
+        format!("İç Net: {:.0} mm", usable_span)
+    };
     draw_cad_dim_h(
         &painter,
         ix0,
         ix1,
         y_dim_inner,
         wrect.top(),
-        &format!("İç Net: {:.0} mm", usable_span),
+        &inner_net_lbl,
         pal.inner_span_col,
         pal.dim_pill_bg,
         9.5_f32,
@@ -5242,7 +5413,10 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
     painter.text(
         bar.left_center() + Vec2::new(6.0_f32, 0.0_f32),
         Align2::LEFT_CENTER,
-        "Tık: Modül / Tesisat Seç | Ctrl/Shift+Tık: Çoklu Modül Seçimi | 3D & Sağ Panel ile Canlı Senkron",
+        tr(
+            "Tık: Modül / Tesisat Seç | Ctrl/Shift+Tık: Çoklu Modül Seçimi | 3D & Sağ Panel ile Canlı Senkron",
+            "Click: Select Module / Fixture | Ctrl/Shift+Click: Multi-Select | Live Sync with 3D & Inspector",
+        ),
         FontId::proportional(10.0_f32),
         pal.hint_text,
     );

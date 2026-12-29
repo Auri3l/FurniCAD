@@ -1,4 +1,5 @@
 use super::app_state::{AppState, AppTab};
+use crate::core::i18n::{is_en, tr};
 use crate::core::material_resolver::MaterialStatus;
 use crate::core::room_engine::{placement_reconcile_notice, reconcile_cabinet_after_edit};
 use eframe::egui::{self, Color32, CornerRadius, Margin, Pos2, Sense, Stroke, Vec2};
@@ -157,11 +158,14 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                     );
                 });
             })
-            .on_hover_text("Canlı 2D/3D imleç dünya koordinatları (milimetre)");
+            .on_hover_text(tr(
+                "Canlı 2D/3D imleç dünya koordinatları (milimetre)",
+                "Live 2D/3D cursor world coordinates (millimeters)",
+            ));
 
             etched_vsep(ui, dark);
 
-            // 2. Active Selection metrics + inline quick G/Y/D dimension edit
+            // 2. Active Selection metrics + inline quick W/H/D dimension edit
             let sel_cnt = st.selected_cabinet_count();
             if sel_cnt == 1 {
                 if let Some(cid) = st.selected_cabinet_id().map(|s| s.to_string()) {
@@ -172,15 +176,18 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                             old_pos = (c.x, c.y, c.z);
                             status_cell(ui, sel_bg, sel_brd, |ui| {
                                 ui.label(
-                                    egui::RichText::new("Seçili")
+                                    egui::RichText::new(tr("Seçili", "Selected"))
                                         .size(11.0)
                                         .strong()
                                         .color(sel_fg),
                                 );
                             })
-                            .on_hover_text("Seçili modülün hızlı ölçü düzenleyicisi");
+                            .on_hover_text(tr(
+                                "Seçili modülün hızlı ölçü düzenleyicisi",
+                                "Quick dimension editor for selected module",
+                            ));
 
-                            ui.label(egui::RichText::new("G").size(11.0).strong().color(text_muted));
+                            ui.label(egui::RichText::new(tr("G", "W")).size(11.0).strong().color(text_muted));
                             dim_changed |= ui
                                 .add(
                                     egui::DragValue::new(&mut c.width)
@@ -188,10 +195,13 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                                         .speed(10.0)
                                         .suffix("mm"),
                                 )
-                                .on_hover_text("Seçili modül genişliği (mm)")
+                                .on_hover_text(tr(
+                                    "Seçili modül genişliği (mm)",
+                                    "Selected module width (mm)",
+                                ))
                                 .changed();
 
-                            ui.label(egui::RichText::new("Y").size(11.0).strong().color(text_muted));
+                            ui.label(egui::RichText::new(tr("Y", "H")).size(11.0).strong().color(text_muted));
                             dim_changed |= ui
                                 .add(
                                     egui::DragValue::new(&mut c.height)
@@ -199,10 +209,13 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                                         .speed(10.0)
                                         .suffix("mm"),
                                 )
-                                .on_hover_text("Seçili modül yüksekliği (mm)")
+                                .on_hover_text(tr(
+                                    "Seçili modül yüksekliği (mm)",
+                                    "Selected module height (mm)",
+                                ))
                                 .changed();
 
-                            ui.label(egui::RichText::new("D").size(11.0).strong().color(text_muted));
+                            ui.label(egui::RichText::new(tr("D", "D")).size(11.0).strong().color(text_muted));
                             dim_changed |= ui
                                 .add(
                                     egui::DragValue::new(&mut c.depth)
@@ -210,7 +223,10 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                                         .speed(10.0)
                                         .suffix("mm"),
                                 )
-                                .on_hover_text("Seçili modül derinliği (mm)")
+                                .on_hover_text(tr(
+                                    "Seçili modül derinliği (mm)",
+                                    "Selected module depth (mm)",
+                                ))
                                 .changed();
                         }
                     }
@@ -242,24 +258,40 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                     })
                     .unwrap_or(0.0);
                 status_cell(ui, sel_bg, sel_brd, |ui| {
+                    let multi_lbl = if is_en() {
+                        format!("{} modules · Total W: {:.0} mm", sel_cnt, total_w)
+                    } else {
+                        format!("{} modül · Toplam G: {:.0} mm", sel_cnt, total_w)
+                    };
                     ui.label(
-                        egui::RichText::new(format!("{} modül · Toplam G: {:.0} mm", sel_cnt, total_w))
+                        egui::RichText::new(multi_lbl)
                             .size(11.5)
                             .strong()
                             .color(sel_fg),
                     );
                 })
-                .on_hover_text("Çoklu modül seçimi aktif — toplu taşıma, hizalama veya döndürme yapabilirsiniz");
+                .on_hover_text(tr(
+                    "Çoklu modül seçimi aktif — toplu taşıma, hizalama veya döndürme yapabilirsiniz",
+                    "Multi-module selection active — batch move, align, or rotate",
+                ));
             } else {
                 let cab_n = st.active_project().map(|p| p.design.cabinets.len()).unwrap_or(0);
                 status_cell(ui, cell_bg, cell_brd, |ui| {
+                    let scene_lbl = if is_en() {
+                        format!("Modules: {}", cab_n)
+                    } else {
+                        format!("Modül: {}", cab_n)
+                    };
                     ui.label(
-                        egui::RichText::new(format!("Sahne: {} modül", cab_n))
+                        egui::RichText::new(scene_lbl)
                             .size(11.5)
                             .color(text_muted),
                     );
                 })
-                .on_hover_text("Aktif projedeki toplam mobilya modülü sayısı");
+                .on_hover_text(tr(
+                    "Aktif projedeki toplam mobilya modülü sayısı",
+                    "Total cabinet modules in active project",
+                ));
             }
 
             etched_vsep(ui, dark);
@@ -268,8 +300,11 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
             if toggle_btn(
                 ui,
                 st.snap_enabled,
-                "Snap",
-                "Duvar, köşe ve komşu dolap mıknatısını aç/kapat (S)",
+                tr("Snap", "Snap"),
+                tr(
+                    "Duvar, köşe ve komşu dolap mıknatısını aç/kapat (S)",
+                    "Toggle wall, corner, and neighbor cabinet snap (S)",
+                ),
                 dark,
             ) {
                 st.snap_enabled = !st.snap_enabled;
@@ -277,15 +312,22 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
 
             let grid_active = st.grid_snap_mm > 0.0;
             let grid_lbl = if grid_active {
-                format!("Izgara {:.0}mm", st.grid_snap_mm)
+                if is_en() {
+                    format!("Grid {:.0}mm", st.grid_snap_mm)
+                } else {
+                    format!("Izgara {:.0}mm", st.grid_snap_mm)
+                }
             } else {
-                "Izgara: Serbest".into()
+                tr("Izgara: Serbest", "Grid: Free").into()
             };
             if toggle_btn(
                 ui,
                 grid_active,
                 &grid_lbl,
-                "Izgara adımını değiştir (10 / 25 / 50 mm / Serbest)",
+                tr(
+                    "Izgara adımını değiştir (10 / 25 / 50 mm / Serbest)",
+                    "Cycle grid step (10 / 25 / 50 mm / Free)",
+                ),
                 dark,
             ) {
                 st.grid_snap_mm = match st.grid_snap_mm as i32 {
@@ -299,8 +341,11 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
             if toggle_btn(
                 ui,
                 st.xray_doors,
-                "Röntgen",
-                "Kapakları yarı saydam yaparak dolap içini incele (X)",
+                tr("Röntgen", "X-Ray"),
+                tr(
+                    "Kapakları yarı saydam yaparak dolap içini incele (X)",
+                    "Make doors translucent to inspect cabinet interiors (X)",
+                ),
                 dark,
             ) {
                 st.xray_doors = !st.xray_doors;
@@ -309,8 +354,11 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
             if toggle_btn(
                 ui,
                 st.show_3d_gizmo,
-                "Gizmo",
-                "3D sahnede seçili mobilya üzerinde X/Y/Z taşıma oklarını göster",
+                tr("Gizmo", "Gizmo"),
+                tr(
+                    "3D sahnede seçili mobilya üzerinde X/Y/Z taşıma oklarını göster",
+                    "Show X/Y/Z move arrows on selected cabinet in 3D",
+                ),
                 dark,
             ) {
                 st.show_3d_gizmo = !st.show_3d_gizmo;
@@ -330,8 +378,13 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                         Color32::from_rgb(217, 119, 6),
                     )
                 };
+                let exp_lbl = if is_en() {
+                    format!("Explode: {:.0}%", st.explode_pct)
+                } else {
+                    format!("Patlat: %{:.0}", st.explode_pct)
+                };
                 let exp_btn = egui::Button::new(
-                    egui::RichText::new(format!("Patlat: %{:.0}", st.explode_pct))
+                    egui::RichText::new(exp_lbl)
                         .size(11.0)
                         .strong()
                         .color(fg),
@@ -341,7 +394,10 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                 .corner_radius(CornerRadius::same(3));
                 if ui
                     .add(exp_btn)
-                    .on_hover_text("Patlatılmış Montaj Görünümü aktif — sıfırlamak için tıklayın")
+                    .on_hover_text(tr(
+                        "Patlatılmış Montaj Görünümü aktif — sıfırlamak için tıklayın",
+                        "Exploded Assembly View active — click to reset",
+                    ))
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {
@@ -353,15 +409,23 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
             let (prj_code, cab_n) = st
                 .active_project()
                 .map(|p| (p.code.clone(), p.design.cabinets.len()))
-                .unwrap_or_else(|| ("Proje Yok".into(), 0));
+                .unwrap_or_else(|| (tr("Proje Yok", "No Project").into(), 0));
             status_cell(ui, cell_bg, cell_brd, |ui| {
+                let sum_lbl = if is_en() {
+                    format!("{} · {} modules", prj_code, cab_n)
+                } else {
+                    format!("{} · {} modül", prj_code, cab_n)
+                };
                 ui.label(
-                    egui::RichText::new(format!("{} · {} modül", prj_code, cab_n))
+                    egui::RichText::new(sum_lbl)
                         .size(11.5)
                         .color(text_muted),
                 );
             })
-            .on_hover_text("Aktif proje ve toplam mobilya modülü sayısı");
+            .on_hover_text(tr(
+                "Aktif proje ve toplam mobilya modülü sayısı",
+                "Active project and total cabinet module count",
+            ));
         }
 
         // 4. Right-aligned Live Cost, BOM/Nesting & Material Warning buttons
@@ -372,9 +436,14 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
             let sheets = st.bundle.nesting.sheets.len();
             let eff = st.bundle.nesting.avg_utilization_pct;
             let grand = st.bundle.cost.grand_total;
+            let cur = match st.db.settings.currency.as_str() {
+                "USD" => "$",
+                "EUR" => "€",
+                _ => "₺",
+            };
 
             let cost_btn = egui::Button::new(
-                egui::RichText::new(format!("₺ {}", format_grouped_int(grand)))
+                egui::RichText::new(format!("{} {}", cur, format_grouped_int(grand)))
                     .size(12.0)
                     .strong()
                     .color(cost_fg),
@@ -384,27 +453,35 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
             .corner_radius(CornerRadius::same(3));
             if ui
                 .add(cost_btn)
-                .on_hover_text("Canlı toplam proje tutarı — Teklif & Onay sekmesine git")
+                .on_hover_text(tr(
+                    "Canlı toplam proje tutarı — Teklif & Onay sekmesine git",
+                    "Live total project cost — go to Quote & Approval",
+                ))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
                 st.active_tab = AppTab::Quoting;
             }
 
+            let bom_lbl = if is_en() {
+                format!("{} parts · {} sheets ({:.0}%)", total_parts, sheets, eff)
+            } else {
+                format!("{} parça · {} plaka (%{:.0})", total_parts, sheets, eff)
+            };
             let bom_btn = egui::Button::new(
-                egui::RichText::new(format!(
-                    "{} parça · {} plaka (%{:.0})",
-                    total_parts, sheets, eff
-                ))
-                .size(11.5)
-                .color(text_primary),
+                egui::RichText::new(bom_lbl)
+                    .size(11.5)
+                    .color(text_primary),
             )
             .fill(cell_bg)
             .stroke(Stroke::new(1.0_f32, cell_brd))
             .corner_radius(CornerRadius::same(3));
             if ui
                 .add(bom_btn)
-                .on_hover_text("Canlı kesim listesi ve plaka verimliliği — İmalat & CNC sekmesine git")
+                .on_hover_text(tr(
+                    "Canlı kesim listesi ve plaka verimliliği — İmalat & CNC sekmesine git",
+                    "Live cutlist & sheet yield — go to Manufacturing & CNC",
+                ))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
@@ -427,13 +504,16 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                 };
                 status_cell(ui, bg, brd, |ui| {
                     ui.label(
-                        egui::RichText::new("Hesaplanıyor...")
+                        egui::RichText::new(tr("Hesaplanıyor...", "Calculating..."))
                             .size(11.0)
                             .strong()
                             .color(fg),
                     );
                 })
-                .on_hover_text("Arka planda kesim listesi, plaka yerleşimi ve maliyet güncelleniyor");
+                .on_hover_text(tr(
+                    "Arka planda kesim listesi, plaka yerleşimi ve maliyet güncelleniyor",
+                    "Updating cutlist, sheet nesting, and cost in background",
+                ));
             }
 
             // Missing / Low-Stock Material Warning Button
@@ -472,8 +552,13 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                         Color32::from_rgb(217, 119, 6),
                     )
                 };
+                let warn_lbl = if is_en() {
+                    format!("! {} Material Alert(s)", issue_cnt)
+                } else {
+                    format!("! {} Malzeme Uyarısı", issue_cnt)
+                };
                 let warn_btn = egui::Button::new(
-                    egui::RichText::new(format!("! {} Malzeme Uyarısı", issue_cnt))
+                    egui::RichText::new(warn_lbl)
                         .size(11.5)
                         .strong()
                         .color(fg),
@@ -483,7 +568,10 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                 .corner_radius(CornerRadius::same(3));
                 if ui
                     .add(warn_btn)
-                    .on_hover_text("Eksik veya stoksuz malzemeleri çözümleme çekmecesini aç")
+                    .on_hover_text(tr(
+                        "Eksik veya stoksuz malzemeleri çözümleme çekmecesini aç",
+                        "Open material reconciliation drawer for missing/out-of-stock items",
+                    ))
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {

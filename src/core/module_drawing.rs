@@ -1,4 +1,5 @@
 use super::cabinet_engine::generate_cabinet_parts;
+use super::i18n::{is_en, tr};
 use super::room_engine::corner_local_geometry;
 use super::types::*;
 use std::collections::HashMap;
@@ -141,23 +142,28 @@ fn summarize_edge_banding(eb: &EdgeBandingSpec) -> String {
     let vals = [eb.top, eb.bottom, eb.left, eb.right];
     let nonzero: Vec<f32> = vals.iter().copied().filter(|&v| v > 0.01).collect();
     if nonzero.is_empty() {
-        return "Yok".to_string();
+        return tr("Yok", "None").to_string();
     }
     if nonzero.len() == 4 && nonzero.iter().all(|&v| (v - nonzero[0]).abs() < 0.05) {
-        return format!("4K {:.1}mm", nonzero[0]);
+        return if is_en() {
+            format!("4E {:.1}mm", nonzero[0])
+        } else {
+            format!("4K {:.1}mm", nonzero[0])
+        };
     }
     let mut parts = Vec::new();
+    let en = is_en();
     if eb.top > 0.01 {
-        parts.push(format!("Ü:{:.1}", eb.top));
+        parts.push(format!("{}:{:.1}", if en { "T" } else { "Ü" }, eb.top));
     }
     if eb.bottom > 0.01 {
-        parts.push(format!("A:{:.1}", eb.bottom));
+        parts.push(format!("{}:{:.1}", if en { "B" } else { "A" }, eb.bottom));
     }
     if eb.left > 0.01 {
-        parts.push(format!("S:{:.1}", eb.left));
+        parts.push(format!("{}:{:.1}", if en { "L" } else { "S" }, eb.left));
     }
     if eb.right > 0.01 {
-        parts.push(format!("G:{:.1}", eb.right));
+        parts.push(format!("{}:{:.1}", if en { "R" } else { "G" }, eb.right));
     }
     parts.join(" ")
 }
@@ -180,30 +186,31 @@ fn summarize_cnc_ops(part: &CutPart) -> String {
             DrillingType::HingeScrew | DrillingType::DrawerSlide => {}
         }
     }
+    let en = is_en();
     let mut tags = Vec::new();
     if !part.contour.is_empty() {
-        tags.push("CNC Kontur".to_string());
+        tags.push(tr("CNC Kontur", "CNC Contour").to_string());
     }
     if groove > 0 {
-        tags.push("Kanal".to_string());
+        tags.push(tr("Kanal", "Groove").to_string());
     }
     if minifix > 0 {
         tags.push(format!("{} Minifix", minifix));
     }
     if dowel > 0 {
-        tags.push(format!("{} Kavela", dowel));
+        tags.push(format!("{} {}", dowel, if en { "Dowel" } else { "Kavela" }));
     }
     if shelf > 0 {
-        tags.push(format!("{} Raf Pimi", shelf));
+        tags.push(format!("{} {}", shelf, if en { "Shelf Pin" } else { "Raf Pimi" }));
     }
     if hinge > 0 {
-        tags.push(format!("{} Menteşe", hinge));
+        tags.push(format!("{} {}", hinge, if en { "Hinge" } else { "Menteşe" }));
     }
     if handle > 0 {
-        tags.push(format!("{} Kulp", handle));
+        tags.push(format!("{} {}", handle, if en { "Handle" } else { "Kulp" }));
     }
     if tags.is_empty() {
-        "Düz Kesim".to_string()
+        tr("Düz Kesim", "Straight Cut").to_string()
     } else {
         tags.join(", ")
     }
@@ -494,38 +501,81 @@ fn build_assembly_notes(
         8.0
     };
     let mut notes = Vec::new();
+    let en = is_en();
 
-    notes.push(format!(
-        "Gövde: {} ({:.1}mm PVC) | Kapak: {} ({:.1}mm 4K PVC) | Arkalık: {} ({}).",
-        format_mat_with_thickness(body_mat, t),
-        cab.body_band_thickness,
-        front_mat,
-        cab.front_band_thickness,
-        format_mat_with_thickness(back_mat, bt),
-        cab.back_type.label()
-    ));
+    if en {
+        notes.push(format!(
+            "Carcass: {} ({:.1}mm PVC) | Front: {} ({:.1}mm 4E PVC) | Back: {} ({}).",
+            format_mat_with_thickness(body_mat, t),
+            cab.body_band_thickness,
+            front_mat,
+            cab.front_band_thickness,
+            format_mat_with_thickness(back_mat, bt),
+            cab.back_type.label()
+        ));
+    } else {
+        notes.push(format!(
+            "Gövde: {} ({:.1}mm PVC) | Kapak: {} ({:.1}mm 4K PVC) | Arkalık: {} ({}).",
+            format_mat_with_thickness(body_mat, t),
+            cab.body_band_thickness,
+            front_mat,
+            cab.front_band_thickness,
+            format_mat_with_thickness(back_mat, bt),
+            cab.back_type.label()
+        ));
+    }
 
     if cab.category.is_wall_hung() || cab.category == CabinetCategory::TopBridgeCabinet || cab.y > 10.0 {
-        notes.push(format!(
-            "Duvar askı montajı: Alt kot Y = +{:.0}mm, Üst kot = +{:.0}mm.",
-            cab.y,
-            cab.y + cab.height
-        ));
+        if en {
+            notes.push(format!(
+                "Wall-hung mounting: Bottom elevation Y = +{:.0}mm, Top = +{:.0}mm.",
+                cab.y,
+                cab.y + cab.height
+            ));
+        } else {
+            notes.push(format!(
+                "Duvar askı montajı: Alt kot Y = +{:.0}mm, Üst kot = +{:.0}mm.",
+                cab.y,
+                cab.y + cab.height
+            ));
+        }
     } else if cab.plinth_height > 0.0 {
         match cab.base_support {
-            BaseSupportMode::VisibleLegs => notes.push(format!(
-                "Zemin desteği: {} görünür ayak (H = {:.0}mm, bazasız).",
-                cab.leg_style.label(),
-                cab.plinth_height
-            )),
-            BaseSupportMode::ContinuousPlinth => notes.push(format!(
-                "Baza: Birleşik sıra baza (H = {:.0}mm, ön yüzeyden 45mm geri çekili).",
-                cab.plinth_height
-            )),
-            BaseSupportMode::PlinthBoard => notes.push(format!(
-                "Baza: Tekil modül bazası (H = {:.0}mm, 45mm geri çekili).",
-                cab.plinth_height
-            )),
+            BaseSupportMode::VisibleLegs => notes.push(if en {
+                format!(
+                    "Floor support: {} visible legs (H = {:.0}mm, no plinth).",
+                    cab.leg_style.label(),
+                    cab.plinth_height
+                )
+            } else {
+                format!(
+                    "Zemin desteği: {} görünür ayak (H = {:.0}mm, bazasız).",
+                    cab.leg_style.label(),
+                    cab.plinth_height
+                )
+            }),
+            BaseSupportMode::ContinuousPlinth => notes.push(if en {
+                format!(
+                    "Plinth: Continuous run plinth (H = {:.0}mm, 45mm front setback).",
+                    cab.plinth_height
+                )
+            } else {
+                format!(
+                    "Baza: Birleşik sıra baza (H = {:.0}mm, ön yüzeyden 45mm geri çekili).",
+                    cab.plinth_height
+                )
+            }),
+            BaseSupportMode::PlinthBoard => notes.push(if en {
+                format!(
+                    "Plinth: Per-module plinth board (H = {:.0}mm, 45mm front setback).",
+                    cab.plinth_height
+                )
+            } else {
+                format!(
+                    "Baza: Tekil modül bazası (H = {:.0}mm, 45mm geri çekili).",
+                    cab.plinth_height
+                )
+            }),
             BaseSupportMode::None => {}
         }
     }
@@ -537,155 +587,305 @@ fn build_assembly_notes(
                 .clamp(1500.0, (cab.height - 220.0).max(1500.0));
             let vent = cab.fridge_vent_gap_mm.clamp(20.0, 100.0);
             let top_h = (cab.height - niche_h).max(200.0);
-            notes.push(format!(
-                "Buzdolabı nişi (H={:.0}mm) tabansız ve arkalıksızdır (doğrudan zemin oturumu).",
-                niche_h
-            ));
-            notes.push(format!(
-                "Üst dolap (H={:.0}mm, {}) arka duvardan {:.0}mm öne alınarak hava bacası bırakılacaktır.",
-                top_h,
-                if cab.fridge_top_door_swing == DoorSwing::Lift {
-                    "Kalkar Kapak / Aventos"
-                } else {
-                    "Çift Kapak"
-                },
-                vent
-            ));
+            if en {
+                notes.push(format!(
+                    "Fridge niche (H={:.0}mm) has no floor panel and no back panel (direct floor seating).",
+                    niche_h
+                ));
+                notes.push(format!(
+                    "Over-fridge top cabinet (H={:.0}mm, {}) is offset {:.0}mm forward from rear wall for airflow chimney.",
+                    top_h,
+                    if cab.fridge_top_door_swing == DoorSwing::Lift {
+                        "Lift-Up / Aventos"
+                    } else {
+                        "Double Door"
+                    },
+                    vent
+                ));
+            } else {
+                notes.push(format!(
+                    "Buzdolabı nişi (H={:.0}mm) tabansız ve arkalıksızdır (doğrudan zemin oturumu).",
+                    niche_h
+                ));
+                notes.push(format!(
+                    "Üst dolap (H={:.0}mm, {}) arka duvardan {:.0}mm öne alınarak hava bacası bırakılacaktır.",
+                    top_h,
+                    if cab.fridge_top_door_swing == DoorSwing::Lift {
+                        "Kalkar Kapak / Aventos"
+                    } else {
+                        "Çift Kapak"
+                    },
+                    vent
+                ));
+            }
         }
         CabinetCategory::OvenTall => {
             let base_h = cab.oven_base_height_mm.clamp(450.0, 900.0);
             if cab.has_microwave_niche {
-                notes.push(format!(
-                    "4-Bölgeli kule: Alt ({:.0}mm) + Fırın nişi (595mm) + Mikrodalga nişi (380mm) + Üst dolap; arka 50mm hava bacası açık.",
-                    base_h
-                ));
+                notes.push(if en {
+                    format!(
+                        "4-Zone tower: Lower ({:.0}mm) + Oven niche (595mm) + Microwave niche (380mm) + Upper cabinet; open 50mm rear airflow chimney.",
+                        base_h
+                    )
+                } else {
+                    format!(
+                        "4-Bölgeli kule: Alt ({:.0}mm) + Fırın nişi (595mm) + Mikrodalga nişi (380mm) + Üst dolap; arka 50mm hava bacası açık.",
+                        base_h
+                    )
+                });
             } else {
-                notes.push(format!(
-                    "Ankastre fırın kulesi: Alt bölge {:.0}mm, Fırın nişi net 595mm (arkalıksız, 50mm arka havalandırma kanalı).",
-                    base_h
-                ));
+                notes.push(if en {
+                    format!(
+                        "Built-in oven tower: Lower zone {:.0}mm, Oven niche net 595mm (no back panel, 50mm rear ventilation channel).",
+                        base_h
+                    )
+                } else {
+                    format!(
+                        "Ankastre fırın kulesi: Alt bölge {:.0}mm, Fırın nişi net 595mm (arkalıksız, 50mm arka havalandırma kanalı).",
+                        base_h
+                    )
+                });
             }
         }
         CabinetCategory::Dishwasher => {
-            let mode = if cab.dishwasher_fully_integrated {
-                "Tam Ankastre (gizli kumanda, tam kapak)"
+            if en {
+                let mode = if cab.dishwasher_fully_integrated {
+                    "Fully Integrated (hidden controls, full door panel)"
+                } else {
+                    "Semi-Integrated (top 140mm inox control strip visible)"
+                };
+                notes.push(format!(
+                    "Built-in dishwasher niche ({}) — NO wood carcass, front panel mounts directly to appliance (no cup hinges).",
+                    mode
+                ));
             } else {
-                "Yarı Ankastre (üst 140mm inox kumanda paneli görünür)"
-            };
-            notes.push(format!(
-                "Ankastre bulaşık makinesi nişi ({}) — ahşap gövde YOKTUR, yalnız ön kapak makineye bağlanır (tas menteşe açılmaz).",
-                mode
-            ));
+                let mode = if cab.dishwasher_fully_integrated {
+                    "Tam Ankastre (gizli kumanda, tam kapak)"
+                } else {
+                    "Yarı Ankastre (üst 140mm inox kumanda paneli görünür)"
+                };
+                notes.push(format!(
+                    "Ankastre bulaşık makinesi nişi ({}) — ahşap gövde YOKTUR, yalnız ön kapak makineye bağlanır (tas menteşe açılmaz).",
+                    mode
+                ));
+            }
         }
         CabinetCategory::Sink => {
-            notes.push(format!(
-                "Evye üstü 100mm düşey (dik) ön/arka bağlantı kayıtları{}{}.",
-                if cab.sink_plumbing_open_back {
-                    " | Açık tesisat arkası (140mm alt kayıt)"
-                } else {
-                    ""
-                },
-                if cab.sink_alu_tray {
-                    " | Taban alüminyum koruyucu tepsi"
-                } else {
-                    ""
-                }
-            ));
+            if en {
+                notes.push(format!(
+                    "Sink top 100mm upright vertical front/rear rails{}{}.",
+                    if cab.sink_plumbing_open_back {
+                        " | Open plumbing back (140mm lower rail)"
+                    } else {
+                        ""
+                    },
+                    if cab.sink_alu_tray {
+                        " | Aluminum base drip liner tray"
+                    } else {
+                        ""
+                    }
+                ));
+            } else {
+                notes.push(format!(
+                    "Evye üstü 100mm düşey (dik) ön/arka bağlantı kayıtları{}{}.",
+                    if cab.sink_plumbing_open_back {
+                        " | Açık tesisat arkası (140mm alt kayıt)"
+                    } else {
+                        ""
+                    },
+                    if cab.sink_alu_tray {
+                        " | Taban alüminyum koruyucu tepsi"
+                    } else {
+                        ""
+                    }
+                ));
+            }
         }
         CabinetCategory::Hob => {
             notes.push(
-                "Ocak altı 3 çekmece standardı: Üst sığ kaşıklık (55mm ısı boşluğu) + 2 derin tencere çekmecesi + ısı bariyeri."
-                    .to_string(),
+                tr(
+                    "Ocak altı 3 çekmece standardı: Üst sığ kaşıklık (55mm ısı boşluğu) + 2 derin tencere çekmecesi + ısı bariyeri.",
+                    "Hob base 3-drawer standard: Shallow top cutlery drawer (55mm heat clearance) + 2 deep pot drawers + heat shield.",
+                )
+                .to_string(),
             );
         }
         CabinetCategory::Hood => {
             let hc = &cab.hood_config;
             match hc.style {
-                HoodStyle::FrontWoodFascia => notes.push(format!(
-                    "Ön ahşap davlumbaz: Klapa H={:.0}mm, 2×{:.0}mm bağlantı kaydı, Ø{:.0}mm baca{}.",
-                    hc.fascia_height_mm,
-                    hc.rail_width_mm,
-                    hc.duct_diameter_mm,
-                    if hc.show_chimney_box {
-                        " + ahşap baca kapatma"
-                    } else {
-                        ""
-                    }
-                )),
-                HoodStyle::BuiltInCabinet => notes.push(format!(
-                    "Dolap içi gömme davlumbaz (alt tabla kesimli), Ø{:.0}mm baca borusu.",
-                    hc.duct_diameter_mm
-                )),
-                HoodStyle::ChimneyExposed | HoodStyle::SlopedGlass => notes.push(format!(
-                    "Duvar tipi açık davlumbaz ({} / {}), ahşap gövde üretilmez.",
-                    hc.style.label(),
-                    hc.finish.label()
-                )),
+                HoodStyle::FrontWoodFascia => notes.push(if en {
+                    format!(
+                        "Front wood hood: Fascia H={:.0}mm, 2×{:.0}mm mounting rails, Ø{:.0}mm duct{}.",
+                        hc.fascia_height_mm,
+                        hc.rail_width_mm,
+                        hc.duct_diameter_mm,
+                        if hc.show_chimney_box {
+                            " + wood chimney box"
+                        } else {
+                            ""
+                        }
+                    )
+                } else {
+                    format!(
+                        "Ön ahşap davlumbaz: Klapa H={:.0}mm, 2×{:.0}mm bağlantı kaydı, Ø{:.0}mm baca{}.",
+                        hc.fascia_height_mm,
+                        hc.rail_width_mm,
+                        hc.duct_diameter_mm,
+                        if hc.show_chimney_box {
+                            " + ahşap baca kapatma"
+                        } else {
+                            ""
+                        }
+                    )
+                }),
+                HoodStyle::BuiltInCabinet => notes.push(if en {
+                    format!(
+                        "Built-in cabinet range hood (cutout bottom panel), Ø{:.0}mm exhaust duct.",
+                        hc.duct_diameter_mm
+                    )
+                } else {
+                    format!(
+                        "Dolap içi gömme davlumbaz (alt tabla kesimli), Ø{:.0}mm baca borusu.",
+                        hc.duct_diameter_mm
+                    )
+                }),
+                HoodStyle::ChimneyExposed | HoodStyle::SlopedGlass => notes.push(if en {
+                    format!(
+                        "Exposed wall-mount hood ({} / {}), no wood carcass manufactured.",
+                        hc.style.label(),
+                        hc.finish.label()
+                    )
+                } else {
+                    format!(
+                        "Duvar tipi açık davlumbaz ({} / {}), ahşap gövde üretilmez.",
+                        hc.style.label(),
+                        hc.finish.label()
+                    )
+                }),
             }
         }
         CabinetCategory::BlindCornerBase => {
-            notes.push(format!(
-                "Kör köşe ({} taraf kör): ~52% sabit kapama + 50mm kulp payı köşe dikmesi + aktif erişim kapağı.",
-                if cab.blind_corner_side_right { "Sağ" } else { "Sol" }
-            ));
+            notes.push(if en {
+                format!(
+                    "Blind corner ({} side blind): ~52% fixed panel + 50mm handle clearance post + active access door.",
+                    if cab.blind_corner_side_right { "Right" } else { "Left" }
+                )
+            } else {
+                format!(
+                    "Kör köşe ({} taraf kör): ~52% sabit kapama + 50mm kulp payı köşe dikmesi + aktif erişim kapağı.",
+                    if cab.blind_corner_side_right { "Sağ" } else { "Sol" }
+                )
+            });
         }
         CabinetCategory::CornerLBase
         | CabinetCategory::CornerLWall
         | CabinetCategory::CornerWardrobe => {
             let cg = corner_local_geometry(cab);
             let front_desc = if cg.is_diagonal {
-                "Çapraz Ön Kapak (5-noktalı köşe)"
+                tr("Çapraz Ön Kapak (5-noktalı köşe)", "Diagonal Front Door (5-point corner)")
             } else if (cg.angle_deg - 90.0).abs() > 3.0 {
-                "Açılı Köşe Menteşesi (6-noktalı gönye)"
+                tr("Açılı Köşe Menteşesi (6-noktalı gönye)", "Angled Corner Hinge (6-point miter)")
             } else {
-                "165° katlanır köşe menteşesi"
+                tr("165° katlanır köşe menteşesi", "165° bi-fold corner hinge")
             };
-            notes.push(format!(
-                "{:.0}° Parametrik Köşe modül: Kol A = {:.0}×{:.0}mm, Kol B = {:.0}×{:.0}mm ({}).",
-                cg.angle_deg, cg.eff_wa, cg.da, cg.eff_wb, cg.db, front_desc
-            ));
+            notes.push(if en {
+                format!(
+                    "{:.0}° Parametric Corner module: Arm A = {:.0}×{:.0}mm, Arm B = {:.0}×{:.0}mm ({}).",
+                    cg.angle_deg, cg.eff_wa, cg.da, cg.eff_wb, cg.db, front_desc
+                )
+            } else {
+                format!(
+                    "{:.0}° Parametrik Köşe modül: Kol A = {:.0}×{:.0}mm, Kol B = {:.0}×{:.0}mm ({}).",
+                    cg.angle_deg, cg.eff_wa, cg.da, cg.eff_wb, cg.db, front_desc
+                )
+            });
         }
         CabinetCategory::SlopedWardrobe => {
-            notes.push(format!(
-                "Eğimli tavan kesimi ({} uç H={:.0}mm, CNC kontur arkalık ve kapaklar).",
-                if cab.slope_side == 1 { "Sol" } else { "Sağ" },
-                cab.slope_end_height
-            ));
+            notes.push(if en {
+                format!(
+                    "Sloped ceiling cut ({} end H={:.0}mm, CNC contour back and doors).",
+                    if cab.slope_side == 1 { "Left" } else { "Right" },
+                    cab.slope_end_height
+                )
+            } else {
+                format!(
+                    "Eğimli tavan kesimi ({} uç H={:.0}mm, CNC kontur arkalık ve kapaklar).",
+                    if cab.slope_side == 1 { "Sol" } else { "Sağ" },
+                    cab.slope_end_height
+                )
+            });
         }
         _ => {}
     }
 
     if cab.left_end_panel != EndPanelMode::None || cab.right_end_panel != EndPanelMode::None {
-        notes.push(format!(
-            "Dekoratif yan kapama: Sol = {}, Sağ = {}.",
-            cab.left_end_panel.label(),
-            cab.right_end_panel.label()
-        ));
+        notes.push(if en {
+            format!(
+                "Decorative end panels: Left = {}, Right = {}.",
+                cab.left_end_panel.label(),
+                cab.right_end_panel.label()
+            )
+        } else {
+            format!(
+                "Dekoratif yan kapama: Sol = {}, Sağ = {}.",
+                cab.left_end_panel.label(),
+                cab.right_end_panel.label()
+            )
+        });
     }
     if cab.crown_mode != TrimJoinMode::None {
-        notes.push(format!(
-            "Üst taç profili: {} (H={:.0}mm).",
-            cab.crown_mode.label(),
-            cab.crown_height_mm
-        ));
+        notes.push(if en {
+            format!(
+                "Top crown molding: {} (H={:.0}mm).",
+                cab.crown_mode.label(),
+                cab.crown_height_mm
+            )
+        } else {
+            format!(
+                "Üst taç profili: {} (H={:.0}mm).",
+                cab.crown_mode.label(),
+                cab.crown_height_mm
+            )
+        });
     }
     if let Some(n) = notches.first() {
-        notes.push(format!(
-            "Kolon/kiriş kertmesi: {} ({:.0}×{:.0}mm) CNC kontur işlenecektir.",
-            n.structure_name, n.notch_w, n.notch_d
-        ));
+        notes.push(if en {
+            format!(
+                "Column/beam notch: {} ({:.0}×{:.0}mm) CNC contour milling.",
+                n.structure_name, n.notch_w, n.notch_d
+            )
+        } else {
+            format!(
+                "Kolon/kiriş kertmesi: {} ({:.0}×{:.0}mm) CNC kontur işlenecektir.",
+                n.structure_name, n.notch_w, n.notch_d
+            )
+        });
     }
     if cab.use_minifix || cab.use_dowels {
-        notes.push(format!(
-            "Gövde birleşim: {}{} | Kulp: {}.",
-            if cab.use_minifix { "Minifix Ø15" } else { "" },
-            if cab.use_dowels {
-                if cab.use_minifix { " + Kavela Ø8" } else { "Kavela Ø8" }
-            } else {
-                ""
-            },
-            cab.handle_style.label()
-        ));
+        let dowel_str = if en { "Dowel Ø8" } else { "Kavela Ø8" };
+        notes.push(if en {
+            format!(
+                "Carcass joinery: {}{} | Handle: {}.",
+                if cab.use_minifix { "Minifix Ø15" } else { "" },
+                if cab.use_dowels {
+                    if cab.use_minifix { format!(" + {}", dowel_str) } else { dowel_str.to_string() }
+                } else {
+                    String::new()
+                },
+                cab.handle_style.label()
+            )
+        } else {
+            format!(
+                "Gövde birleşim: {}{} | Kulp: {}.",
+                if cab.use_minifix { "Minifix Ø15" } else { "" },
+                if cab.use_dowels {
+                    if cab.use_minifix { " + Kavela Ø8" } else { "Kavela Ø8" }
+                } else {
+                    ""
+                },
+                cab.handle_style.label()
+            )
+        });
     }
 
     notes
@@ -745,9 +945,9 @@ fn build_front_view(
 
     let mut view = DrawingView2D {
         title: if xray {
-            "ÖN İÇ GÖRÜNÜŞ (KAPAKSIZ / X-RAY)".to_string()
+            tr("ÖN İÇ GÖRÜNÜŞ (KAPAKSIZ / X-RAY)", "FRONT INTERIOR (X-RAY)").to_string()
         } else {
-            "ÖN GÖRÜNÜŞ".to_string()
+            tr("ÖN GÖRÜNÜŞ", "FRONT ELEVATION").to_string()
         },
         bounds_w: ml + span_w + mr,
         bounds_h: mt + span_h + mb,
@@ -771,7 +971,7 @@ fn build_front_view(
         view.texts.push(DrawingText {
             x: fx(x_max_w + 44.0),
             y: datum_y + 4.0,
-            text: format!("KOT +{:.0}", cab.y),
+            text: format!("{} +{:.0}", tr("KOT", "ELV"), cab.y),
             size_mm: 24.0,
             bold: false,
             align_center: false,
@@ -909,7 +1109,7 @@ fn build_front_view(
                     view.texts.push(DrawingText {
                         x: fx(b.cx),
                         y: fy(b.cy) + 8.0,
-                        text: format!("ÖN KLAPA ({:.0}mm)", b.h),
+                        text: format!("{} ({:.0}mm)", tr("ÖN KLAPA", "FASCIA"), b.h),
                         size_mm: 24.0,
                         bold: true,
                         align_center: true,
@@ -966,7 +1166,7 @@ fn build_front_view(
                             style: DrawingLineStyle::SolidMedium,
                             layer: "GOVDE",
                         });
-                        "BUZDOLABI NİŞİ"
+                        tr("BUZDOLABI NİŞİ", "FRIDGE NICHE")
                     }
                     ApplianceType::Oven => {
                         // Oven glass window
@@ -981,7 +1181,7 @@ fn build_front_view(
                             style: DrawingLineStyle::Thin,
                             layer: "GOVDE",
                         });
-                        "FIRIN (595mm)"
+                        tr("FIRIN (595mm)", "OVEN (595mm)")
                     }
                     ApplianceType::Microwave => {
                         let gw = (b.w - 90.0).max(140.0);
@@ -995,16 +1195,16 @@ fn build_front_view(
                             style: DrawingLineStyle::Thin,
                             layer: "GOVDE",
                         });
-                        "MİKRODALGA (380mm)"
+                        tr("MİKRODALGA (380mm)", "MICROWAVE (380mm)")
                     }
                     ApplianceType::Dishwasher => {
                         if b.h <= 150.0 {
                             "INOX PANEL"
                         } else {
-                            "BULAŞIK MAK."
+                            tr("BULAŞIK MAK.", "DISHWASHER")
                         }
                     }
-                    ApplianceType::Hood => "DAVLUMBAZ",
+                    ApplianceType::Hood => tr("DAVLUMBAZ", "RANGE HOOD"),
                     _ => "",
                 };
                 if !app_lbl.is_empty() && b.h >= 60.0 {
@@ -1039,7 +1239,7 @@ fn build_front_view(
                             view.texts.push(DrawingText {
                                 x: fx(b.cx),
                                 y: fy(b.cy) + 8.0,
-                                text: "KÖR PANEL".to_string(),
+                                text: tr("KÖR PANEL", "BLIND PANEL").to_string(),
                                 size_mm: 24.0,
                                 bold: true,
                                 align_center: true,
@@ -1109,7 +1309,7 @@ fn build_front_view(
                         view.texts.push(DrawingText {
                             x: fx(b.cx),
                             y: draw_y - 10.0,
-                            text: "ASKI BORUSU".to_string(),
+                            text: tr("ASKI BORUSU", "HANGING ROD").to_string(),
                             size_mm: 20.0,
                             bold: false,
                             align_center: true,
@@ -1135,7 +1335,7 @@ fn build_front_view(
         view.texts.push(DrawingText {
             x: fx(cab.width * 0.5),
             y: fy(cab.plinth_height * 0.5) + 7.0,
-            text: format!("BİRLEŞİK BAZA ({:.0})", cab.plinth_height),
+            text: format!("{} ({:.0})", tr("BİRLEŞİK BAZA", "CONT. PLINTH"), cab.plinth_height),
             size_mm: 20.0,
             bold: false,
             align_center: true,
@@ -1163,7 +1363,7 @@ fn build_front_view(
         view.texts.push(DrawingText {
             x: fx(cab.width * 0.5),
             y: vy + vent * 0.5 + 7.0,
-            text: format!("HAVALANDIRMA {:.0}mm", vent),
+            text: format!("{} {:.0}mm", tr("HAVALANDIRMA", "VENT GAP"), vent),
             size_mm: 20.0,
             bold: true,
             align_center: true,
@@ -1348,7 +1548,7 @@ fn build_front_view(
                 x2: fx(cab.width - t),
                 y2: fy(cab.height),
                 offset: -46.0,
-                label: format!("İç {:.0}", inner_w),
+                label: format!("{} {:.0}", tr("İç", "Int."), inner_w),
                 vertical: false,
             });
         }
@@ -1375,7 +1575,7 @@ fn build_front_view(
                 x2: fx(cab.width),
                 y2: fy(cab.height),
                 offset: -46.0,
-                label: format!("Kör {:.0}", blind_w),
+                label: format!("{} {:.0}", tr("Kör", "Blind"), blind_w),
                 vertical: false,
             });
         } else {
@@ -1385,7 +1585,7 @@ fn build_front_view(
                 x2: fx(blind_w),
                 y2: fy(cab.height),
                 offset: -46.0,
-                label: format!("Kör {:.0}", blind_w),
+                label: format!("{} {:.0}", tr("Kör", "Blind"), blind_w),
                 vertical: false,
             });
             view.dims.push(DrawingDim {
@@ -1453,7 +1653,7 @@ fn build_front_view(
                 x2: fx(x_min_w),
                 y2: fy(niche_h),
                 offset: -60.0,
-                label: format!("Niş {:.0}", niche_h),
+                label: format!("{} {:.0}", tr("Niş", "Niche"), niche_h),
                 vertical: true,
             });
             view.dims.push(DrawingDim {
@@ -1631,7 +1831,7 @@ fn build_front_view(
             x2: fx(x_max_w),
             y2: fy(y0 + fh),
             offset: 52.0,
-            label: format!("Klapa {:.0}", fh),
+            label: format!("{} {:.0}", tr("Klapa", "Fascia"), fh),
             vertical: true,
         });
     } else if crown_h > 0.0 {
@@ -1641,7 +1841,7 @@ fn build_front_view(
             x2: fx(x_max_w),
             y2: fy(cab.height + crown_h),
             offset: 50.0,
-            label: format!("Taç {:.0}", crown_h),
+            label: format!("{} {:.0}", tr("Taç", "Crown"), crown_h),
             vertical: true,
         });
     }
@@ -1654,7 +1854,7 @@ fn build_front_view(
             x2: fx(cab.width),
             y2: fy(0.0),
             offset: 78.0,
-            label: format!("Gövde {:.0}", cab.width),
+            label: format!("{} {:.0}", tr("Gövde", "Body"), cab.width),
             vertical: false,
         });
     }
@@ -1759,7 +1959,7 @@ fn build_side_section(cab: &CabinetModule, boxes: &[Part3DBox]) -> DrawingView2D
     let mb = 195.0_f32;
 
     let mut view = DrawingView2D {
-        title: "YAN KESİT A-A".to_string(),
+        title: tr("YAN KESİT A-A", "SIDE SECTION A-A").to_string(),
         bounds_w: ml + (z_max_w - z_min_w) + mr,
         bounds_h: mt + (y_max_w - y_min_w) + mb,
         ..Default::default()
@@ -2058,7 +2258,7 @@ fn build_side_section(cab: &CabinetModule, boxes: &[Part3DBox]) -> DrawingView2D
         view.texts.push(DrawingText {
             x: sx(vent * 0.5),
             y: sy(vy0 + vh * 0.5),
-            text: format!("BACA {:.0}", vent),
+            text: format!("{} {:.0}", tr("BACA", "VENT"), vent),
             size_mm: 18.0,
             bold: true,
             align_center: true,
@@ -2076,7 +2276,7 @@ fn build_side_section(cab: &CabinetModule, boxes: &[Part3DBox]) -> DrawingView2D
         view.texts.push(DrawingText {
             x: sx(70.0),
             y: sy(cab.plinth_height + (cab.height - cab.plinth_height) * 0.55),
-            text: "AÇIK TESİSAT".to_string(),
+            text: tr("AÇIK TESİSAT", "OPEN PLUMBING").to_string(),
             size_mm: 20.0,
             bold: true,
             align_center: false,
@@ -2104,7 +2304,7 @@ fn build_side_section(cab: &CabinetModule, boxes: &[Part3DBox]) -> DrawingView2D
                 x2: sx(24.0 + sd),
                 y2: sy(cab.height),
                 offset: -44.0,
-                label: format!("Raf D={:.0}", sd),
+                label: format!("{} D={:.0}", tr("Raf", "Shelf"), sd),
                 vertical: false,
             });
         }
@@ -2137,7 +2337,7 @@ fn build_side_section(cab: &CabinetModule, boxes: &[Part3DBox]) -> DrawingView2D
             x2: sx(z_max_w),
             y2: sy(0.0),
             offset: if has_plinth_setback { 132.0 } else { 58.0 },
-            label: format!("Top. {:.0}", z_max_w),
+            label: format!("{} {:.0}", tr("Top.", "Tot."), z_max_w),
             vertical: false,
         });
     }
@@ -2247,7 +2447,13 @@ fn build_top_section(
         let mb = 148.0_f32;
         let mut lview = DrawingView2D {
             title: if cg.is_diagonal {
-                format!("ÜST KESİT B-B ({:.0}° ÇAPRAZ ÖN)", cg.angle_deg)
+                if is_en() {
+                    format!("TOP SECTION B-B ({:.0}° DIAGONAL FRONT)", cg.angle_deg)
+                } else {
+                    format!("ÜST KESİT B-B ({:.0}° ÇAPRAZ ÖN)", cg.angle_deg)
+                }
+            } else if is_en() {
+                format!("TOP SECTION B-B ({:.0}° CORNER)", cg.angle_deg)
             } else {
                 format!("ÜST KESİT B-B ({:.0}° KÖŞE)", cg.angle_deg)
             },
@@ -2348,7 +2554,7 @@ fn build_top_section(
             x: lx(label_pt.x),
             y: lz(label_pt.y),
             text: if cg.is_diagonal {
-                format!("{:.0}° · Çapraz Ön", cg.angle_deg)
+                format!("{:.0}° · {}", cg.angle_deg, tr("Çapraz Ön", "Diagonal"))
             } else {
                 format!("{:.0}°", cg.angle_deg)
             },
@@ -2363,7 +2569,7 @@ fn build_top_section(
             x2: lx(cg.p1.x),
             y2: lz(min_z),
             offset: -46.0,
-            label: format!("Kol A {:.0}", cg.eff_wa),
+            label: format!("{} {:.0}", tr("Kol A", "Arm A"), cg.eff_wa),
             vertical: false,
         });
         lview.dims.push(DrawingDim {
@@ -2372,7 +2578,7 @@ fn build_top_section(
             x2: lx(min_x),
             y2: lz(cg.p5.y.max(cg.p4.y)),
             offset: -54.0,
-            label: format!("Kol B {:.0}", cg.eff_wb),
+            label: format!("{} {:.0}", tr("Kol B", "Arm B"), cg.eff_wb),
             vertical: true,
         });
         lview.dims.push(DrawingDim {
@@ -2421,7 +2627,7 @@ fn build_top_section(
     let mb = 138.0_f32;
 
     let mut view = DrawingView2D {
-        title: "ÜST KESİT B-B".to_string(),
+        title: tr("ÜST KESİT B-B", "TOP SECTION B-B").to_string(),
         bounds_w: ml + (x_max_w - x_min_w) + mr,
         bounds_h: mt + (z_max_w - z_min_w) + mb,
         ..Default::default()
@@ -2467,7 +2673,7 @@ fn build_top_section(
         view.texts.push(DrawingText {
             x: tx(wa * 0.5),
             y: tz(da * 0.5),
-            text: "BULAŞIK MAKİNESİ NİŞİ (GÖVDESİZ)".to_string(),
+            text: tr("BULAŞIK MAKİNESİ NİŞİ (GÖVDESİZ)", "DISHWASHER NICHE (NO CARCASS)").to_string(),
             size_mm: 20.0,
             bold: true,
             align_center: true,
@@ -2632,7 +2838,7 @@ fn build_top_section(
         view.texts.push(DrawingText {
             x: tx(wa * 0.5),
             y: tz(vent * 0.5) + 6.0,
-            text: format!("HAVA BACASI {:.0}mm", vent),
+            text: format!("{} {:.0}mm", tr("HAVA BACASI", "AIR CHIMNEY"), vent),
             size_mm: 18.0,
             bold: true,
             align_center: true,
@@ -2672,7 +2878,7 @@ fn build_top_section(
                 x2: tx(wa - t),
                 y2: tz(z_max_w),
                 offset: 48.0,
-                label: format!("İç {:.0}", inner_w),
+                label: format!("{} {:.0}", tr("İç", "Int."), inner_w),
                 vertical: false,
             });
         }
@@ -2724,85 +2930,85 @@ fn match_part_anchor(part: &CutPart, cab: &CabinetModule, boxes: &[Part3DBox], i
         boxes.iter().find(|b| pred(b)).map(|b| (b.cx, b.cy, b.cz))
     };
 
-    if nm.contains("sol") && nm.contains("kapama") {
+    if (nm.contains("sol") && nm.contains("kapama")) || (nm.contains("left") && nm.contains("end panel")) {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::EndPanel && b.cx < cab.width * 0.5) {
             return p;
         }
     }
-    if nm.contains("sağ") && nm.contains("kapama") {
+    if (nm.contains("sağ") && nm.contains("kapama")) || (nm.contains("right") && nm.contains("end panel")) {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::EndPanel && b.cx > cab.width * 0.5) {
             return p;
         }
     }
-    if nm.contains("sol yan") {
+    if nm.contains("sol yan") || nm.contains("left side") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::SideLeft) {
             return p;
         }
     }
-    if nm.contains("sağ yan") {
+    if nm.contains("sağ yan") || nm.contains("right side") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::SideRight) {
             return p;
         }
     }
-    if nm.contains("arkalık") || nm.contains("tesisat alt kaydı") {
+    if nm.contains("arkalık") || nm.contains("tesisat alt kaydı") || nm.contains("back") || nm.contains("plumbing rail") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::Back) {
             return p;
         }
         return (cab.width * 0.5, cab.plinth_height + 100.0, 20.0);
     }
-    if nm.contains("baza") {
+    if nm.contains("baza") || nm.contains("plinth") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::Plinth) {
             return p;
         }
         return (cab.width * 0.5, cab.plinth_height * 0.5, cab.depth - 45.0);
     }
-    if nm.contains("taç") {
+    if nm.contains("taç") || nm.contains("crown") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::Crown) {
             return p;
         }
     }
-    if nm.contains("işık") || nm.contains("ışık") {
+    if nm.contains("işık") || nm.contains("ışık") || nm.contains("light rail") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::LightRail) {
             return p;
         }
     }
-    if nm.contains("klapa") && nm.contains("davlumbaz") {
+    if (nm.contains("klapa") && nm.contains("davlumbaz")) || nm.contains("fascia") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::HoodFascia) {
             return p;
         }
     }
-    if nm.contains("bağlantı kaydı") && nm.contains("davlumbaz") {
+    if (nm.contains("bağlantı kaydı") && nm.contains("davlumbaz")) || nm.contains("mounting rail") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::HoodRail) {
             return p;
         }
     }
-    if nm.contains("raf") {
+    if nm.contains("raf") || nm.contains("shelf") {
         if let Some(p) = find_role(&|b| matches!(b.role, Part3DRole::Shelf | Part3DRole::GlassShelf)) {
             return p;
         }
     }
-    if nm.contains("çekmece") {
+    if nm.contains("çekmece") || nm.contains("drawer") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::Drawer) {
             return p;
         }
     }
-    if nm.contains("kapak") {
+    if nm.contains("kapak") || nm.contains("door") {
         if let Some(p) = find_role(&|b| matches!(b.role, Part3DRole::Door | Part3DRole::Glass)) {
             return p;
         }
     }
-    if nm.contains("dikme") && (nm.contains("bölme") || nm.contains("kulp")) {
+    if (nm.contains("dikme") && (nm.contains("bölme") || nm.contains("kulp"))) || nm.contains("divider") || nm.contains("clearance post") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::Body && b.w <= 60.0) {
             return p;
         }
     }
-    if nm.contains("üst") || nm.contains("tavan") || nm.contains("kayıt") {
+    if nm.contains("üst") || nm.contains("tavan") || nm.contains("kayıt") || nm.contains("top") || nm.contains("ceiling") || nm.contains("stretcher") || nm.contains("rail") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::Body && b.cy > cab.height * 0.6) {
             return p;
         }
         return (cab.width * 0.5, cab.height - t, cab.depth * 0.6);
     }
-    if nm.contains("alt") || nm.contains("taban") {
+    if nm.contains("alt") || nm.contains("taban") || nm.contains("bottom") {
         if let Some(p) = find_role(&|b| b.role == Part3DRole::Body && b.cy < cab.height * 0.55) {
             return p;
         }
@@ -2939,7 +3145,7 @@ fn build_iso_callout_view(
     let bounds_h = geom_h + 2.0 * pad_y;
 
     let mut view = DrawingView2D {
-        title: "İZOMETRİK MONTAJ & PARÇA NO".to_string(),
+        title: tr("İZOMETRİK MONTAJ & PARÇA NO", "ISOMETRIC ASSEMBLY & PART NO").to_string(),
         bounds_w,
         bounds_h,
         ..Default::default()
@@ -3027,9 +3233,9 @@ pub fn build_module_drawing_spec(
     let (cut_parts, hw_reqs, boxes, notches) =
         generate_cabinet_parts(cab, mats, &[], module_idx, Some(design));
 
-    let body_mat_name = resolve_mat_name(mats, &cab.body_material_id, "18mm Gövde Plaka");
+    let body_mat_name = resolve_mat_name(mats, &cab.body_material_id, tr("18mm Gövde Plaka", "18mm Carcass Board"));
     let front_mat_name = resolve_mat_name(mats, &cab.front_material_id, &body_mat_name);
-    let back_mat_name = resolve_mat_name(mats, &cab.back_material_id, "8mm Arkalık");
+    let back_mat_name = resolve_mat_name(mats, &cab.back_material_id, tr("8mm Arkalık", "8mm Back Panel"));
 
     let parts: Vec<ModulePartRow> = cut_parts
         .iter()
@@ -3074,9 +3280,9 @@ pub fn build_module_drawing_spec(
 
     let base_support_label = if cab.plinth_height <= 0.0 || cab.category.is_wall_hung() {
         if cab.y > 0.0 {
-            format!("Askılı (Y=+{:.0}mm)", cab.y)
+            format!("{} (Y=+{:.0}mm)", tr("Askılı", "Wall-Hung"), cab.y)
         } else {
-            "Zemin Oturumlu (Bazasız)".to_string()
+            tr("Zemin Oturumlu (Bazasız)", "Floor-Standing (No Plinth)").to_string()
         }
     } else if cab.base_support == BaseSupportMode::VisibleLegs {
         format!("{} ({:.0}mm)", cab.leg_style.label(), cab.plinth_height)
@@ -3091,12 +3297,12 @@ pub fn build_module_drawing_spec(
         dims_text,
         scale_label: pick_scale_label(cab.width, cab.height, cab.depth),
         project_name: if project_name.trim().is_empty() {
-            "AtölyeCAD Projesi".to_string()
+            tr("AtölyeCAD Projesi", "FurniCAD Project").to_string()
         } else {
             project_name.to_string()
         },
         customer_name: if customer_name.trim().is_empty() {
-            "Belirtilmedi".to_string()
+            tr("Belirtilmedi", "Not Specified").to_string()
         } else {
             customer_name.to_string()
         },
@@ -3385,11 +3591,12 @@ pub fn export_module_drawing_svg(
         s,
         "<rect x=\"24\" y=\"23\" width=\"1074\" height=\"26\" fill=\"#0f172a\"/>\
 <text x=\"34\" y=\"40\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"11.5\" font-weight=\"700\" fill=\"#ffffff\">{} · {} ({})</text>\
-<text x=\"1088\" y=\"40\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"10.5\" font-weight=\"600\" fill=\"#fde68a\" text-anchor=\"end\">{}  |  Ölçek {}  |  {}</text>",
+<text x=\"1088\" y=\"40\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"10.5\" font-weight=\"600\" fill=\"#fde68a\" text-anchor=\"end\">{}  |  {} {}  |  {}</text>",
         esc_xml(&spec.module_code),
         esc_xml(&spec.module_name),
         esc_xml(&spec.category_label),
         esc_xml(&spec.dims_text),
+        tr("Ölçek", "Scale"),
         esc_xml(&spec.scale_label),
         esc_xml(&spec.date_str)
     );
@@ -3420,30 +3627,36 @@ pub fn export_module_drawing_svg(
         s,
         "<rect x=\"{:.1}\" y=\"55\" width=\"{:.1}\" height=\"356\" fill=\"#ffffff\" stroke=\"#94a3b8\" stroke-width=\"0.9\"/>\
 <rect x=\"{:.1}\" y=\"55\" width=\"{:.1}\" height=\"20\" fill=\"#1e293b\"/>\
-<text x=\"{:.1}\" y=\"68.5\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"9.2\" font-weight=\"700\" fill=\"#ffffff\">PARÇA LİSTESİ ({} Kalem)</text>",
+<text x=\"{:.1}\" y=\"68.5\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"9.2\" font-weight=\"700\" fill=\"#ffffff\">{} ({} {})</text>",
         sx,
         sw,
         sx,
         sw,
         sx + 7.0,
-        spec.parts.len()
+        tr("PARÇA LİSTESİ", "PART SCHEDULE"),
+        spec.parts.len(),
+        tr("Kalem", "Items")
     );
     // Table column headers
     let _ = write!(
         s,
         "<rect x=\"{:.1}\" y=\"75\" width=\"{:.1}\" height=\"16\" fill=\"#e2e8f0\"/>\
 <text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">No</text>\
-<text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">Parça Adı</text>\
-<text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">Kesim (mm)</text>\
-<text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">Ad</text>\
-<text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">PVC Bant</text>",
+<text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">{}</text>\
+<text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">{}</text>\
+<text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">{}</text>\
+<text x=\"{:.1}\" y=\"86\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.6\" font-weight=\"700\" fill=\"#0f172a\">{}</text>",
         sx,
         sw,
         sx + 5.0,
         sx + 25.0,
+        tr("Parça Adı", "Part Name"),
         sx + 166.0,
+        tr("Kesim (mm)", "Cut (mm)"),
         sx + 236.0,
-        sx + 256.0
+        tr("Ad", "Qty"),
+        sx + 256.0,
+        tr("PVC Bant", "Edge Band")
     );
     let max_part_rows = 19usize;
     for (i, p) in spec.parts.iter().take(max_part_rows).enumerate() {
@@ -3484,11 +3697,16 @@ pub fn export_module_drawing_svg(
         );
     }
     if spec.parts.len() > max_part_rows {
+        let more_txt = if is_en() {
+            format!("+ {} more parts (full list in HTML booklet)", spec.parts.len() - max_part_rows)
+        } else {
+            format!("+ {} parça daha (tam liste HTML kitapçığında)", spec.parts.len() - max_part_rows)
+        };
         let _ = write!(
             s,
-            "<text x=\"{:.1}\" y=\"406\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.4\" font-style=\"italic\" fill=\"#475569\">+ {} parça daha (tam liste HTML kitapçığında)</text>",
+            "<text x=\"{:.1}\" y=\"406\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"7.4\" font-style=\"italic\" fill=\"#475569\">{}</text>",
             sx + 7.0,
-            spec.parts.len() - max_part_rows
+            esc_xml(&more_txt)
         );
     }
 
@@ -3497,13 +3715,15 @@ pub fn export_module_drawing_svg(
         s,
         "<rect x=\"{:.1}\" y=\"417\" width=\"{:.1}\" height=\"147\" fill=\"#ffffff\" stroke=\"#94a3b8\" stroke-width=\"0.9\"/>\
 <rect x=\"{:.1}\" y=\"417\" width=\"{:.1}\" height=\"19\" fill=\"#334155\"/>\
-<text x=\"{:.1}\" y=\"429.5\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"8.8\" font-weight=\"700\" fill=\"#ffffff\">AKSESUAR / HIRDAVAT ÖZETİ ({} Kalem)</text>",
+<text x=\"{:.1}\" y=\"429.5\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"8.8\" font-weight=\"700\" fill=\"#ffffff\">{} ({} {})</text>",
         sx,
         sw,
         sx,
         sw,
         sx + 7.0,
-        spec.hardware.len()
+        tr("AKSESUAR / HIRDAVAT ÖZETİ", "HARDWARE & FITTINGS"),
+        spec.hardware.len(),
+        tr("Kalem", "Items")
     );
     for (i, h) in spec.hardware.iter().take(8).enumerate() {
         let ry = 438.0 + i as f32 * 15.2;
@@ -3531,7 +3751,8 @@ pub fn export_module_drawing_svg(
         s,
         "<rect x=\"24\" y=\"663\" width=\"738\" height=\"107\" fill=\"#fffbeb\" stroke=\"#d97706\" stroke-width=\"0.9\"/>\
 <rect x=\"24\" y=\"663\" width=\"738\" height=\"18\" fill=\"#fef3c7\" stroke=\"#d97706\" stroke-width=\"0.6\"/>\
-<text x=\"32\" y=\"675\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"8.8\" font-weight=\"700\" fill=\"#92400e\">İMALAT VE MONTAJ NOTLARI</text>"
+<text x=\"32\" y=\"675\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"8.8\" font-weight=\"700\" fill=\"#92400e\">{}</text>",
+        tr("İMALAT VE MONTAJ NOTLARI", "MANUFACTURING & ASSEMBLY NOTES")
     );
     for (i, note) in spec.assembly_notes.iter().take(6).enumerate() {
         let ny = 693.0 + i as f32 * 13.4;
@@ -3549,22 +3770,23 @@ pub fn export_module_drawing_svg(
         s,
         "<rect x=\"{:.1}\" y=\"570\" width=\"{:.1}\" height=\"200\" fill=\"#ffffff\" stroke=\"#0f172a\" stroke-width=\"1.4\"/>\
 <rect x=\"{:.1}\" y=\"570\" width=\"{:.1}\" height=\"24\" fill=\"#0f172a\"/>\
-<text x=\"{:.1}\" y=\"586\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"10.0\" font-weight=\"700\" fill=\"#ffffff\">TEKNİK ANTET (ISO / TS İMALAT PAFTASI)</text>",
+<text x=\"{:.1}\" y=\"586\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"10.0\" font-weight=\"700\" fill=\"#ffffff\">{}</text>",
         sx,
         sw,
         sx,
         sw,
-        sx + 8.0
+        sx + 8.0,
+        tr("TEKNİK ANTET (ISO / TS İMALAT PAFTASI)", "TITLE BLOCK (ISO MANUFACTURING SHEET)")
     );
     let antet_rows = [
-        ("Proje", spec.project_name.as_str()),
-        ("Müşteri", spec.customer_name.as_str()),
-        ("Modül", spec.module_name.as_str()),
-        ("Ölçü", spec.dims_text.as_str()),
-        ("Gövde", spec.body_mat_name.as_str()),
-        ("Kapak", spec.front_mat_name.as_str()),
-        ("Arkalık", spec.back_mat_name.as_str()),
-        ("Baza/Ayak", spec.base_support_label.as_str()),
+        (tr("Proje", "Project"), spec.project_name.as_str()),
+        (tr("Müşteri", "Customer"), spec.customer_name.as_str()),
+        (tr("Modül", "Module"), spec.module_name.as_str()),
+        (tr("Ölçü", "Dims"), spec.dims_text.as_str()),
+        (tr("Gövde", "Carcass"), spec.body_mat_name.as_str()),
+        (tr("Kapak", "Front"), spec.front_mat_name.as_str()),
+        (tr("Arkalık", "Back"), spec.back_mat_name.as_str()),
+        (tr("Baza/Ayak", "Base/Legs"), spec.base_support_label.as_str()),
     ];
     for (i, (k, v)) in antet_rows.iter().enumerate() {
         let ry = 594.0 + i as f32 * 18.0;
@@ -3589,14 +3811,16 @@ pub fn export_module_drawing_svg(
     let _ = write!(
         s,
         "<line x1=\"{:.1}\" y1=\"738\" x2=\"{:.1}\" y2=\"738\" stroke=\"#0f172a\" stroke-width=\"0.9\"/>\
-<text x=\"{:.1}\" y=\"758\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"10.0\" font-weight=\"700\" fill=\"#0369a1\">KOD: {}</text>\
-<text x=\"{:.1}\" y=\"758\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"9.0\" font-weight=\"700\" fill=\"#0f172a\" text-anchor=\"middle\">ÖLÇEK: {}</text>\
+<text x=\"{:.1}\" y=\"758\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"10.0\" font-weight=\"700\" fill=\"#0369a1\">{}: {}</text>\
+<text x=\"{:.1}\" y=\"758\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"9.0\" font-weight=\"700\" fill=\"#0f172a\" text-anchor=\"middle\">{}: {}</text>\
 <text x=\"{:.1}\" y=\"758\" font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"8.8\" fill=\"#334155\" text-anchor=\"end\">{}</text>",
         sx,
         sx + sw,
         sx + 8.0,
+        tr("KOD", "CODE"),
         esc_xml(&spec.module_code),
         sx + sw * 0.52,
+        tr("ÖLÇEK", "SCALE"),
         esc_xml(&spec.scale_label),
         sx + sw - 8.0,
         esc_xml(&spec.date_str)
@@ -3632,11 +3856,12 @@ pub fn export_all_module_drawings_html(
         .sum();
     let date_str = today_iso();
 
+    let en = is_en();
     let mut h = String::with_capacity(65536);
     let _ = write!(
         h,
-        "<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\">\
-<title>İmalat Resimleri Kitapçığı — {}</title>\
+        "<!DOCTYPE html><html lang=\"{}\"><head><meta charset=\"utf-8\">\
+<title>{} — {}</title>\
 <style>\
 @page {{ size: A4 landscape; margin: 6mm; }}\
 * {{ box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }}\
@@ -3658,40 +3883,59 @@ tr:nth-child(even) td {{ background: #f8fafc; }}\
 .btn {{ background: #0f172a; color: #fff; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-weight: 600; }}\
 @media print {{ body {{ background: #fff; padding: 0; }} .sheet {{ border: none; margin: 0; padding: 0; }} .no-print {{ display: none; }} }}\
 </style></head><body>",
+        if en { "en" } else { "tr" },
+        tr("İmalat Resimleri Kitapçığı", "Manufacturing Blueprints Booklet"),
         esc_xml(project_name)
     );
 
     let _ = write!(
         h,
-        "<div class=\"no-print\"><button class=\"btn\" onclick=\"window.print()\">Yazdır / PDF Kaydet (A4 Yatay)</button></div>"
+        "<div class=\"no-print\"><button class=\"btn\" onclick=\"window.print()\">{}</button></div>",
+        tr("Yazdır / PDF Kaydet (A4 Yatay)", "Print / Save as PDF (A4 Landscape)")
     );
 
     // Cover Index Sheet
     let _ = write!(
         h,
         "<div class=\"sheet\"><div class=\"cover-hdr\">\
-<div><h1>ATÖLYECAD — MODÜL İMALAT RESİMLERİ KİTAPÇIĞI</h1>\
-<div><strong>Proje:</strong> {} &nbsp;|&nbsp; <strong>Müşteri:</strong> {}</div></div>\
-<div style=\"text-align:right\"><strong>Tarih:</strong> {}<br><strong>Toplam Modül:</strong> {} &nbsp;|&nbsp; <strong>Toplam Parça:</strong> {} adet</div>\
+<div><h1>{}</h1>\
+<div><strong>{}:</strong> {} &nbsp;|&nbsp; <strong>{}:</strong> {}</div></div>\
+<div style=\"text-align:right\"><strong>{}:</strong> {}<br><strong>{}:</strong> {} &nbsp;|&nbsp; <strong>{}:</strong> {} {}</div>\
 </div>\
-<table><thead><tr><th>Kod</th><th>Modül Adı</th><th>Kategori</th><th>Ölçü (mm)</th><th>Parça</th><th>Baza / Ayak</th><th>Gövde / Kapak Malzeme</th></tr></thead><tbody>",
+<table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+        tr("ATÖLYECAD — MODÜL İMALAT RESİMLERİ KİTAPÇIĞI", "FURNICAD — MODULE MANUFACTURING BLUEPRINTS"),
+        tr("Proje", "Project"),
         esc_xml(project_name),
+        tr("Müşteri", "Customer"),
         esc_xml(customer_name),
+        tr("Tarih", "Date"),
         esc_xml(&date_str),
+        tr("Toplam Modül", "Total Modules"),
         specs.len(),
-        total_parts
+        tr("Toplam Parça", "Total Parts"),
+        total_parts,
+        tr("adet", "pcs"),
+        tr("Kod", "Code"),
+        tr("Modül Adı", "Module Name"),
+        tr("Kategori", "Category"),
+        tr("Ölçü (mm)", "Dims (mm)"),
+        tr("Parça", "Parts"),
+        tr("Baza / Ayak", "Base / Legs"),
+        tr("Gövde / Kapak Malzeme", "Carcass / Front Material")
     );
     for sp in &specs {
         let qty_sum: usize = sp.parts.iter().map(|p| p.qty).sum();
         let _ = write!(
             h,
-            "<tr><td><span class=\"badge\">{}</span></td><td><strong>{}</strong></td><td>{}</td><td>{}</td><td>{} adet ({} kalem)</td><td>{}</td><td>{} / {}</td></tr>",
+            "<tr><td><span class=\"badge\">{}</span></td><td><strong>{}</strong></td><td>{}</td><td>{}</td><td>{} {} ({} {})</td><td>{}</td><td>{} / {}</td></tr>",
             esc_xml(&sp.module_code),
             esc_xml(&sp.module_name),
             esc_xml(&sp.category_label),
             esc_xml(&sp.dims_text),
             qty_sum,
+            tr("adet", "pcs"),
             sp.parts.len(),
+            tr("kalem", "items"),
             esc_xml(&sp.base_support_label),
             esc_xml(&sp.body_mat_name),
             esc_xml(&sp.front_mat_name)
@@ -3705,10 +3949,19 @@ tr:nth-child(even) td {{ background: #f8fafc; }}\
         let _ = write!(
             h,
             "<div class=\"sheet\"><div class=\"svg-wrap\">{}</div>\
-<div class=\"grid2\"><div><h2>{} — Parça &amp; 4-Kenar PVC Bant / CNC Listesi</h2>\
-<table><thead><tr><th>No</th><th>Parça Adı</th><th>Malzeme</th><th>Kal.</th><th>Kesim (mm)</th><th>Ad</th><th>PVC Bant</th><th>CNC İşlem</th><th>Not</th></tr></thead><tbody>",
+<div class=\"grid2\"><div><h2>{} — {}</h2>\
+<table><thead><tr><th>No</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
             svg,
-            esc_xml(&sp.module_code)
+            esc_xml(&sp.module_code),
+            tr("Parça &amp; 4-Kenar PVC Bant / CNC Listesi", "Part Schedule &amp; 4-Edge Banding / CNC Ops"),
+            tr("Parça Adı", "Part Name"),
+            tr("Malzeme", "Material"),
+            tr("Kal.", "Thk."),
+            tr("Kesim (mm)", "Cut (mm)"),
+            tr("Ad", "Qty"),
+            tr("PVC Bant", "Edge Band"),
+            tr("CNC İşlem", "CNC Ops"),
+            tr("Not", "Notes")
         );
         for p in &sp.parts {
             let _ = write!(
@@ -3726,8 +3979,15 @@ tr:nth-child(even) td {{ background: #f8fafc; }}\
                 esc_xml(&p.note)
             );
         }
-        h.push_str("</tbody></table></div><div><h2>Modül Aksesuar (Hırdavat)</h2>\
-<table><thead><tr><th>Aksesuar</th><th>Miktar</th><th>Birim</th></tr></thead><tbody>");
+        let _ = write!(
+            h,
+            "</tbody></table></div><div><h2>{}</h2>\
+<table><thead><tr><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            tr("Modül Aksesuar (Hırdavat)", "Module Hardware &amp; Fittings"),
+            tr("Aksesuar", "Hardware"),
+            tr("Miktar", "Qty"),
+            tr("Birim", "Unit")
+        );
         for hw in &sp.hardware {
             let _ = write!(
                 h,
@@ -3996,29 +4256,55 @@ pub fn export_module_drawing_dxf(spec: &ModuleDrawingSpec) -> String {
         tb_x,
         tb_y + tb_h
     );
-    let antet_lines = [
-        format!(
-            "ATOLYECAD IMALAT PAFTASI | {} - {} ({})",
-            spec.module_code, spec.module_name, spec.category_label
-        ),
-        format!(
-            "Proje: {} | Musteri: {} | Tarih: {}",
-            spec.project_name, spec.customer_name, spec.date_str
-        ),
-        format!(
-            "Olcu: {} | Olcek: {} | Baza/Ayak: {}",
-            spec.dims_text, spec.scale_label, spec.base_support_label
-        ),
-        format!(
-            "Govde: {} | Kapak: {} | Arkalik: {}",
-            spec.body_mat_name, spec.front_mat_name, spec.back_mat_name
-        ),
-        format!(
-            "Parca Kalemi: {} | Aksesuar Kalemi: {}",
-            spec.parts.len(),
-            spec.hardware.len()
-        ),
-    ];
+    let antet_lines = if is_en() {
+        [
+            format!(
+                "FURNICAD TITLE BLOCK | {} - {} ({})",
+                spec.module_code, spec.module_name, spec.category_label
+            ),
+            format!(
+                "Project: {} | Customer: {} | Date: {}",
+                spec.project_name, spec.customer_name, spec.date_str
+            ),
+            format!(
+                "Dims: {} | Scale: {} | Base/Legs: {}",
+                spec.dims_text, spec.scale_label, spec.base_support_label
+            ),
+            format!(
+                "Carcass: {} | Front: {} | Back: {}",
+                spec.body_mat_name, spec.front_mat_name, spec.back_mat_name
+            ),
+            format!(
+                "Part Items: {} | Hardware Items: {}",
+                spec.parts.len(),
+                spec.hardware.len()
+            ),
+        ]
+    } else {
+        [
+            format!(
+                "ATOLYECAD IMALAT PAFTASI | {} - {} ({})",
+                spec.module_code, spec.module_name, spec.category_label
+            ),
+            format!(
+                "Proje: {} | Musteri: {} | Tarih: {}",
+                spec.project_name, spec.customer_name, spec.date_str
+            ),
+            format!(
+                "Olcu: {} | Olcek: {} | Baza/Ayak: {}",
+                spec.dims_text, spec.scale_label, spec.base_support_label
+            ),
+            format!(
+                "Govde: {} | Kapak: {} | Arkalik: {}",
+                spec.body_mat_name, spec.front_mat_name, spec.back_mat_name
+            ),
+            format!(
+                "Parca Kalemi: {} | Aksesuar Kalemi: {}",
+                spec.parts.len(),
+                spec.hardware.len()
+            ),
+        ]
+    };
     for (i, line) in antet_lines.iter().enumerate() {
         let ty = tb_y + tb_h - 56.0 - i as f32 * 56.0;
         let _ = write!(

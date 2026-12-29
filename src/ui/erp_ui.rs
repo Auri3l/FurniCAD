@@ -1,32 +1,113 @@
 use super::app_state::AppState;
 use crate::core::cabinet_engine::create_cabinet_from_preset;
+use crate::core::i18n::{is_en, tr, AppLang};
 use crate::core::room_engine::{create_room_template, RoomShape};
 use crate::core::types::*;
 use eframe::egui::{self, Color32};
 
 pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
-    ui.heading("Atölye Özeti & İş Emirleri");
+    ui.heading(tr(
+        "Atölye Özeti & İş Emirleri",
+        "Workshop Dashboard & Work Orders",
+    ));
     ui.separator();
-    let income: f32 = st.db.cash.iter().filter(|c| c.tx_type == 0 && c.status == 0).map(|c| c.amount).sum();
-    let expense: f32 = st.db.cash.iter().filter(|c| c.tx_type == 1 && c.status == 0).map(|c| c.amount).sum();
-    let low_stock = st.db.materials.iter().filter(|m| m.stock_qty <= m.min_stock_qty).count()
-        + st.db.hardware.iter().filter(|h| h.stock_qty <= h.min_stock_qty).count();
+    let income: f32 = st
+        .db
+        .cash
+        .iter()
+        .filter(|c| c.tx_type == 0 && c.status == 0)
+        .map(|c| c.amount)
+        .sum();
+    let expense: f32 = st
+        .db
+        .cash
+        .iter()
+        .filter(|c| c.tx_type == 1 && c.status == 0)
+        .map(|c| c.amount)
+        .sum();
+    let low_stock = st
+        .db
+        .materials
+        .iter()
+        .filter(|m| m.stock_qty <= m.min_stock_qty)
+        .count()
+        + st
+            .db
+            .hardware
+            .iter()
+            .filter(|h| h.stock_qty <= h.min_stock_qty)
+            .count();
 
     let dark = ui.visuals().dark_mode;
-    let blue = if dark { Color32::from_rgb(76, 194, 255) } else { Color32::from_rgb(0, 103, 192) };
-    let amber = if dark { Color32::from_rgb(245, 158, 11) } else { Color32::from_rgb(180, 83, 9) };
-    let green = if dark { Color32::from_rgb(52, 211, 153) } else { Color32::from_rgb(16, 124, 16) };
-    let red = if dark { Color32::from_rgb(248, 113, 113) } else { Color32::from_rgb(196, 43, 28) };
-    let muted = if dark { Color32::from_rgb(154, 165, 180) } else { Color32::from_rgb(90, 101, 119) };
-    let card_bg = if dark { Color32::from_rgb(38, 41, 48) } else { Color32::WHITE };
-    let card_brd = if dark { Color32::from_rgb(63, 70, 82) } else { Color32::from_rgb(200, 205, 213) };
+    let blue = if dark {
+        Color32::from_rgb(76, 194, 255)
+    } else {
+        Color32::from_rgb(0, 103, 192)
+    };
+    let amber = if dark {
+        Color32::from_rgb(245, 158, 11)
+    } else {
+        Color32::from_rgb(180, 83, 9)
+    };
+    let green = if dark {
+        Color32::from_rgb(52, 211, 153)
+    } else {
+        Color32::from_rgb(16, 124, 16)
+    };
+    let red = if dark {
+        Color32::from_rgb(248, 113, 113)
+    } else {
+        Color32::from_rgb(196, 43, 28)
+    };
+    let muted = if dark {
+        Color32::from_rgb(154, 165, 180)
+    } else {
+        Color32::from_rgb(90, 101, 119)
+    };
+    let card_bg = if dark {
+        Color32::from_rgb(38, 41, 48)
+    } else {
+        Color32::WHITE
+    };
+    let card_brd = if dark {
+        Color32::from_rgb(63, 70, 82)
+    } else {
+        Color32::from_rgb(200, 205, 213)
+    };
+    let cur = match st.db.settings.currency.as_str() {
+        "USD" => "$",
+        "EUR" => "€",
+        _ => "₺",
+    };
+
+    let low_stock_val = if is_en() {
+        format!("{} items", low_stock)
+    } else {
+        format!("{} kalem", low_stock)
+    };
 
     ui.horizontal_wrapped(|ui| {
         for (lbl, val, col) in [
-            ("Aktif Proje", format!("{}", st.db.projects.len()), blue),
-            ("İş Emri", format!("{}", st.db.work_orders.len()), amber),
-            ("Kasa Net", format!("{:.0} ₺", income - expense), green),
-            ("Kritik Stok", format!("{} kalem", low_stock), if low_stock > 0 { red } else { muted }),
+            (
+                tr("Aktif Proje", "Active Projects"),
+                format!("{}", st.db.projects.len()),
+                blue,
+            ),
+            (
+                tr("İş Emri", "Work Orders"),
+                format!("{}", st.db.work_orders.len()),
+                amber,
+            ),
+            (
+                tr("Kasa Net", "Net Cash"),
+                format!("{:.0} {}", income - expense, cur),
+                green,
+            ),
+            (
+                tr("Kritik Stok", "Low Stock"),
+                low_stock_val,
+                if low_stock > 0 { red } else { muted },
+            ),
         ] {
             egui::Frame::group(ui.style())
                 .fill(card_bg)
@@ -41,7 +122,13 @@ pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     });
     ui.separator();
 
-    if ui.button("+ Yeni Mutfak Projesi Oluştur").clicked() {
+    if ui
+        .button(tr(
+            "+ Yeni Mutfak Projesi Oluştur",
+            "+ Create New Kitchen Project",
+        ))
+        .clicked()
+    {
         let mut design = RoomDesign {
             width: 3800.0,
             depth: 3200.0,
@@ -49,12 +136,26 @@ pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             ..RoomDesign::default()
         };
         create_room_template(&mut design, RoomShape::L, 3800.0, 3200.0, 2700.0);
-        design.cabinets.push(create_cabinet_from_preset(&gen_id("cab"), CabinetCategory::Base, 75.0, 75.0, "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08"));
+        design.cabinets.push(create_cabinet_from_preset(
+            &gen_id("cab"),
+            CabinetCategory::Base,
+            75.0,
+            75.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        ));
         let prj = ProjectRecord {
             id: gen_id("prj"),
             code: format!("PRJ-2026-{:03}", st.db.projects.len() + 1),
-            title: "Yeni L-Mutfak Projesi".into(),
-            account_id: st.db.accounts.first().map(|a| a.id.clone()).unwrap_or_default(),
+            title: tr("Yeni L-Mutfak Projesi", "New L-Kitchen Project").into(),
+            account_id: st
+                .db
+                .accounts
+                .first()
+                .map(|a| a.id.clone())
+                .unwrap_or_default(),
             status: "taslak".into(),
             revision: 1,
             design,
@@ -71,229 +172,540 @@ pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         st.db.upsert_project(&prj);
         st.active_project_idx = st.db.projects.len().saturating_sub(1);
         st.mark_dirty();
-        st.notify(format!("{} oluşturuldu.", prj.code), now);
+        let msg = if is_en() {
+            format!("Created {}.", prj.code)
+        } else {
+            format!("{} oluşturuldu.", prj.code)
+        };
+        st.notify(msg, now);
     }
 
     ui.separator();
-    ui.strong("İş Emirleri Takip");
-    let stages = ["Kesim", "Bantlama", "CNC Delik", "Montaj", "Teslim"];
+    ui.strong(tr("İş Emirleri Takip", "Work Order Tracking"));
+    let stages = [
+        tr("Kesim", "Cutting"),
+        tr("Bantlama", "Edge Banding"),
+        tr("CNC Delik", "CNC Drilling"),
+        tr("Montaj", "Assembly"),
+        tr("Teslim", "Delivered"),
+    ];
     let mut upd_wo = None;
-    egui::Grid::new("wo_grid").striped(true).spacing([14.0, 5.0]).show(ui, |ui| {
-        for h in ["Kod", "Proje", "Aşama", "Termin", "Not"] { ui.strong(h); }
-        ui.end_row();
-        for wo in &st.db.work_orders {
-            ui.label(&wo.project_code);
-            ui.label(&wo.project_title);
-            let mut stg = wo.stage;
-            egui::ComboBox::from_id_salt(format!("wo_{}", wo.id)).selected_text(stages.get(stg as usize).copied().unwrap_or("Kesim")).show_ui(ui, |ui| {
-                for (i, s) in stages.iter().enumerate() {
-                    if ui.selectable_value(&mut stg, i as i32, *s).changed() {
-                        let mut c = wo.clone();
-                        c.stage = stg;
-                        upd_wo = Some(c);
-                    }
-                }
-            });
-            ui.label(&wo.due_date);
-            ui.label(&wo.notes);
+    egui::Grid::new("wo_grid")
+        .striped(true)
+        .spacing([14.0, 5.0])
+        .show(ui, |ui| {
+            for h in [
+                tr("Kod", "Code"),
+                tr("Proje", "Project"),
+                tr("Aşama", "Stage"),
+                tr("Termin", "Due Date"),
+                tr("Not", "Notes"),
+            ] {
+                ui.strong(h);
+            }
             ui.end_row();
-        }
-    });
+            for wo in &st.db.work_orders {
+                ui.label(&wo.project_code);
+                ui.label(&wo.project_title);
+                let mut stg = wo.stage;
+                egui::ComboBox::from_id_salt(format!("wo_{}", wo.id))
+                    .selected_text(stages.get(stg as usize).copied().unwrap_or(stages[0]))
+                    .show_ui(ui, |ui| {
+                        for (i, s) in stages.iter().enumerate() {
+                            if ui.selectable_value(&mut stg, i as i32, *s).changed() {
+                                let mut c = wo.clone();
+                                c.stage = stg;
+                                upd_wo = Some(c);
+                            }
+                        }
+                    });
+                ui.label(&wo.due_date);
+                ui.label(&wo.notes);
+                ui.end_row();
+            }
+        });
     if let Some(w) = upd_wo {
         st.db.upsert_work_order(&w);
-        st.notify("İş emri aşaması güncellendi.", now);
+        st.notify(
+            tr("İş emri aşaması güncellendi.", "Work order stage updated."),
+            now,
+        );
     }
 }
 
 pub fn render_accounts(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
-    ui.heading("Cariler (Müşteri & Tedarikçi)");
-    if ui.button("+ Örnek Yeni Müşteri Ekle").clicked() {
+    ui.heading(tr(
+        "Cariler (Müşteri & Tedarikçi)",
+        "Customers & Suppliers",
+    ));
+    if ui
+        .button(tr("+ Örnek Yeni Müşteri Ekle", "+ Add Sample Customer"))
+        .clicked()
+    {
         st.db.upsert_account(&AccountRecord {
             id: gen_id("acc"),
-            code: format!("MUS-{:03}", st.db.accounts.len() + 1),
-            name: "Yeni Müşteri".into(),
+            code: format!("CUS-{:03}", st.db.accounts.len() + 1),
+            name: tr("Yeni Müşteri", "New Customer").into(),
             acc_type: 0,
-            contact_person: "Yetkili".into(),
+            contact_person: tr("Yetkili", "Contact").into(),
             phone: "0500 000 00 00".into(),
-            email: "musteri@ornek.com".into(),
+            email: "customer@example.com".into(),
             address: "Bursa".into(),
             balance: 0.0,
             created_at: today_iso(),
         });
-        st.notify("Cari kart eklendi.", now);
+        st.notify(tr("Cari kart eklendi.", "Customer account added."), now);
     }
     ui.separator();
-    egui::Grid::new("acc_grid").striped(true).spacing([14.0, 5.0]).show(ui, |ui| {
-        for h in ["Kod", "Unvan", "Tip", "Telefon", "Bakiye"] { ui.strong(h); }
-        ui.end_row();
-        for a in &st.db.accounts {
-            ui.label(&a.code);
-            ui.label(&a.name);
-            ui.label(match a.acc_type { 0 => "Müşteri", 1 => "Tedarikçi", _ => "Her İkisi" });
-            ui.label(&a.phone);
-            ui.label(format!("{:.2} ₺", a.balance));
+    let cur = match st.db.settings.currency.as_str() {
+        "USD" => "$",
+        "EUR" => "€",
+        _ => "₺",
+    };
+    egui::Grid::new("acc_grid")
+        .striped(true)
+        .spacing([14.0, 5.0])
+        .show(ui, |ui| {
+            for h in [
+                tr("Kod", "Code"),
+                tr("Unvan", "Name"),
+                tr("Tip", "Type"),
+                tr("Telefon", "Phone"),
+                tr("Bakiye", "Balance"),
+            ] {
+                ui.strong(h);
+            }
             ui.end_row();
-        }
-    });
+            for a in &st.db.accounts {
+                ui.label(&a.code);
+                ui.label(&a.name);
+                ui.label(match a.acc_type {
+                    0 => tr("Müşteri", "Customer"),
+                    1 => tr("Tedarikçi", "Supplier"),
+                    _ => tr("Her İkisi", "Both"),
+                });
+                ui.label(&a.phone);
+                ui.label(format!("{:.2} {}", a.balance, cur));
+                ui.end_row();
+            }
+        });
 }
 
 pub fn render_cash(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
-    ui.heading("Kasa, Banka & Çek/Senet");
-    if ui.button("+ Hızlı Tahsilat (5.000 ₺)").clicked() {
+    ui.heading(tr(
+        "Kasa, Banka & Çek/Senet",
+        "Cash, Bank & Checks",
+    ));
+    let cur = match st.db.settings.currency.as_str() {
+        "USD" => "$",
+        "EUR" => "€",
+        _ => "₺",
+    };
+    let receipt_btn = if is_en() {
+        format!("+ Quick Receipt (5,000 {})", cur)
+    } else {
+        format!("+ Hızlı Tahsilat (5.000 {})", cur)
+    };
+    if ui.button(receipt_btn).clicked() {
         st.db.add_cash_tx(&CashTx {
             id: gen_id("cash"),
             date: today_iso(),
             due_date: today_iso(),
             tx_type: 0,
             method: 1,
-            category: "Tahsilat".into(),
-            account_id: st.db.accounts.first().map(|a| a.id.clone()).unwrap_or_default(),
-            project_id: st.active_project().map(|p| p.id.clone()).unwrap_or_default(),
+            category: tr("Tahsilat", "Receipt").into(),
+            account_id: st
+                .db
+                .accounts
+                .first()
+                .map(|a| a.id.clone())
+                .unwrap_or_default(),
+            project_id: st
+                .active_project()
+                .map(|p| p.id.clone())
+                .unwrap_or_default(),
             amount: 5000.0,
-            description: "Hızlı tahsilat girişi".into(),
+            description: tr("Hızlı tahsilat girişi", "Quick payment receipt").into(),
             status: 0,
         });
-        st.notify("5.000 ₺ tahsilat işlendi.", now);
+        let msg = if is_en() {
+            format!("Recorded 5,000 {} receipt.", cur)
+        } else {
+            format!("5.000 {} tahsilat işlendi.", cur)
+        };
+        st.notify(msg, now);
     }
     ui.separator();
     let dark = ui.visuals().dark_mode;
-    let inc_col = if dark { Color32::from_rgb(52, 211, 153) } else { Color32::from_rgb(16, 124, 16) };
-    let exp_col = if dark { Color32::from_rgb(248, 113, 113) } else { Color32::from_rgb(196, 43, 28) };
-    egui::Grid::new("cash_grid").striped(true).spacing([14.0, 5.0]).show(ui, |ui| {
-        for h in ["Tarih", "Tür", "Kategori", "Açıklama", "Tutar"] { ui.strong(h); }
-        ui.end_row();
-        for c in &st.db.cash {
-            ui.label(&c.date);
-            ui.colored_label(if c.tx_type == 0 { inc_col } else { exp_col }, if c.tx_type == 0 { "Gelir" } else { "Gider" });
-            ui.label(&c.category);
-            ui.label(&c.description);
-            ui.label(format!("{:.2} ₺", c.amount));
+    let inc_col = if dark {
+        Color32::from_rgb(52, 211, 153)
+    } else {
+        Color32::from_rgb(16, 124, 16)
+    };
+    let exp_col = if dark {
+        Color32::from_rgb(248, 113, 113)
+    } else {
+        Color32::from_rgb(196, 43, 28)
+    };
+    egui::Grid::new("cash_grid")
+        .striped(true)
+        .spacing([14.0, 5.0])
+        .show(ui, |ui| {
+            for h in [
+                tr("Tarih", "Date"),
+                tr("Tür", "Type"),
+                tr("Kategori", "Category"),
+                tr("Açıklama", "Description"),
+                tr("Tutar", "Amount"),
+            ] {
+                ui.strong(h);
+            }
             ui.end_row();
-        }
-    });
+            for c in &st.db.cash {
+                ui.label(&c.date);
+                ui.colored_label(
+                    if c.tx_type == 0 { inc_col } else { exp_col },
+                    if c.tx_type == 0 {
+                        tr("Gelir", "Income")
+                    } else {
+                        tr("Gider", "Expense")
+                    },
+                );
+                ui.label(&c.category);
+                ui.label(&c.description);
+                ui.label(format!("{:.2} {}", c.amount, cur));
+                ui.end_row();
+            }
+        });
 }
 
 pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
-    ui.heading("Stok Yönetimi (Plaka, Bant & Hırdavat)");
+    ui.heading(tr(
+        "Stok Yönetimi (Plaka, Bant & Hırdavat)",
+        "Inventory Management (Sheets, Bands & Hardware)",
+    ));
     ui.separator();
-    ui.strong("Plaka Malzemeleri");
+    ui.strong(tr("Plaka Malzemeleri", "Sheet Materials"));
     let dark = ui.visuals().dark_mode;
-    let low_col = if dark { Color32::from_rgb(248, 113, 113) } else { Color32::from_rgb(196, 43, 28) };
+    let low_col = if dark {
+        Color32::from_rgb(248, 113, 113)
+    } else {
+        Color32::from_rgb(196, 43, 28)
+    };
     let ok_col = ui.visuals().text_color();
+    let cur = match st.db.settings.currency.as_str() {
+        "USD" => "$",
+        "EUR" => "€",
+        _ => "₺",
+    };
     let mut adj: Option<StockMovement> = None;
-    egui::Grid::new("inv_mat_grid").striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
-        for h in ["Kod", "Malzeme", "Ölçü", "Stok", "Fiyat", "Hızlı"] { ui.strong(h); }
-        ui.end_row();
-        for m in &st.db.materials {
-            ui.label(&m.code);
-            ui.label(&m.name);
-            ui.label(format!("{:.0}×{:.0}", m.sheet_width, m.sheet_height));
-            ui.colored_label(if m.stock_qty <= m.min_stock_qty { low_col } else { ok_col }, format!("{:.0}", m.stock_qty));
-            ui.label(format!("{:.0} ₺", m.sale_price));
-            if ui.small_button("+5").clicked() {
-                adj = Some(StockMovement { id: gen_id("sm"), date: today_iso(), item_type: 0, item_id: m.id.clone(), item_name: m.name.clone(), direction: 0, quantity: 5.0, unit_price: m.purchase_price, project_id: String::new(), note: "Hızlı stok girişi".into() });
+    egui::Grid::new("inv_mat_grid")
+        .striped(true)
+        .spacing([14.0, 4.0])
+        .show(ui, |ui| {
+            for h in [
+                tr("Kod", "Code"),
+                tr("Malzeme", "Material"),
+                tr("Ölçü", "Size"),
+                tr("Stok", "Stock"),
+                tr("Fiyat", "Price"),
+                tr("Hızlı", "Quick"),
+            ] {
+                ui.strong(h);
             }
             ui.end_row();
-        }
-    });
+            for m in &st.db.materials {
+                ui.label(&m.code);
+                ui.label(&m.name);
+                ui.label(format!("{:.0}×{:.0}", m.sheet_width, m.sheet_height));
+                ui.colored_label(
+                    if m.stock_qty <= m.min_stock_qty {
+                        low_col
+                    } else {
+                        ok_col
+                    },
+                    format!("{:.0}", m.stock_qty),
+                );
+                ui.label(format!("{:.0} {}", m.sale_price, cur));
+                if ui.small_button("+5").clicked() {
+                    adj = Some(StockMovement {
+                        id: gen_id("sm"),
+                        date: today_iso(),
+                        item_type: 0,
+                        item_id: m.id.clone(),
+                        item_name: m.name.clone(),
+                        direction: 0,
+                        quantity: 5.0,
+                        unit_price: m.purchase_price,
+                        project_id: String::new(),
+                        note: tr("Hızlı stok girişi", "Quick stock entry").into(),
+                    });
+                }
+                ui.end_row();
+            }
+        });
     ui.separator();
-    ui.strong("Hırdavat & Aksesuar");
-    egui::Grid::new("inv_hw_grid").striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
-        for h in ["Kod", "Ad", "Birim", "Stok", "Fiyat", "Hızlı"] { ui.strong(h); }
-        ui.end_row();
-        for h in &st.db.hardware {
-            ui.label(&h.code);
-            ui.label(&h.name);
-            ui.label(&h.unit);
-            ui.colored_label(if h.stock_qty <= h.min_stock_qty { low_col } else { ok_col }, format!("{:.0}", h.stock_qty));
-            ui.label(format!("{:.0} ₺", h.sale_price));
-            if ui.small_button("+20").clicked() {
-                adj = Some(StockMovement { id: gen_id("sm"), date: today_iso(), item_type: 2, item_id: h.id.clone(), item_name: h.name.clone(), direction: 0, quantity: 20.0, unit_price: h.purchase_price, project_id: String::new(), note: "Hızlı stok girişi".into() });
+    ui.strong(tr("Hırdavat & Aksesuar", "Hardware & Accessories"));
+    egui::Grid::new("inv_hw_grid")
+        .striped(true)
+        .spacing([14.0, 4.0])
+        .show(ui, |ui| {
+            for h in [
+                tr("Kod", "Code"),
+                tr("Ad", "Name"),
+                tr("Birim", "Unit"),
+                tr("Stok", "Stock"),
+                tr("Fiyat", "Price"),
+                tr("Hızlı", "Quick"),
+            ] {
+                ui.strong(h);
             }
             ui.end_row();
-        }
-    });
+            for h in &st.db.hardware {
+                ui.label(&h.code);
+                ui.label(&h.name);
+                ui.label(&h.unit);
+                ui.colored_label(
+                    if h.stock_qty <= h.min_stock_qty {
+                        low_col
+                    } else {
+                        ok_col
+                    },
+                    format!("{:.0}", h.stock_qty),
+                );
+                ui.label(format!("{:.0} {}", h.sale_price, cur));
+                if ui.small_button("+20").clicked() {
+                    adj = Some(StockMovement {
+                        id: gen_id("sm"),
+                        date: today_iso(),
+                        item_type: 2,
+                        item_id: h.id.clone(),
+                        item_name: h.name.clone(),
+                        direction: 0,
+                        quantity: 20.0,
+                        unit_price: h.purchase_price,
+                        project_id: String::new(),
+                        note: tr("Hızlı stok girişi", "Quick stock entry").into(),
+                    });
+                }
+                ui.end_row();
+            }
+        });
     if let Some(mv) = adj {
         st.db.add_stock_movement(&mv);
-        st.notify(format!("{} stok güncellendi.", mv.item_name), now);
+        let msg = if is_en() {
+            format!("Updated stock for {}.", mv.item_name)
+        } else {
+            format!("{} stok güncellendi.", mv.item_name)
+        };
+        st.notify(msg, now);
     }
 }
 
 pub fn render_purchasing(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
-    ui.heading("Satın Alma Siparişleri");
+    ui.heading(tr("Satın Alma Siparişleri", "Purchase Orders"));
     ui.separator();
     if st.db.orders.is_empty() {
-        ui.label("Açık satın alma talebi yok. Eksik stoklu bir proje üretime alındığında otomatik oluşur.");
+        ui.label(tr(
+            "Açık satın alma talebi yok. Eksik stoklu bir proje üretime alındığında otomatik oluşur.",
+            "No open purchase orders. Created automatically when a project with missing stock enters production.",
+        ));
         return;
     }
+    let cur = match st.db.settings.currency.as_str() {
+        "USD" => "$",
+        "EUR" => "€",
+        _ => "₺",
+    };
     let mut recv_id = None;
-    egui::Grid::new("po_grid").striped(true).spacing([14.0, 5.0]).show(ui, |ui| {
-        for h in ["Kod", "Durum", "Kalem", "Tutar", "İşlem"] { ui.strong(h); }
-        ui.end_row();
-        for po in &st.db.orders {
-            ui.label(&po.code);
-            ui.label(match po.status { 0 => "Talep", 1 => "Sipariş Verildi", _ => "Teslim Alındı" });
-            ui.label(format!("{} kalem", po.items.len()));
-            ui.label(format!("{:.2} ₺", po.total_amount));
-            if po.status < 2 {
-                if ui.small_button("Teslim Al & Stoğa İşle").clicked() {
-                    recv_id = Some(po.id.clone());
-                }
-            } else {
-                ui.label("✓");
+    egui::Grid::new("po_grid")
+        .striped(true)
+        .spacing([14.0, 5.0])
+        .show(ui, |ui| {
+            for h in [
+                tr("Kod", "Code"),
+                tr("Durum", "Status"),
+                tr("Kalem", "Items"),
+                tr("Tutar", "Total"),
+                tr("İşlem", "Action"),
+            ] {
+                ui.strong(h);
             }
             ui.end_row();
-        }
-    });
+            for po in &st.db.orders {
+                ui.label(&po.code);
+                ui.label(match po.status {
+                    0 => tr("Talep", "Requested"),
+                    1 => tr("Sipariş Verildi", "Ordered"),
+                    _ => tr("Teslim Alındı", "Received"),
+                });
+                let cnt_lbl = if is_en() {
+                    format!("{} items", po.items.len())
+                } else {
+                    format!("{} kalem", po.items.len())
+                };
+                ui.label(cnt_lbl);
+                ui.label(format!("{:.2} {}", po.total_amount, cur));
+                if po.status < 2 {
+                    if ui
+                        .small_button(tr("Teslim Al & Stoğa İşle", "Receive & Add to Stock"))
+                        .clicked()
+                    {
+                        recv_id = Some(po.id.clone());
+                    }
+                } else {
+                    ui.label(tr("Tamam", "Done"));
+                }
+                ui.end_row();
+            }
+        });
     if let Some(id) = recv_id {
         if st.db.receive_po(&id) {
-            st.notify("Satın alma teslim alındı ve stoklara eklendi.", now);
+            st.notify(
+                tr(
+                    "Satın alma teslim alındı ve stoklara eklendi.",
+                    "Purchase order received and added to stock.",
+                ),
+                now,
+            );
         }
     }
 }
 
 pub fn render_employees(ui: &mut egui::Ui, st: &mut AppState) {
-    ui.heading("Personel & Ekip");
+    ui.heading(tr("Personel & Ekip", "Personnel & Team"));
     ui.separator();
-    egui::Grid::new("emp_grid").striped(true).spacing([14.0, 5.0]).show(ui, |ui| {
-        for h in ["Ad Soyad", "Görev", "Telefon", "Aylık Maaş", "Günlük"] { ui.strong(h); }
-        ui.end_row();
-        for e in &st.db.employees {
-            ui.label(&e.name);
-            ui.label(&e.role);
-            ui.label(&e.phone);
-            ui.label(format!("{:.0} ₺", e.monthly_salary));
-            ui.label(format!("{:.0} ₺", e.daily_wage));
+    let cur = match st.db.settings.currency.as_str() {
+        "USD" => "$",
+        "EUR" => "€",
+        _ => "₺",
+    };
+    egui::Grid::new("emp_grid")
+        .striped(true)
+        .spacing([14.0, 5.0])
+        .show(ui, |ui| {
+            for h in [
+                tr("Ad Soyad", "Full Name"),
+                tr("Görev", "Role"),
+                tr("Telefon", "Phone"),
+                tr("Aylık Maaş", "Monthly Salary"),
+                tr("Günlük", "Daily Wage"),
+            ] {
+                ui.strong(h);
+            }
             ui.end_row();
-        }
-    });
+            for e in &st.db.employees {
+                ui.label(&e.name);
+                ui.label(&e.role);
+                ui.label(&e.phone);
+                ui.label(format!("{:.0} {}", e.monthly_salary, cur));
+                ui.label(format!("{:.0} {}", e.daily_wage, cur));
+                ui.end_row();
+            }
+        });
 }
 
 pub fn render_settings(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
-    ui.heading("Atölye Ayarları, CNC Takımları & Yedekleme");
+    ui.heading(tr(
+        "Atölye Ayarları, CNC Takımları & Yedekleme",
+        "Workshop Settings, CNC Tools & Backup",
+    ));
     ui.separator();
+
+    let mut switch_lang: Option<AppLang> = None;
+    let cur_lang = st.lang;
     let s = &mut st.db.settings;
     let mut changed = false;
-    egui::Grid::new("set_grid").num_columns(2).spacing([12.0, 5.0]).show(ui, |ui| {
-        ui.label("Firma Adı:"); changed |= ui.text_edit_singleline(&mut s.company_name).changed(); ui.end_row();
-        ui.label("Telefon:"); changed |= ui.text_edit_singleline(&mut s.phone).changed(); ui.end_row();
-        ui.label("E-posta:"); changed |= ui.text_edit_singleline(&mut s.email).changed(); ui.end_row();
-        ui.label("Adres:"); changed |= ui.text_edit_singleline(&mut s.address).changed(); ui.end_row();
-        ui.label("Varsayılan KDV (%):"); changed |= ui.add(egui::DragValue::new(&mut s.default_vat_rate).range(0.0..=40.0)).changed(); ui.end_row();
-        ui.label("Varsayılan Kâr (%):"); changed |= ui.add(egui::DragValue::new(&mut s.default_profit_margin).range(0.0..=200.0)).changed(); ui.end_row();
-        ui.label("Testere Kerf (mm):"); changed |= ui.add(egui::DragValue::new(&mut s.default_saw_kerf).range(1.0..=12.0)).changed(); ui.end_row();
-        ui.label("Plaka Kenar Trim (mm):"); changed |= ui.add(egui::DragValue::new(&mut s.default_trim_margin).range(0.0..=40.0)).changed(); ui.end_row();
-    });
+    egui::Grid::new("set_grid")
+        .num_columns(2)
+        .spacing([12.0, 5.0])
+        .show(ui, |ui| {
+            ui.label(tr("Uygulama Dili:", "Application Language:"));
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_label(cur_lang == AppLang::Tr, "Türkçe (TR)")
+                    .clicked()
+                    && cur_lang != AppLang::Tr
+                {
+                    switch_lang = Some(AppLang::Tr);
+                }
+                if ui
+                    .selectable_label(cur_lang == AppLang::En, "English (EN)")
+                    .clicked()
+                    && cur_lang != AppLang::En
+                {
+                    switch_lang = Some(AppLang::En);
+                }
+            });
+            ui.end_row();
+
+            ui.label(tr("Firma Adı:", "Company Name:"));
+            changed |= ui.text_edit_singleline(&mut s.company_name).changed();
+            ui.end_row();
+            ui.label(tr("Telefon:", "Phone:"));
+            changed |= ui.text_edit_singleline(&mut s.phone).changed();
+            ui.end_row();
+            ui.label(tr("E-posta:", "Email:"));
+            changed |= ui.text_edit_singleline(&mut s.email).changed();
+            ui.end_row();
+            ui.label(tr("Adres:", "Address:"));
+            changed |= ui.text_edit_singleline(&mut s.address).changed();
+            ui.end_row();
+            ui.label(tr("Varsayılan KDV (%):", "Default VAT (%):"));
+            changed |= ui
+                .add(egui::DragValue::new(&mut s.default_vat_rate).range(0.0..=40.0))
+                .changed();
+            ui.end_row();
+            ui.label(tr("Varsayılan Kâr (%):", "Default Profit (%):"));
+            changed |= ui
+                .add(egui::DragValue::new(&mut s.default_profit_margin).range(0.0..=200.0))
+                .changed();
+            ui.end_row();
+            ui.label(tr("Testere Kerf (mm):", "Saw Kerf (mm):"));
+            changed |= ui
+                .add(egui::DragValue::new(&mut s.default_saw_kerf).range(1.0..=12.0))
+                .changed();
+            ui.end_row();
+            ui.label(tr("Plaka Kenar Trim (mm):", "Sheet Trim Margin (mm):"));
+            changed |= ui
+                .add(egui::DragValue::new(&mut s.default_trim_margin).range(0.0..=40.0))
+                .changed();
+            ui.end_row();
+        });
+    if let Some(new_lang) = switch_lang {
+        st.set_language(new_lang, now);
+    }
     if changed {
         st.db.save_settings();
         st.mark_dirty();
     }
     ui.separator();
-    ui.label(format!("SQLite Dosyası: {}", st.db.db_path));
-    if ui.button("💾 SQLite Veritabanını Yedekle").clicked() {
-        if let Some(path) = rfd::FileDialog::new().set_file_name("atolyecad_yedek.sqlite").add_filter("SQLite", &["sqlite", "db"]).save_file() {
+    ui.label(format!(
+        "{} {}",
+        tr("SQLite Dosyası:", "SQLite File:"),
+        st.db.db_path
+    ));
+    if ui
+        .button(tr(
+            "SQLite Veritabanını Yedekle",
+            "Backup SQLite Database",
+        ))
+        .clicked()
+    {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_file_name(tr("atolyecad_yedek.sqlite", "furnicad_backup.sqlite"))
+            .add_filter("SQLite", &["sqlite", "db"])
+            .save_file()
+        {
             let ok = st.db.backup_to(&path);
-            st.notify(if ok { "Veritabanı yedeklendi." } else { "Yedekleme başarısız." }, now);
+            st.notify(
+                if ok {
+                    tr("Veritabanı yedeklendi.", "Database backed up successfully.")
+                } else {
+                    tr("Yedekleme başarısız.", "Database backup failed.")
+                },
+                now,
+            );
         }
     }
 }

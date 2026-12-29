@@ -1,3 +1,4 @@
+use super::i18n::{is_en, tr};
 use super::types::*;
 use std::collections::HashMap;
 
@@ -144,10 +145,18 @@ pub fn diagnose_project_materials(
             let snap = design.material_snapshots.get(&mid);
             let display_name = if let Some(s) = snap {
                 if !s.name.is_empty() {
-                    format!("Eksik: {} ({:.0}mm)", s.name, s.thickness)
+                    if is_en() {
+                        format!("Missing: {} ({:.0}mm)", s.name, s.thickness)
+                    } else {
+                        format!("Eksik: {} ({:.0}mm)", s.name, s.thickness)
+                    }
+                } else if is_en() {
+                    format!("Missing Material ({})", mid)
                 } else {
                     format!("Eksik Malzeme ({})", mid)
                 }
+            } else if is_en() {
+                format!("Missing Material ({})", mid)
             } else {
                 format!("Eksik Malzeme ({})", mid)
             };
@@ -294,10 +303,10 @@ impl StyleTier {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Global => "Tüm Mutfak",
-            Self::Base => "Alt Dolaplar",
-            Self::Upper => "Üst Dolaplar",
-            Self::Tall => "Boy / Raydolap",
+            Self::Global => tr("Tüm Mutfak", "Whole Project"),
+            Self::Base => tr("Alt Dolaplar", "Base Cabinets"),
+            Self::Upper => tr("Üst Dolaplar", "Wall Cabinets"),
+            Self::Tall => tr("Boy / Raydolap", "Tall / Wardrobes"),
         }
     }
 
@@ -320,20 +329,20 @@ pub fn effective_tier_style<'a>(
 ) -> (&'static str, &'a TierStyleDef) {
     if StyleTier::Base.matches_cabinet(cab) {
         if let Some(ref base) = palette.base {
-            return ("Alt Katman", base);
+            return (tr("Alt Katman", "Base Tier"), base);
         }
     }
     if StyleTier::Upper.matches_cabinet(cab) {
         if let Some(ref upper) = palette.upper {
-            return ("Üst Katman", upper);
+            return (tr("Üst Katman", "Upper Tier"), upper);
         }
     }
     if StyleTier::Tall.matches_cabinet(cab) {
         if let Some(ref tall) = palette.tall {
-            return ("Boy Katman", tall);
+            return (tr("Boy Katman", "Tall Tier"), tall);
         }
     }
-    ("Genel Stil", &palette.global)
+    (tr("Genel Stil", "Global Style"), &palette.global)
 }
 
 /// Applies finishes/profile/handle to a specific architectural tier (Global, Base, Upper, or Tall).

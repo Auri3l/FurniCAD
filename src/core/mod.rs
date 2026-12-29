@@ -1,3 +1,4 @@
+pub mod i18n;
 pub mod types;
 pub mod room_engine;
 pub mod cabinet_engine;

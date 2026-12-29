@@ -1,4 +1,5 @@
 use super::cabinet_engine::create_cabinet_from_preset;
+use super::i18n::tr;
 use super::room_engine::*;
 use super::types::*;
 
@@ -12,8 +13,8 @@ impl CornerStrategy {
     #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
-            Self::LCorner900 => "L-Köşe (900×900)",
-            Self::BlindCorner => "Kör Köşe",
+            Self::LCorner900 => tr("L-Köşe (900×900)", "L-Corner (900×900)"),
+            Self::BlindCorner => tr("Kör Köşe", "Blind Corner"),
         }
     }
 }
@@ -29,10 +30,10 @@ pub enum TallPlacement {
 impl TallPlacement {
     pub fn label(self) -> &'static str {
         match self {
-            Self::AutoEnd => "Otomatik Uç",
-            Self::RightEnd => "Sağ Uç",
-            Self::LeftEnd => "Sol Uç",
-            Self::None => "Boy Dolap Yok",
+            Self::AutoEnd => tr("Otomatik Uç", "Auto End"),
+            Self::RightEnd => tr("Sağ Uç", "Right End"),
+            Self::LeftEnd => tr("Sol Uç", "Left End"),
+            Self::None => tr("Boy Dolap Yok", "No Tall Units"),
         }
     }
 }
@@ -783,9 +784,9 @@ impl WardrobeDoorMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Hinged => "Menteşeli Kapak",
-            Self::Sliding => "Sürgülü (Raydolap)",
-            Self::OpenDressing => "Açık Giyinme Odası",
+            Self::Hinged => tr("Menteşeli Kapak", "Hinged Doors"),
+            Self::Sliding => tr("Sürgülü (Raydolap)", "Sliding Doors"),
+            Self::OpenDressing => tr("Açık Giyinme Odası", "Open Dressing Room"),
         }
     }
 }

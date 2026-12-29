@@ -9,6 +9,7 @@ use crate::core::cabinet_engine::{
     create_custom_cabinet_preset,
 };
 use crate::core::custom_solid::{build_filleted_polygon, polygon_area_mm2, polygon_bounds, solid_preset};
+use crate::core::i18n::{is_en, tr};
 use crate::core::kitchen_generator::{
     generate_kitchen_layout, generate_wardrobe_layout, CornerStrategy, TallPlacement,
     WardrobeDoorMode,
@@ -377,29 +378,29 @@ fn int_stepper(ui: &mut egui::Ui, pal: &WinPalette, val: &mut i32, min: i32, max
 
 fn door_style_label(s: DoorStyle) -> &'static str {
     match s {
-        DoorStyle::Overlay => "Bindirme",
-        DoorStyle::Inset => "İçeriden (Gömme)",
-        DoorStyle::Sliding => "Sürgü",
+        DoorStyle::Overlay => tr("Bindirme", "Overlay"),
+        DoorStyle::Inset => tr("İçeriden (Gömme)", "Inset"),
+        DoorStyle::Sliding => tr("Sürgü", "Sliding"),
     }
 }
 
 fn door_swing_label(s: DoorSwing) -> &'static str {
     match s {
-        DoorSwing::Double => "Çift / Çoklu Kapak",
-        DoorSwing::Left => "Sola Açılır",
-        DoorSwing::Right => "Sağa Açılır",
-        DoorSwing::Lift => "Yukarı Kalkar",
-        DoorSwing::Sliding => "Sürgü",
+        DoorSwing::Double => tr("Çift / Çoklu Kapak", "Double / Multi Door"),
+        DoorSwing::Left => tr("Sola Açılır", "Left Hinged"),
+        DoorSwing::Right => tr("Sağa Açılır", "Right Hinged"),
+        DoorSwing::Lift => tr("Yukarı Kalkar", "Lift-Up"),
+        DoorSwing::Sliding => tr("Sürgü", "Sliding"),
     }
 }
 
 fn end_panel_short_badge(m: EndPanelMode) -> &'static str {
     match m {
-        EndPanelMode::None => "Yok",
-        EndPanelMode::FrontMatch => "Kapak 18mm",
-        EndPanelMode::FullToFloor => "Yere Kadar",
+        EndPanelMode::None => tr("Yok", "None"),
+        EndPanelMode::FrontMatch => tr("Kapak 18mm", "Front 18mm"),
+        EndPanelMode::FullToFloor => tr("Yere Kadar", "To Floor"),
         EndPanelMode::ShakerMatch => "Shaker",
-        EndPanelMode::GlassSide => "Camlı",
+        EndPanelMode::GlassSide => tr("Camlı", "Glass"),
     }
 }
 
@@ -443,7 +444,14 @@ fn render_material_swatch_combo(
     let cur = materials.iter().find(|m| m.id == *current_id);
     let cur_text = cur
         .map(|m| format!("{}: {} ({:.0}mm)", label_prefix, m.name, m.thickness))
-        .unwrap_or_else(|| format!("{}: ! Eksik ({})", label_prefix, current_id));
+        .unwrap_or_else(|| {
+            format!(
+                "{}: ! {} ({})",
+                label_prefix,
+                tr("Eksik", "Missing"),
+                current_id
+            )
+        });
 
     egui::ComboBox::from_id_salt(id_salt)
         .width((ui.available_width() - 2.0).clamp(110.0, 250.0))
@@ -473,9 +481,9 @@ fn render_material_swatch_combo(
                     );
                     let grain_tag = if m.has_grain { "↑↓" } else { "•" };
                     let stock_tag = if m.stock_qty <= 0.0 {
-                        "Stok:0!"
+                        tr("Stok:0!", "Stock:0!")
                     } else if m.stock_qty < 5.0 {
-                        "Az"
+                        tr("Az", "Low")
                     } else {
                         "OK"
                     };
@@ -507,7 +515,7 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                 ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
 
                 // Group 1: Oda Şablonu
-                win_ribbon_group(ui, &pal, "Oda Şablonu", |ui| {
+                win_ribbon_group(ui, &pal, tr("Oda Şablonu", "Room Template"), |ui| {
                     for (sh, lbl) in [
                         (RoomShape::I, "I"),
                         (RoomShape::L, "L"),
@@ -521,19 +529,31 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                         .stroke(Stroke::new(1.0_f32, pal.border))
                         .corner_radius(CornerRadius::same(3))
                         .min_size(Vec2::new(26.0, 22.0));
+                        let tip = if is_en() {
+                            format!("Apply {} Room Template", lbl)
+                        } else {
+                            format!("{} Oda Şablonu Uygula", lbl)
+                        };
                         if ui
                             .add(btn)
-                            .on_hover_text(format!("{} Oda Şablonu Uygula", lbl))
+                            .on_hover_text(tip)
                             .clicked()
                         {
-                            st.push_undo_named(format!("Oda Şablonu: {}", lbl));
+                            st.push_undo_named(format!("{}: {}", tr("Oda Şablonu", "Room Template"), lbl));
                             if let Some(p) = st.active_project_mut() {
                                 let (w, d, h) = (p.design.width, p.design.depth, p.design.height);
                                 create_room_template(&mut p.design, sh, w, d, h);
                             }
                             st.gen_preview = None;
                             st.save_active_project();
-                            st.notify(format!("Oda şablonu uygulandı: {}", lbl), now);
+                            st.notify(
+                                if is_en() {
+                                    format!("Room template applied: {}", lbl)
+                                } else {
+                                    format!("Oda şablonu uygulandı: {}", lbl)
+                                },
+                                now,
+                            );
                         }
                     }
                 });
@@ -541,17 +561,19 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                 win_ribbon_separator(ui, &pal);
 
                 // Group 2: Düzenle (Undo / Redo / Collision)
-                win_ribbon_group(ui, &pal, "Düzenle", |ui| {
+                win_ribbon_group(ui, &pal, tr("Düzenle", "Edit"), |ui| {
                     let undo_tip = st
                         .undo_stack
                         .last()
-                        .map(|e| format!("Geri Al: {} (Ctrl+Z)", e.label))
-                        .unwrap_or_else(|| "Geri alınacak işlem yok".into());
-                    let undo_btn = egui::Button::new(egui::RichText::new("← Geri Al").size(11.5).color(pal.text_primary))
-                        .fill(pal.btn_bg)
-                        .stroke(Stroke::new(1.0_f32, pal.border))
-                        .corner_radius(CornerRadius::same(3))
-                        .min_size(Vec2::new(58.0, 22.0));
+                        .map(|e| format!("{}: {} (Ctrl+Z)", tr("Geri Al", "Undo"), e.label))
+                        .unwrap_or_else(|| tr("Geri alınacak işlem yok", "Nothing to undo").into());
+                    let undo_btn = egui::Button::new(
+                        egui::RichText::new(tr("← Geri Al", "← Undo")).size(11.5).color(pal.text_primary),
+                    )
+                    .fill(pal.btn_bg)
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .corner_radius(CornerRadius::same(3))
+                    .min_size(Vec2::new(58.0, 22.0));
                     if ui
                         .add_enabled(!st.undo_stack.is_empty(), undo_btn)
                         .on_hover_text(undo_tip)
@@ -559,14 +581,16 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                     {
                         st.undo(now);
                     }
-                    let redo_btn = egui::Button::new(egui::RichText::new("Yinele →").size(11.5).color(pal.text_primary))
-                        .fill(pal.btn_bg)
-                        .stroke(Stroke::new(1.0_f32, pal.border))
-                        .corner_radius(CornerRadius::same(3))
-                        .min_size(Vec2::new(56.0, 22.0));
+                    let redo_btn = egui::Button::new(
+                        egui::RichText::new(tr("Yinele →", "Redo →")).size(11.5).color(pal.text_primary),
+                    )
+                    .fill(pal.btn_bg)
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .corner_radius(CornerRadius::same(3))
+                    .min_size(Vec2::new(56.0, 22.0));
                     if ui
                         .add_enabled(!st.redo_stack.is_empty(), redo_btn)
-                        .on_hover_text("İleri Al (Ctrl+Y)")
+                        .on_hover_text(tr("İleri Al (Ctrl+Y)", "Redo (Ctrl+Y)"))
                         .clicked()
                     {
                         st.redo(now);
@@ -577,9 +601,11 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                         if ui
                             .checkbox(
                                 &mut col_on,
-                                egui::RichText::new("Kilit").size(11.5).color(pal.text_primary),
+                                egui::RichText::new(tr("Çarpışma Kilidi", "Clash Lock"))
+                                    .size(11.5)
+                                    .color(pal.text_primary),
                             )
-                            .on_hover_text("Katı çarpışma kilidi")
+                            .on_hover_text(tr("Katı çarpışma kilidi", "Solid collision lock"))
                             .changed()
                         {
                             p.design.collision_enabled = col_on;
@@ -590,9 +616,9 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                         st.save_active_project();
                         st.notify(
                             if col_on {
-                                "Katı çarpışma kilidi AKTİF."
+                                tr("Katı çarpışma kilidi AKTİF.", "Solid clash lock ACTIVE.")
                             } else {
-                                "Çarpışma kilidi kapatıldı."
+                                tr("Çarpışma kilidi kapatıldı.", "Clash lock disabled.")
                             },
                             now,
                         );
@@ -602,10 +628,10 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                 win_ribbon_separator(ui, &pal);
 
                 // Group 3: Tasarım Araçları
-                win_ribbon_group(ui, &pal, "Tasarım Araçları", |ui| {
+                win_ribbon_group(ui, &pal, tr("Tasarım Araçları", "Design Tools"), |ui| {
                     let custom_active = st.left_tab == 1;
                     let custom_btn = egui::Button::new(
-                        egui::RichText::new("+ Özel Dolap")
+                        egui::RichText::new(tr("+ Özel Dolap", "+ Custom Cab."))
                             .strong()
                             .size(11.5)
                             .color(if custom_active { pal.text_on_accent } else { pal.accent }),
@@ -616,7 +642,10 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                     .min_size(Vec2::new(82.0, 22.0));
                     if ui
                         .add(custom_btn)
-                        .on_hover_text("Özel Parametrik Dolap Tasarımcısı (kapak, cam raf, yan kapama...)")
+                        .on_hover_text(tr(
+                            "Özel Parametrik Dolap Tasarımcısı (kapak, cam raf, yan kapama...)",
+                            "Custom Parametric Cabinet Builder (doors, glass shelves, end panels...)",
+                        ))
                         .clicked()
                     {
                         st.left_tab = 1;
@@ -624,7 +653,7 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
 
                     let auto_active = st.left_tab == 2;
                     let auto_btn = egui::Button::new(
-                        egui::RichText::new("Oto Yerleşim")
+                        egui::RichText::new(tr("Oto Yerleşim", "Auto-Layout"))
                             .size(11.5)
                             .color(if auto_active { pal.accent } else { pal.text_primary }),
                     )
@@ -634,14 +663,17 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                     .min_size(Vec2::new(82.0, 22.0));
                     if ui
                         .add(auto_btn)
-                        .on_hover_text("Otomatik Mutfak ve Gardırop / Giyinme Odası Yerleşimi")
+                        .on_hover_text(tr(
+                            "Otomatik Mutfak ve Gardırop / Giyinme Odası Yerleşimi",
+                            "Automatic Kitchen & Wardrobe / Dressing Room Layout",
+                        ))
                         .clicked()
                     {
                         st.left_tab = 2;
                     }
 
                     let style_btn = egui::Button::new(
-                        egui::RichText::new("Stil Giydir")
+                        egui::RichText::new(tr("Stil Giydir", "Apply Style"))
                             .size(11.5)
                             .color(if st.show_dress_modal { pal.accent } else { pal.text_primary }),
                     )
@@ -660,8 +692,13 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                 win_ribbon_separator(ui, &pal);
 
                 // Group 4: Görünüm Düzeni
-                win_ribbon_group(ui, &pal, "Görünüm Düzeni", |ui| {
-                    for (m, lbl) in [(0, "3D"), (1, "3D+2D"), (2, "2D Plan"), (3, "2D Cephe")] {
+                win_ribbon_group(ui, &pal, tr("Görünüm Düzeni", "Viewport Layout"), |ui| {
+                    for (m, lbl) in [
+                        (0, tr("Tam 3D", "Full 3D")),
+                        (1, "3D + 2D"),
+                        (2, tr("Tam 2D", "Full 2D")),
+                        (3, tr("2D Cephe", "2D Elevation")),
+                    ] {
                         let active = st.view_mode == m;
                         let btn = egui::Button::new(
                             egui::RichText::new(lbl)
@@ -709,19 +746,23 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
             let panel_inner_w = ui.available_width();
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             let left_title = match st.left_tab {
-                0 => "Modül Kataloğu",
-                1 => "Özel Parametrik Dolap",
-                2 => "Otomatik Yerleşim",
-                3 => "Oda & Tesisat",
-                4 => "Sahne Ağacı",
-                _ => "İşlem Geçmişi",
+                0 => tr("Modül Kataloğu", "Module Catalog"),
+                1 => tr("Özel Parametrik Dolap", "Custom Parametric Cabinet"),
+                2 => tr("Otomatik Yerleşim", "Auto-Layout"),
+                3 => tr("Oda & Tesisat", "Room & MEP"),
+                4 => tr("Sahne Ağacı", "Scene Tree"),
+                _ => tr("İşlem Geçmişi", "History"),
             };
             win_panel_header(ui, &pal, left_title, |ui| {
                 if let Some(p) = st.active_project() {
                     ui.label(
-                        egui::RichText::new(format!("{} modül", p.design.cabinets.len()))
-                            .size(10.5)
-                            .color(pal.text_muted),
+                        egui::RichText::new(format!(
+                            "{} {}",
+                            p.design.cabinets.len(),
+                            tr("modül", "modules")
+                        ))
+                        .size(10.5)
+                        .color(pal.text_muted),
                     );
                 }
             });
@@ -733,18 +774,18 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let hist_lbl = if st.undo_stack.is_empty() {
-                        "Geçmiş".to_string()
+                        tr("Geçmiş", "History").to_string()
                     } else {
-                        format!("Geçmiş ({})", st.undo_stack.len())
+                        format!("{} ({})", tr("Geçmiş", "History"), st.undo_stack.len())
                     };
                     let row1: [(usize, &str, bool); 3] = [
-                        (0, "Modüller", false),
-                        (1, "Özel Dolap", true),
-                        (2, "Oto", false),
+                        (0, tr("Katalog", "Catalog"), false),
+                        (1, tr("Özel", "Custom"), true),
+                        (2, tr("Oto", "Auto"), false),
                     ];
                     let row2: [(usize, String, bool); 3] = [
-                        (3, "Oda".into(), false),
-                        (4, "Sahne".into(), false),
+                        (3, tr("Oda", "Room").into(), false),
+                        (4, tr("Sahne", "Scene").into(), false),
                         (5, hist_lbl, false),
                     ];
                     ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
@@ -794,13 +835,17 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
         .width_range(286.0..=460.0)
         .frame(dock_frame)
         .show_inside(ui, |ui| {
-            win_panel_header(ui, &pal, "Özellikler", |ui| {
+            win_panel_header(ui, &pal, tr("Özellikler", "Properties"), |ui| {
                 if !st.material_diagnostics.is_empty() {
                     let warn_btn = egui::Button::new(
-                        egui::RichText::new(format!("! {} Malz.", st.material_diagnostics.len()))
-                            .size(10.5)
-                            .strong()
-                            .color(pal.warning),
+                        egui::RichText::new(format!(
+                            "! {} {}",
+                            st.material_diagnostics.len(),
+                            tr("Malz.", "Mat.")
+                        ))
+                        .size(10.5)
+                        .strong()
+                        .color(pal.warning),
                     )
                     .fill(pal.info_bg)
                     .stroke(Stroke::new(1.0_f32, pal.info_border))
@@ -821,15 +866,20 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                             Selection::Fixture(id) => render_fixture_inspector(ui, &pal, st, &id, now),
                             Selection::Structure(id) => render_structure_inspector(ui, &pal, st, &id, now),
                             Selection::None => {
-                                win_group_box(ui, &pal, "Hızlı Başlangıç", |ui| {
+                                win_group_box(ui, &pal, tr("Hızlı Başlangıç", "Quick Start"), |ui| {
                                     ui.label(
-                                        egui::RichText::new(
-                                            "• Sol panelden Özel Dolap sekmesiyle istediğiniz kapak, cam raf ve yan kapamalı dolabı oluşturun.\n\
+                                        egui::RichText::new(tr(
+                                            "• Sol panelden Özel sekmesiyle istediğiniz kapak, cam raf ve yan kapamalı dolabı oluşturun.\n\
                                              • 3D veya 2D'de herhangi bir dolaba sağ tıklayıp kapak, raf ve yan kapamaları anında düzenleyin.\n\
                                              • 2D Plan boş alanda sürükleyerek çoklu seçim yapın.\n\
                                              • Seçili dolabın kenar tutamacından sürükleyip canlı boyutlandırın.\n\
                                              • Oto Yerleşim sekmesinden kural tabanlı otomatik mutfak veya gardırop üretin.",
-                                        )
+                                            "• Use the Custom tab on the left to build any cabinet with doors, glass shelves, and end panels.\n\
+                                             • Right-click any cabinet in 3D or 2D to quickly edit doors, shelves, and end panels.\n\
+                                             • Drag across empty space in 2D Plan to marquee multi-select cabinets.\n\
+                                             • Drag the side handles of a selected cabinet to resize it live.\n\
+                                             • Use Auto-Layout to generate rule-based kitchens or wardrobes.",
+                                        ))
                                         .size(11.5)
                                         .color(pal.text_muted),
                                     );
@@ -838,10 +888,13 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                                         .add_sized(
                                             [ui.available_width(), 28.0],
                                             egui::Button::new(
-                                                egui::RichText::new("+ Özel Dolap Tasarımcısını Aç")
-                                                    .strong()
-                                                    .size(12.0)
-                                                    .color(pal.text_on_accent),
+                                                egui::RichText::new(tr(
+                                                    "+ Özel Dolap Tasarımcısını Aç",
+                                                    "+ Open Custom Cabinet Builder",
+                                                ))
+                                                .strong()
+                                                .size(12.0)
+                                                .color(pal.text_on_accent),
                                             )
                                             .fill(pal.accent)
                                             .stroke(Stroke::new(1.0_f32, pal.accent))
@@ -969,7 +1022,7 @@ fn render_style_inheritance_badge(
             .inner_margin(Margin::symmetric(5, 1))
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(format!("Miras ({})", tier_label))
+                    egui::RichText::new(format!("{} ({})", tr("Miras", "Inherit"), tier_label))
                         .size(9.5)
                         .color(pal.text_muted),
                 );
@@ -984,7 +1037,7 @@ fn render_style_inheritance_badge(
                 .inner_margin(Margin::symmetric(5, 1))
                 .show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new("Özel")
+                        egui::RichText::new(tr("Özel", "Custom"))
                             .size(9.5)
                             .strong()
                             .color(pal.warning),
@@ -1059,7 +1112,7 @@ fn render_edge_banding_preview_widget(
         painter.text(
             Pos2::new(door_rect.center().x, rect.top() + 9.0),
             egui::Align2::CENTER_CENTER,
-            "Kapak 4K",
+            tr("Kapak 4K", "Front 4E"),
             FontId::proportional(9.0),
             pal.text_muted,
         );
@@ -1087,7 +1140,7 @@ fn render_edge_banding_preview_widget(
         painter.text(
             Pos2::new(body_rect.center().x, rect.top() + 9.0),
             egui::Align2::CENTER_CENTER,
-            "Gövde Ön",
+            tr("Gövde Ön", "Body Fr."),
             FontId::proportional(9.0),
             pal.text_muted,
         );
@@ -1099,10 +1152,17 @@ fn render_edge_banding_preview_widget(
             pal.cad_ink,
         );
 
-        resp.on_hover_text(format!(
-            "Kapak (4 Kenar): {:.1} mm\nGövde (Ön Kenar): {:.1} mm\nMavi: 0.4mm | Amber: >=0.8mm",
-            *front_band, *body_band
-        ));
+        resp.on_hover_text(if is_en() {
+            format!(
+                "Front (4 Edges): {:.1} mm\nBody (Front Edge): {:.1} mm\nBlue: 0.4mm | Amber: >=0.8mm",
+                *front_band, *body_band
+            )
+        } else {
+            format!(
+                "Kapak (4 Kenar): {:.1} mm\nGövde (Ön Kenar): {:.1} mm\nMavi: 0.4mm | Amber: >=0.8mm",
+                *front_band, *body_band
+            )
+        });
 
         // Right: Editable DragValues & quick presets
         ui.vertical(|ui| {
@@ -1111,7 +1171,11 @@ fn render_edge_banding_preview_widget(
                 .num_columns(2)
                 .spacing([6.0, 4.0])
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new("Kapak (4K):").size(11.0).color(pal.text_primary));
+                    ui.label(
+                        egui::RichText::new(tr("Kapak (4K):", "Front (4E):"))
+                            .size(11.0)
+                            .color(pal.text_primary),
+                    );
                     let r1 = ui.add(
                         egui::DragValue::new(front_band)
                             .range(0.0..=3.0)
@@ -1126,7 +1190,11 @@ fn render_edge_banding_preview_widget(
                     drag_stopped |= r1.drag_stopped();
                     ui.end_row();
 
-                    ui.label(egui::RichText::new("Gövde (Ön):").size(11.0).color(pal.text_primary));
+                    ui.label(
+                        egui::RichText::new(tr("Gövde (Ön):", "Body (Fr.):"))
+                            .size(11.0)
+                            .color(pal.text_primary),
+                    );
                     let r2 = ui.add(
                         egui::DragValue::new(body_band)
                             .range(0.0..=3.0)
@@ -1150,8 +1218,13 @@ fn render_edge_banding_preview_widget(
                     (2.0_f32, 0.8_f32, "2.0"),
                 ] {
                     let active = (*front_band - f_mm).abs() < 0.05;
+                    let tip = if is_en() {
+                        format!("Front {:.1}mm / Body {:.1}mm", f_mm, b_mm)
+                    } else {
+                        format!("Kapak {:.1}mm / Gövde {:.1}mm", f_mm, b_mm)
+                    };
                     if win_choice_button(ui, pal, lbl, active, false)
-                        .on_hover_text(format!("Kapak {:.1}mm / Gövde {:.1}mm", f_mm, b_mm))
+                        .on_hover_text(tip)
                         .clicked()
                     {
                         *front_band = f_mm;
@@ -1188,7 +1261,7 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
                 ui.label(
-                    egui::RichText::new("Katman / Stil Giydirme:")
+                    egui::RichText::new(tr("Katman / Stil Giydirme:", "Tier / Style Finishes:"))
                         .strong()
                         .size(11.5)
                         .color(pal.text_primary),
@@ -1201,8 +1274,8 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 }
                 ui.separator();
                 let cur_tier = st.style_tier;
-                if ui.small_button("Modern Antrasit").clicked() {
-                    st.push_undo_named("Tema: Modern Antrasit");
+                if ui.small_button(tr("Modern Antrasit", "Modern Anthracite")).clicked() {
+                    st.push_undo_named(tr("Tema: Modern Antrasit", "Theme: Modern Anthracite"));
                     if let Some(p) = st.active_project_mut() {
                         if cur_tier == StyleTier::Global {
                             apply_global_style(&mut p.design, Some("mat_beyaz_sunta"), Some("mat_antrasit_mdf"), Some("band_antrasit_08"), Some(DoorProfile::Flat), Some(HandleStyle::Bar160), Some([212, 208, 200, 255]), Some(3200.0));
@@ -1213,10 +1286,17 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         }
                     }
                     st.save_active_project();
-                    st.notify(format!("{} -> Modern Antrasit uygulandı.", cur_tier.label()), now);
+                    st.notify(
+                        if is_en() {
+                            format!("{} -> Modern Anthracite applied.", cur_tier.label())
+                        } else {
+                            format!("{} -> Modern Antrasit uygulandı.", cur_tier.label())
+                        },
+                        now,
+                    );
                 }
-                if ui.small_button("Shaker Beyaz").clicked() {
-                    st.push_undo_named("Tema: Shaker Beyaz");
+                if ui.small_button(tr("Shaker Beyaz", "Shaker White")).clicked() {
+                    st.push_undo_named(tr("Tema: Shaker Beyaz", "Theme: Shaker White"));
                     if let Some(p) = st.active_project_mut() {
                         if cur_tier == StyleTier::Global {
                             apply_global_style(&mut p.design, Some("mat_beyaz_sunta"), Some("mat_beyaz_sunta"), Some("band_beyaz_04"), Some(DoorProfile::Shaker), Some(HandleStyle::Knob), Some([68, 72, 80, 255]), Some(3900.0));
@@ -1227,10 +1307,17 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         }
                     }
                     st.save_active_project();
-                    st.notify(format!("{} -> Shaker Beyaz uygulandı.", cur_tier.label()), now);
+                    st.notify(
+                        if is_en() {
+                            format!("{} -> Shaker White applied.", cur_tier.label())
+                        } else {
+                            format!("{} -> Shaker Beyaz uygulandı.", cur_tier.label())
+                        },
+                        now,
+                    );
                 }
-                if ui.small_button("Gola Meşe").clicked() {
-                    st.push_undo_named("Tema: Gola Meşe");
+                if ui.small_button(tr("Gola Meşe", "Gola Oak")).clicked() {
+                    st.push_undo_named(tr("Tema: Gola Meşe", "Theme: Gola Oak"));
                     if let Some(p) = st.active_project_mut() {
                         if cur_tier == StyleTier::Global {
                             apply_global_style(&mut p.design, Some("mat_beyaz_sunta"), Some("mat_mese_mdf"), Some("band_mese_08"), Some(DoorProfile::Gola), Some(HandleStyle::Gola), Some([232, 230, 224, 255]), Some(4400.0));
@@ -1241,15 +1328,29 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         }
                     }
                     st.save_active_project();
-                    st.notify(format!("{} -> Gola Meşe uygulandı.", cur_tier.label()), now);
+                    st.notify(
+                        if is_en() {
+                            format!("{} -> Gola Oak applied.", cur_tier.label())
+                        } else {
+                            format!("{} -> Gola Meşe uygulandı.", cur_tier.label())
+                        },
+                        now,
+                    );
                 }
                 if has_tier_override
                     && ui
-                        .small_button("← Katmanı Sıfırla")
-                        .on_hover_text("Bu katmanın özel stilini kaldırıp Genel Stil'e döndürür")
+                        .small_button(tr("← Katmanı Sıfırla", "← Reset Tier"))
+                        .on_hover_text(tr(
+                            "Bu katmanın özel stilini kaldırıp Genel Stil'e döndürür",
+                            "Clears this tier's override and resets it to Global Style",
+                        ))
                         .clicked()
                 {
-                    st.push_undo_named(format!("{} Stili Sıfırlandı", cur_tier.label()));
+                    st.push_undo_named(format!(
+                        "{} {}",
+                        cur_tier.label(),
+                        tr("Stili Sıfırlandı", "Style Reset")
+                    ));
                     if let Some(p) = st.active_project_mut() {
                         match cur_tier {
                             StyleTier::Base => p.design.style_palette.base = None,
@@ -1269,10 +1370,17 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         );
                     }
                     st.save_active_project();
-                    st.notify(format!("{} Genel Stil'e sıfırlandı.", cur_tier.label()), now);
+                    st.notify(
+                        if is_en() {
+                            format!("{} reset to Global Style.", cur_tier.label())
+                        } else {
+                            format!("{} Genel Stil'e sıfırlandı.", cur_tier.label())
+                        },
+                        now,
+                    );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Kapat").clicked() {
+                    if ui.small_button(tr("Kapat", "Close")).clicked() {
                         st.show_dress_modal = false;
                     }
                 });
@@ -1283,9 +1391,13 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
                 ui.label(
-                    egui::RichText::new(format!("{} Kapak Rengi:", cur_tier.label()))
-                        .size(11.0)
-                        .color(pal.text_muted),
+                    egui::RichText::new(format!(
+                        "{} {}:",
+                        cur_tier.label(),
+                        tr("Kapak Rengi", "Front Color")
+                    ))
+                    .size(11.0)
+                    .color(pal.text_muted),
                 );
                 for m in mats.iter().filter(|x| x.thickness >= 16.0 && x.category != "arkalik") {
                     let sw_col = Color32::from_rgba_unmultiplied(m.color[0], m.color[1], m.color[2], 255);
@@ -1312,7 +1424,12 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         .interact(Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if resp.clicked() {
-                        st.push_undo_named(format!("{} Kapak: {}", cur_tier.label(), m.name));
+                        st.push_undo_named(format!(
+                            "{} {}: {}",
+                            cur_tier.label(),
+                            tr("Kapak", "Front"),
+                            m.name
+                        ));
                         let n = st
                             .active_project_mut()
                             .map(|p| {
@@ -1330,7 +1447,14 @@ fn render_finishes_tier_bar(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             })
                             .unwrap_or(0);
                         st.save_active_project();
-                        st.notify(format!("{} modülün kapak malzemesi güncellendi: {}", n, m.name), now);
+                        st.notify(
+                            if is_en() {
+                                format!("Updated front material for {} modules: {}", n, m.name)
+                            } else {
+                                format!("{} modülün kapak malzemesi güncellendi: {}", n, m.name)
+                            },
+                            now,
+                        );
                     }
                 }
             });
@@ -1350,22 +1474,28 @@ fn render_material_reconciliation_drawer(ui: &mut egui::Ui, pal: &WinPalette, st
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("! Malzeme & Stok Çözümleme")
-                        .strong()
-                        .size(12.0)
-                        .color(pal.warning),
+                    egui::RichText::new(tr(
+                        "! Malzeme & Stok Çözümleme",
+                        "! Material & Stock Reconciliation",
+                    ))
+                    .strong()
+                    .size(12.0)
+                    .color(pal.warning),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Kapat").clicked() {
+                    if ui.small_button(tr("Kapat", "Close")).clicked() {
                         st.show_material_drawer = false;
                     }
                 });
             });
             if diags.is_empty() {
                 ui.label(
-                    egui::RichText::new("Tüm malzemeler stok kataloğu ile eşleşiyor (OK)")
-                        .strong()
-                        .color(pal.success),
+                    egui::RichText::new(tr(
+                        "Tüm malzemeler stok kataloğu ile eşleşiyor (OK)",
+                        "All materials match stock catalog (OK)",
+                    ))
+                    .strong()
+                    .color(pal.success),
                 );
                 return;
             }
@@ -1373,35 +1503,41 @@ fn render_material_reconciliation_drawer(ui: &mut egui::Ui, pal: &WinPalette, st
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
                     let (badge, col) = match &d.status {
-                        MaterialStatus::Unmapped { .. } => ("KATALOGDA YOK", pal.danger),
+                        MaterialStatus::Unmapped { .. } => (tr("KATALOGDA YOK", "UNMAPPED"), pal.danger),
                         MaterialStatus::OutOfStock { required_sheets, .. } => {
                             let _ = required_sheets;
-                            ("STOK TÜKENDİ", pal.danger)
+                            (tr("STOK TÜKENDİ", "OUT OF STOCK"), pal.danger)
                         }
-                        MaterialStatus::LowStock { .. } => ("DÜŞÜK STOK", pal.warning),
+                        MaterialStatus::LowStock { .. } => (tr("DÜŞÜK STOK", "LOW STOCK"), pal.warning),
                         MaterialStatus::Ok => ("OK", pal.success),
                     };
                     ui.label(egui::RichText::new(format!("[{}]", badge)).strong().size(11.0).color(col));
                     ui.label(egui::RichText::new(&d.display_name).strong().color(pal.text_primary));
                     ui.label(
                         egui::RichText::new(format!(
-                            "({} modül · {} parça)",
+                            "({} {} · {} {})",
                             d.affected_cabinet_ids.len(),
-                            d.affected_part_count
+                            tr("modül", "modules"),
+                            d.affected_part_count,
+                            tr("parça", "parts")
                         ))
                         .color(pal.text_muted),
                     );
-                    if !d.affected_cabinet_ids.is_empty() && ui.small_button("Modülleri Seç").clicked() {
+                    if !d.affected_cabinet_ids.is_empty()
+                        && ui.small_button(tr("Modülleri Seç", "Select Modules")).clicked()
+                    {
                         st.set_cabinet_selection(d.affected_cabinet_ids.clone());
                     }
                     // 1-click Create Stock SKU for unmapped material
                     if matches!(d.status, MaterialStatus::Unmapped { .. })
-                        && ui.small_button("+ Yeni Stok Kartı Oluştur").clicked()
+                        && ui
+                            .small_button(tr("+ Yeni Stok Kartı Oluştur", "+ Create Stock SKU"))
+                            .clicked()
                     {
                         let new_mat = MaterialItem {
                             id: d.material_id.clone(),
                             code: d.material_id.to_uppercase(),
-                            name: format!("Özel Plaka ({})", d.material_id),
+                            name: format!("{} ({})", tr("Özel Plaka", "Custom Sheet"), d.material_id),
                             category: "mdflam".into(),
                             thickness: 18.0,
                             sheet_width: 2100.0,
@@ -1416,38 +1552,76 @@ fn render_material_reconciliation_drawer(ui: &mut egui::Ui, pal: &WinPalette, st
                         st.db.upsert_material(&new_mat);
                         st.mark_dirty();
                         st.ensure_bundle();
-                        st.notify(format!("Yeni stok kartı oluşturuldu: {}", new_mat.name), now);
+                        st.notify(
+                            if is_en() {
+                                format!("New stock SKU created: {}", new_mat.name)
+                            } else {
+                                format!("Yeni stok kartı oluşturuldu: {}", new_mat.name)
+                            },
+                            now,
+                        );
                     }
                     // 1-click Restock (+10 sheets) for Low/OutOfStock
                     if matches!(d.status, MaterialStatus::OutOfStock { .. } | MaterialStatus::LowStock { .. })
-                        && ui.small_button("+10 Plaka Stok Ekle").clicked()
+                        && ui
+                            .small_button(tr("+10 Plaka Stok Ekle", "+10 Sheets Stock"))
+                            .clicked()
                     {
                         if let Some(mut m) = mats.iter().find(|x| x.id == d.material_id).cloned() {
                             m.stock_qty += 10.0;
                             st.db.upsert_material(&m);
                             st.mark_dirty();
                             st.ensure_bundle();
-                            st.notify(format!("{} stoğu +10 plaka artırıldı.", m.name), now);
+                            st.notify(
+                                if is_en() {
+                                    format!("Added +10 sheets to {} stock.", m.name)
+                                } else {
+                                    format!("{} stoğu +10 plaka artırıldı.", m.name)
+                                },
+                                now,
+                            );
                         }
                     }
                 });
                 // Ranked 1-click Remap suggestions
                 if !d.suggested_replacements.is_empty() {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new("Önerilen Değişim:").size(11.0).color(pal.text_muted));
+                        ui.label(
+                            egui::RichText::new(tr("Önerilen Değişim:", "Suggested Remap:"))
+                                .size(11.0)
+                                .color(pal.text_muted),
+                        );
                         for rep_id in &d.suggested_replacements {
                             if let Some(rm) = mats.iter().find(|x| &x.id == rep_id) {
                                 if ui
-                                    .small_button(format!("→ {} ({:.0}mm · Stok:{:.0})", rm.name, rm.thickness, rm.stock_qty))
+                                    .small_button(format!(
+                                        "→ {} ({:.0}mm · {}:{:.0})",
+                                        rm.name,
+                                        rm.thickness,
+                                        tr("Stok", "Stock"),
+                                        rm.stock_qty
+                                    ))
                                     .clicked()
                                 {
-                                    st.push_undo_named(format!("Malzeme Eşle: {} → {}", d.material_id, rm.name));
+                                    st.push_undo_named(format!(
+                                        "{}: {} → {}",
+                                        tr("Malzeme Eşle", "Remap Material"),
+                                        d.material_id,
+                                        rm.name
+                                    ));
                                     let updated = st
                                         .active_project_mut()
                                         .map(|p| remap_material_in_design(&mut p.design, &d.material_id, &rm.id))
                                         .unwrap_or(0);
                                     st.save_active_project();
-                                    st.notify(format!("{} referans '{}' ile eşlendi.", updated, rm.name), now);
+                                    st.notify(
+                                        if is_en() {
+                                            format!("{} references remapped to '{}'.", updated, rm.name)
+                                        } else {
+                                            format!("{} referans '{}' ile eşlendi.", updated, rm.name)
+                                        },
+                                        now,
+                                    );
                                 }
                             }
                         }
@@ -1921,10 +2095,11 @@ fn render_catalog_module_row(
 
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(format!(
-            "{}\n{} · {}\nSahneye eklemek için tıklayın",
+            "{}\n{} · {}\n{}",
             cat.label(),
             cat.short_spec(),
-            cat.group().label()
+            cat.group().label(),
+            tr("Sahneye eklemek için tıklayın", "Click to add to room")
         ))
 }
 
@@ -1939,14 +2114,17 @@ fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppStat
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(egui::RichText::new("Ara:").size(11.0).color(pal.text_muted));
+                ui.label(egui::RichText::new(tr("Ara:", "Find:")).size(11.0).color(pal.text_muted));
                 let has_query = !st.module_search.is_empty();
                 let edit_w = (ui.available_width() - if has_query { 22.0 } else { 4.0 }).max(80.0);
                 ui.add(
                     egui::TextEdit::singleline(&mut st.module_search)
                         .frame(false)
                         .desired_width(edit_w)
-                        .hint_text("Ara (evye, ada, gardırop, köşe...)"),
+                        .hint_text(tr(
+                            "Ara (evye, ada, gardırop, köşe...)",
+                            "Search (sink, island, wardrobe, corner...)",
+                        )),
                 );
                 if has_query
                     && ui
@@ -1955,7 +2133,7 @@ fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppStat
                                 .frame(false)
                                 .min_size(Vec2::new(18.0, 18.0)),
                         )
-                        .on_hover_text("Aramayı temizle")
+                        .on_hover_text(tr("Aramayı temizle", "Clear search"))
                         .clicked()
                 {
                     st.module_search.clear();
@@ -1980,9 +2158,9 @@ fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppStat
                 ui.horizontal(|ui| {
                     for dom in CatalogDomain::ALL {
                         let short_lbl = match dom {
-                            CatalogDomain::Kitchen => "Mutfak",
-                            CatalogDomain::Wardrobe => "Gardırop",
-                            CatalogDomain::LivingOther => "Diğer",
+                            CatalogDomain::Kitchen => tr("Mutfak", "Kitchen"),
+                            CatalogDomain::Wardrobe => tr("Gardırop", "Wardrobe"),
+                            CatalogDomain::LivingOther => tr("Diğer", "Other"),
                         };
                         let active = st.catalog_domain == dom;
                         let resp = win_tab_button(ui, pal, short_lbl, active, false, tab_w, 24.0)
@@ -2027,12 +2205,12 @@ fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppStat
         ui.add_space(10.0);
         ui.vertical_centered(|ui| {
             ui.label(
-                egui::RichText::new("Eşleşen modül bulunamadı.")
+                egui::RichText::new(tr("Eşleşen modül bulunamadı.", "No matching modules found."))
                     .size(11.5)
                     .color(pal.text_muted),
             );
             ui.add_space(4.0);
-            if ui.small_button("Aramayı Temizle").clicked() {
+            if ui.small_button(tr("Aramayı Temizle", "Clear Search")).clicked() {
                 st.module_search.clear();
             }
         });
@@ -2080,7 +2258,7 @@ fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppStat
 
     if let Some(cat) = picked_cat {
         st.module_group = cat.group();
-        st.push_undo_named(format!("Eklendi: {}", cat.label()));
+        st.push_undo_named(format!("{}: {}", tr("Eklendi", "Added"), cat.label()));
         let new_id = gen_id("cab");
         let mut placed_corner_angle: Option<f32> = None;
         let mut aligned_to_hob = false;
@@ -2141,13 +2319,31 @@ fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppStat
         st.save_active_project();
         if let Some(ang) = placed_corner_angle {
             st.notify(
-                format!("{} otomatik duvar köşesine yerleştirildi ({:.1}°).", cat.label(), ang),
+                if is_en() {
+                    format!("{} auto-placed in wall corner ({:.1}°).", cat.label(), ang)
+                } else {
+                    format!("{} otomatik duvar köşesine yerleştirildi ({:.1}°).", cat.label(), ang)
+                },
                 now,
             );
         } else if aligned_to_hob {
-            st.notify(format!("{} ocağın üzerine otomatik hizalandı.", cat.label()), now);
+            st.notify(
+                if is_en() {
+                    format!("{} auto-aligned above hob.", cat.label())
+                } else {
+                    format!("{} ocağın üzerine otomatik hizalandı.", cat.label())
+                },
+                now,
+            );
         } else {
-            st.notify(format!("Modül eklendi: {}", cat.label()), now);
+            st.notify(
+                if is_en() {
+                    format!("Module added: {}", cat.label())
+                } else {
+                    format!("Modül eklendi: {}", cat.label())
+                },
+                now,
+            );
         }
     }
 }
@@ -2568,8 +2764,13 @@ fn render_custom_cabinet_preview(
                     stroke_col,
                 );
             };
-            draw_end_panel(draft.left_end_panel, origin_x, body_left, "SOL");
-            draw_end_panel(draft.right_end_panel, body_right, body_right + px_right_ep, "SAĞ");
+            draw_end_panel(draft.left_end_panel, origin_x, body_left, tr("SOL", "L"));
+            draw_end_panel(
+                draft.right_end_panel,
+                body_right,
+                body_right + px_right_ep,
+                tr("SAĞ", "R"),
+            );
 
             // Top dimension readout & summary tags
             let dim_txt = format!("{:.0} × {:.0} × {:.0} mm", draft.width, draft.height, draft.depth);
@@ -2580,20 +2781,23 @@ fn render_custom_cabinet_preview(
                 FontId::proportional(10.5),
                 pal.cad_ink,
             );
-            let mut tags = vec![format!("{}K", draft.door_count), format!("{}R", draft.shelf_count)];
+            let mut tags = vec![
+                format!("{}{}", draft.door_count, tr("K", "D")),
+                format!("{}{}", draft.shelf_count, tr("R", "S")),
+            ];
             if draft.drawer_count > 0 {
-                tags.push(format!("{}Ç", draft.drawer_count));
+                tags.push(format!("{}{}", draft.drawer_count, tr("Ç", "Dr")));
             }
             if draft.section_count > 1 {
-                tags.push(format!("{}B", draft.section_count));
+                tags.push(format!("{}{}", draft.section_count, tr("B", "Sec")));
             }
             if matches!(draft.shelf_mode, ShelfMaterialMode::ClearGlass | ShelfMaterialMode::SmokedGlass) {
-                tags.push("Cam".into());
+                tags.push(tr("Cam", "Glass").into());
             }
             let side_tag = match (draft.left_end_panel != EndPanelMode::None, draft.right_end_panel != EndPanelMode::None) {
-                (true, true) => Some("Sol+Sağ Yan"),
-                (true, false) => Some("Sol Yan"),
-                (false, true) => Some("Sağ Yan"),
+                (true, true) => Some(tr("Sol+Sağ Yan", "L+R End")),
+                (true, false) => Some(tr("Sol Yan", "L End")),
+                (false, true) => Some(tr("Sağ Yan", "R End")),
                 (false, false) => None,
             };
             if let Some(st_txt) = side_tag {
@@ -2613,14 +2817,14 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     let mats = st.db.materials.clone();
 
     // Quick-preset chips in Windows GroupBox
-    win_group_box(ui, pal, "Hızlı Şablonlar", |ui| {
+    win_group_box(ui, pal, tr("Hızlı Şablonlar", "Quick Presets"), |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
             for (idx, lbl) in [
-                (0usize, "3 Kapaklı 1 Raflı"),
-                (1usize, "Cam Raflı Vitrin"),
-                (2usize, "Yan Kapamalı Konsol"),
-                (3usize, "Açık Kitaplık"),
+                (0usize, tr("3 Kapaklı 1 Raflı", "3-Door 1-Shelf")),
+                (1usize, tr("Cam Raflı Vitrin", "Glass Shelf Vitrine")),
+                (2usize, tr("Yan Kapamalı Konsol", "End-Panel Console")),
+                (3usize, tr("Açık Kitaplık", "Open Bookshelf")),
             ] {
                 if ui
                     .add(
@@ -2647,8 +2851,14 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                 }
             }
             for (cat, lbl) in [
-                (CabinetCategory::HingedWardrobe, "3 Kapaklı Gardırop (1200×2400)"),
-                (CabinetCategory::DressingOpen, "Açık Giyinme (900×2400)"),
+                (
+                    CabinetCategory::HingedWardrobe,
+                    tr("3 Kapaklı Gardırop (1200×2400)", "3-Door Wardrobe (1200×2400)"),
+                ),
+                (
+                    CabinetCategory::DressingOpen,
+                    tr("Açık Giyinme (900×2400)", "Open Dressing (900×2400)"),
+                ),
             ] {
                 if ui
                     .add(
@@ -2679,7 +2889,7 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                 }
             }
             let hood_btn = egui::Button::new(
-                egui::RichText::new("Önden Ahşaplı Davlumbaz (600)")
+                egui::RichText::new(tr("Önden Ahşaplı Davlumbaz (600)", "Front Wood Hood (600)"))
                     .size(11.0)
                     .strong()
                     .color(pal.accent),
@@ -2689,14 +2899,18 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
             .corner_radius(CornerRadius::same(3));
             if ui
                 .add(hood_btn)
-                .on_hover_text(
+                .on_hover_text(tr(
                     "Önden ahşap alınlıklı, 2 bağlantı kayıtlı (yan gövdesiz) 600 mm davlumbazı tek tıkla sahneye ekler",
-                )
+                    "Adds a 600 mm front wood fascia range hood with 2 mounting rails (no side panels) in one click",
+                ))
                 .clicked()
             {
                 let bm = st.custom_builder.body_material_id.clone();
                 let fm = st.custom_builder.front_material_id.clone();
-                st.push_undo_named("Önden Ahşaplı Davlumbaz (600) Eklendi");
+                st.push_undo_named(tr(
+                    "Önden Ahşaplı Davlumbaz (600) Eklendi",
+                    "Added Front Wood Hood (600)",
+                ));
                 let new_id = gen_id("cab");
                 let mut aligned_to_hob = false;
                 if let Some(prj) = st.active_project_mut() {
@@ -2712,7 +2926,7 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                         "mat_arkalik_8",
                         "band_antrasit_08",
                     );
-                    cab.name = "Önden Ahşaplı Davlumbaz (600)".to_string();
+                    cab.name = tr("Önden Ahşaplı Davlumbaz (600)", "Front Wood Hood (600)").to_string();
                     cab.width = 600.0;
                     cab.hood_config.style = HoodStyle::FrontWoodFascia;
                     cab.hood_config.include_side_panels = false;
@@ -2732,9 +2946,21 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                 st.select_single_cabinet(new_id);
                 st.save_active_project();
                 if aligned_to_hob {
-                    st.notify("Önden Ahşaplı Davlumbaz ocağın üzerine hizalandı.", now);
+                    st.notify(
+                        tr(
+                            "Önden Ahşaplı Davlumbaz ocağın üzerine hizalandı.",
+                            "Front Wood Hood aligned above hob.",
+                        ),
+                        now,
+                    );
                 } else {
-                    st.notify("Önden Ahşaplı Davlumbaz (600) sahneye eklendi.", now);
+                    st.notify(
+                        tr(
+                            "Önden Ahşaplı Davlumbaz (600) sahneye eklendi.",
+                            "Front Wood Hood (600) added to room.",
+                        ),
+                        now,
+                    );
                 }
             }
         });
@@ -2747,11 +2973,11 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     ui.add_space(6.0);
 
     // GroupBox 1: Ölçü & İsim
-    win_group_box(ui, pal, "Ölçü & İsim", |ui| {
+    win_group_box(ui, pal, tr("Ölçü & İsim", "Dimensions & Name"), |ui| {
         ui.add(
             egui::TextEdit::singleline(&mut st.custom_builder.name)
                 .desired_width(ui.available_width())
-                .hint_text("Özel dolap adı..."),
+                .hint_text(tr("Özel dolap adı...", "Custom cabinet name...")),
         );
         ui.add_space(5.0);
         egui::Grid::new("custom_dims_grid")
@@ -2759,16 +2985,16 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
             .striped(true)
             .spacing([8.0, 5.0])
             .show(ui, |ui| {
-                ui.label(egui::RichText::new("Genişlik").size(11.5).color(pal.text_muted));
+                ui.label(egui::RichText::new(tr("Genişlik", "Width")).size(11.5).color(pal.text_muted));
                 ui.add(egui::DragValue::new(&mut st.custom_builder.width).range(200.0..=3600.0).speed(10.0).suffix(" mm"));
                 ui.end_row();
-                ui.label(egui::RichText::new("Yükseklik").size(11.5).color(pal.text_muted));
+                ui.label(egui::RichText::new(tr("Yükseklik", "Height")).size(11.5).color(pal.text_muted));
                 ui.add(egui::DragValue::new(&mut st.custom_builder.height).range(250.0..=2800.0).speed(10.0).suffix(" mm"));
                 ui.end_row();
-                ui.label(egui::RichText::new("Derinlik").size(11.5).color(pal.text_muted));
+                ui.label(egui::RichText::new(tr("Derinlik", "Depth")).size(11.5).color(pal.text_muted));
                 ui.add(egui::DragValue::new(&mut st.custom_builder.depth).range(200.0..=900.0).speed(10.0).suffix(" mm"));
                 ui.end_row();
-                ui.label(egui::RichText::new("Baza").size(11.5).color(pal.text_muted));
+                ui.label(egui::RichText::new(tr("Baza", "Plinth")).size(11.5).color(pal.text_muted));
                 ui.add(egui::DragValue::new(&mut st.custom_builder.plinth_height).range(0.0..=250.0).speed(5.0).suffix(" mm"));
                 ui.end_row();
             });
@@ -2777,38 +3003,38 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     ui.add_space(5.0);
 
     // GroupBox 2: Kapak, Raf & Bölme
-    win_group_box(ui, pal, "Kapak, Raf & Bölme", |ui| {
+    win_group_box(ui, pal, tr("Kapak, Raf & Bölme", "Doors, Shelves & Sections"), |ui| {
         egui::Grid::new("custom_parts_grid")
             .num_columns(2)
             .striped(true)
             .spacing([8.0, 5.0])
             .show(ui, |ui| {
-                ui.label(egui::RichText::new("Kapak (0..6)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Kapak (0..6)", "Doors (0..6)")).color(pal.text_primary));
                 int_stepper(ui, pal, &mut st.custom_builder.door_count, 0, 6);
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Raf (0..12)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Raf (0..12)", "Shelves (0..12)")).color(pal.text_primary));
                 int_stepper(ui, pal, &mut st.custom_builder.shelf_count, 0, 12);
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Çekmece (0..8)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Çekmece (0..8)", "Drawers (0..8)")).color(pal.text_primary));
                 int_stepper(ui, pal, &mut st.custom_builder.drawer_count, 0, 8);
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Bölme (1..6)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Bölme (1..6)", "Sections (1..6)")).color(pal.text_primary));
                 int_stepper(ui, pal, &mut st.custom_builder.section_count, 1, 6);
                 ui.end_row();
             });
 
         ui.add_space(5.0);
-        ui.label(egui::RichText::new("Raf Tipi:").size(11.0).color(pal.text_muted));
+        ui.label(egui::RichText::new(tr("Raf Tipi:", "Shelf Material:")).size(11.0).color(pal.text_muted));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
             for (mode, lbl) in [
-                (ShelfMaterialMode::Body, "Ahşap"),
-                (ShelfMaterialMode::Front, "Kapak Rengi"),
-                (ShelfMaterialMode::ClearGlass, "Şeffaf Cam"),
-                (ShelfMaterialMode::SmokedGlass, "Füme Cam"),
+                (ShelfMaterialMode::Body, tr("Ahşap", "Wood")),
+                (ShelfMaterialMode::Front, tr("Kapak Rengi", "Front Color")),
+                (ShelfMaterialMode::ClearGlass, tr("Şeffaf Cam", "Clear Glass")),
+                (ShelfMaterialMode::SmokedGlass, tr("Füme Cam", "Smoked Glass")),
             ] {
                 let active = st.custom_builder.shelf_mode == mode;
                 let is_glass = matches!(mode, ShelfMaterialMode::ClearGlass | ShelfMaterialMode::SmokedGlass);
@@ -2825,7 +3051,7 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                 .striped(true)
                 .spacing([6.0, 4.0])
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new("Profil").color(pal.text_muted));
+                    ui.label(egui::RichText::new(tr("Profil", "Profile")).color(pal.text_muted));
                     egui::ComboBox::from_id_salt("cb_door_prof")
                         .width((ui.available_width() - 4.0).clamp(100.0, 145.0))
                         .truncate()
@@ -2836,7 +3062,7 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                             }
                         });
                     ui.end_row();
-                    ui.label(egui::RichText::new("Açılış").color(pal.text_muted));
+                    ui.label(egui::RichText::new(tr("Açılış", "Swing")).color(pal.text_muted));
                     egui::ComboBox::from_id_salt("cb_door_sw")
                         .width((ui.available_width() - 4.0).clamp(100.0, 145.0))
                         .truncate()
@@ -2854,13 +3080,13 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     ui.add_space(5.0);
 
     // GroupBox 3: Yan Kapama & Gövde
-    win_group_box(ui, pal, "Yan Kapama & Gövde", |ui| {
+    win_group_box(ui, pal, tr("Yan Kapama & Gövde", "End Panels & Carcass"), |ui| {
         egui::Grid::new("custom_carcass_grid")
             .num_columns(2)
             .striped(true)
             .spacing([6.0, 5.0])
             .show(ui, |ui| {
-                ui.label(egui::RichText::new("Sol Yan").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Sol Yan", "Left End")).color(pal.text_primary));
                 egui::ComboBox::from_id_salt("cb_left_ep")
                     .width((ui.available_width() - 4.0).clamp(100.0, 145.0))
                     .truncate()
@@ -2872,7 +3098,7 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                     });
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Sağ Yan").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Sağ Yan", "Right End")).color(pal.text_primary));
                 egui::ComboBox::from_id_salt("cb_right_ep")
                     .width((ui.available_width() - 4.0).clamp(100.0, 145.0))
                     .truncate()
@@ -2884,7 +3110,7 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                     });
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Üst Tabla").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Üst Tabla", "Top Panel")).color(pal.text_primary));
                 egui::ComboBox::from_id_salt("cb_top_mode")
                     .width((ui.available_width() - 4.0).clamp(100.0, 145.0))
                     .truncate()
@@ -2896,7 +3122,7 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                     });
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Arkalık").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Arkalık", "Back Panel")).color(pal.text_primary));
                 egui::ComboBox::from_id_salt("cb_back_type")
                     .width((ui.available_width() - 4.0).clamp(100.0, 145.0))
                     .truncate()
@@ -2911,11 +3137,11 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
 
         ui.add_space(5.0);
         ui.horizontal(|ui| {
-            if ui.small_button("İki Yana Kapama").clicked() {
+            if ui.small_button(tr("İki Yana Kapama", "Both End Panels")).clicked() {
                 st.custom_builder.left_end_panel = EndPanelMode::FrontMatch;
                 st.custom_builder.right_end_panel = EndPanelMode::FrontMatch;
             }
-            if ui.small_button("Kaldır").clicked() {
+            if ui.small_button(tr("Kaldır", "Clear")).clicked() {
                 st.custom_builder.left_end_panel = EndPanelMode::None;
                 st.custom_builder.right_end_panel = EndPanelMode::None;
             }
@@ -2925,10 +3151,24 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     ui.add_space(5.0);
 
     // GroupBox 4: Malzeme
-    win_group_box(ui, pal, "Malzeme", |ui| {
-        render_material_swatch_combo(ui, pal, "cb_front_mat", "Kapak", &mut st.custom_builder.front_material_id, &mats);
+    win_group_box(ui, pal, tr("Malzeme", "Materials"), |ui| {
+        render_material_swatch_combo(
+            ui,
+            pal,
+            "cb_front_mat",
+            tr("Kapak", "Front"),
+            &mut st.custom_builder.front_material_id,
+            &mats,
+        );
         ui.add_space(4.0);
-        render_material_swatch_combo(ui, pal, "cb_body_mat", "Gövde", &mut st.custom_builder.body_material_id, &mats);
+        render_material_swatch_combo(
+            ui,
+            pal,
+            "cb_body_mat",
+            tr("Gövde", "Body"),
+            &mut st.custom_builder.body_material_id,
+            &mats,
+        );
     });
 
     ui.add_space(7.0);
@@ -2936,7 +3176,7 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     // Primary Windows Blue Action Button
     let avail_w = ui.available_width().max(160.0);
     let add_btn = egui::Button::new(
-        egui::RichText::new("+ Özel Dolabı Sahneye Ekle")
+        egui::RichText::new(tr("+ Özel Dolabı Sahneye Ekle", "+ Add Custom Cabinet"))
             .strong()
             .size(12.5)
             .color(pal.text_on_accent),
@@ -2948,11 +3188,15 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     if ui.add_sized([avail_w, 32.0], add_btn).clicked() {
         let draft = st.custom_builder.clone();
         let cab_name = if draft.name.trim().is_empty() {
-            "Özel Parametrik Dolap".to_string()
+            tr("Özel Parametrik Dolap", "Custom Parametric Cabinet").to_string()
         } else {
             draft.name.clone()
         };
-        st.push_undo_named(format!("Özel Dolap Eklendi: {}", cab_name));
+        st.push_undo_named(format!(
+            "{}: {}",
+            tr("Özel Dolap Eklendi", "Added Custom Cabinet"),
+            cab_name
+        ));
         let new_id = gen_id("cab");
         if let Some(prj) = st.active_project_mut() {
             let count = prj.design.cabinets.len() as f32;
@@ -2999,7 +3243,14 @@ fn render_left_custom_builder_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
         }
         st.select_single_cabinet(new_id);
         st.save_active_project();
-        st.notify(format!("Özel dolap eklendi: {}", cab_name), now);
+        st.notify(
+            if is_en() {
+                format!("Custom cabinet added: {}", cab_name)
+            } else {
+                format!("Özel dolap eklendi: {}", cab_name)
+            },
+            now,
+        );
     }
 }
 
@@ -3016,13 +3267,31 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
             ui.spacing_mut().item_spacing.x = 3.0;
             let btn_w = ((ui.available_width() - 3.0) * 0.5).max(70.0);
             ui.horizontal(|ui| {
-                if win_tab_button(ui, pal, "Mutfak", st.auto_gen_mode == 0, false, btn_w, 25.0).clicked()
+                if win_tab_button(
+                    ui,
+                    pal,
+                    tr("Mutfak", "Kitchen"),
+                    st.auto_gen_mode == 0,
+                    false,
+                    btn_w,
+                    25.0,
+                )
+                .clicked()
                     && st.auto_gen_mode != 0
                 {
                     st.auto_gen_mode = 0;
                     mode_switched = true;
                 }
-                if win_tab_button(ui, pal, "Gardırop / Giyinme", st.auto_gen_mode == 1, false, btn_w, 25.0).clicked()
+                if win_tab_button(
+                    ui,
+                    pal,
+                    tr("Gardırop / Giyinme", "Wardrobe / Dressing"),
+                    st.auto_gen_mode == 1,
+                    false,
+                    btn_w,
+                    25.0,
+                )
+                .clicked()
                     && st.auto_gen_mode != 1
                 {
                     st.auto_gen_mode = 1;
@@ -3036,101 +3305,120 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
     if st.auto_gen_mode == 1 {
         let mut cfg_changed = mode_switched;
 
-        win_group_box(ui, pal, "Gardırop / Giyinme Odası Üretici", |ui| {
-            ui.label(
-                egui::RichText::new(
-                    "Duvar köşelerini, kapı ve pencereleri okuyarak sıfır çakışmalı I/L/U gardırop ve giyinme odası yerleşimi üretir.",
-                )
-                .size(11.0)
-                .color(pal.text_muted),
-            );
-            ui.add_space(6.0);
+        win_group_box(
+            ui,
+            pal,
+            tr("Gardırop / Giyinme Odası Üretici", "Wardrobe / Dressing Generator"),
+            |ui| {
+                ui.label(
+                    egui::RichText::new(tr(
+                        "Duvar köşelerini, kapı ve pencereleri okuyarak sıfır çakışmalı I/L/U gardırop ve giyinme odası yerleşimi üretir.",
+                        "Reads wall corners, doors, and windows to generate clash-free I/L/U wardrobe and dressing room layouts.",
+                    ))
+                    .size(11.0)
+                    .color(pal.text_muted),
+                );
+                ui.add_space(6.0);
 
-            ui.label(egui::RichText::new("Kapak Tipi:").size(11.0).color(pal.text_primary));
-            ui.add_space(2.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                for mode in WardrobeDoorMode::ALL {
-                    let short_lbl = match mode {
-                        WardrobeDoorMode::Hinged => "Menteşeli",
-                        WardrobeDoorMode::Sliding => "Sürgülü",
-                        WardrobeDoorMode::OpenDressing => "Açık Giyinme",
-                    };
-                    let active = st.wardrobe_gen_config.door_mode == mode;
-                    if win_choice_button(ui, pal, short_lbl, active, false)
-                        .on_hover_text(mode.label())
-                        .clicked()
-                    {
-                        st.wardrobe_gen_config.door_mode = mode;
-                        cfg_changed = true;
-                    }
-                }
-            });
-
-            ui.add_space(6.0);
-            ui.spacing_mut().slider_width = (ui.available_width() - 140.0).clamp(64.0, 108.0);
-            cfg_changed |= ui
-                .add(
-                    egui::Slider::new(&mut st.wardrobe_gen_config.height, 2100.0..=2650.0)
-                        .step_by(10.0)
-                        .suffix(" mm")
-                        .text("Yükseklik"),
-                )
-                .changed();
-            cfg_changed |= ui
-                .add(
-                    egui::Slider::new(&mut st.wardrobe_gen_config.depth, 520.0..=680.0)
-                        .step_by(10.0)
-                        .suffix(" mm")
-                        .text("Derinlik"),
-                )
-                .changed();
-
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                ui.label(egui::RichText::new("Modül Genişliği:").color(pal.text_primary));
-                for w in [900.0_f32, 1200.0, 1500.0, 1800.0] {
-                    let active = (st.wardrobe_gen_config.preferred_width - w).abs() < 1.0;
-                    if win_choice_button(ui, pal, &format!("{:.0}", w), active, false).clicked() {
-                        st.wardrobe_gen_config.preferred_width = w;
-                        cfg_changed = true;
-                    }
-                }
-            });
-            cfg_changed |= ui
-                .add(
-                    egui::Slider::new(&mut st.wardrobe_gen_config.preferred_width, 600.0..=1800.0)
-                        .step_by(50.0)
-                        .suffix(" mm")
-                        .text("Özel En"),
-                )
-                .changed();
-
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("İç Çekmece (0..4):").color(pal.text_primary));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if int_stepper(ui, pal, &mut st.wardrobe_gen_config.inner_drawers, 0, 4) {
-                        cfg_changed = true;
+                ui.label(
+                    egui::RichText::new(tr("Kapak Tipi:", "Door Type:"))
+                        .size(11.0)
+                        .color(pal.text_primary),
+                );
+                ui.add_space(2.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                    for mode in WardrobeDoorMode::ALL {
+                        let short_lbl = match mode {
+                            WardrobeDoorMode::Hinged => tr("Menteşeli", "Hinged"),
+                            WardrobeDoorMode::Sliding => tr("Sürgülü", "Sliding"),
+                            WardrobeDoorMode::OpenDressing => tr("Açık Giyinme", "Open Dressing"),
+                        };
+                        let active = st.wardrobe_gen_config.door_mode == mode;
+                        if win_choice_button(ui, pal, short_lbl, active, false)
+                            .on_hover_text(mode.label())
+                            .clicked()
+                        {
+                            st.wardrobe_gen_config.door_mode = mode;
+                            cfg_changed = true;
+                        }
                     }
                 });
-            });
 
-            ui.add_space(4.0);
-            cfg_changed |= ui
-                .checkbox(&mut st.wardrobe_gen_config.has_rod, "Askı Borusu")
-                .changed();
-            cfg_changed |= ui
-                .checkbox(&mut st.wardrobe_gen_config.include_top_bridge, "Kapı Üstü Yüklük Ekle")
-                .changed();
-        });
+                ui.add_space(6.0);
+                ui.spacing_mut().slider_width = (ui.available_width() - 140.0).clamp(64.0, 108.0);
+                cfg_changed |= ui
+                    .add(
+                        egui::Slider::new(&mut st.wardrobe_gen_config.height, 2100.0..=2650.0)
+                            .step_by(10.0)
+                            .suffix(" mm")
+                            .text(tr("Yükseklik", "Height")),
+                    )
+                    .changed();
+                cfg_changed |= ui
+                    .add(
+                        egui::Slider::new(&mut st.wardrobe_gen_config.depth, 520.0..=680.0)
+                            .step_by(10.0)
+                            .suffix(" mm")
+                            .text(tr("Derinlik", "Depth")),
+                    )
+                    .changed();
+
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                    ui.label(egui::RichText::new(tr("Modül Genişliği:", "Module Width:")).color(pal.text_primary));
+                    for w in [900.0_f32, 1200.0, 1500.0, 1800.0] {
+                        let active = (st.wardrobe_gen_config.preferred_width - w).abs() < 1.0;
+                        if win_choice_button(ui, pal, &format!("{:.0}", w), active, false).clicked() {
+                            st.wardrobe_gen_config.preferred_width = w;
+                            cfg_changed = true;
+                        }
+                    }
+                });
+                cfg_changed |= ui
+                    .add(
+                        egui::Slider::new(&mut st.wardrobe_gen_config.preferred_width, 600.0..=1800.0)
+                            .step_by(50.0)
+                            .suffix(" mm")
+                            .text(tr("Özel En", "Custom W")),
+                    )
+                    .changed();
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(tr("İç Çekmece (0..4):", "Inner Drawers (0..4):"))
+                            .color(pal.text_primary),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if int_stepper(ui, pal, &mut st.wardrobe_gen_config.inner_drawers, 0, 4) {
+                            cfg_changed = true;
+                        }
+                    });
+                });
+
+                ui.add_space(4.0);
+                cfg_changed |= ui
+                    .checkbox(&mut st.wardrobe_gen_config.has_rod, tr("Askı Borusu", "Hanging Rod"))
+                    .changed();
+                cfg_changed |= ui
+                    .checkbox(
+                        &mut st.wardrobe_gen_config.include_top_bridge,
+                        tr("Kapı Üstü Yüklük Ekle", "Add Over-Door Top Bridge"),
+                    )
+                    .changed();
+            },
+        );
 
         ui.add_space(6.0);
 
-        win_group_box(ui, pal, "Canlı Önizleme & Uygula", |ui| {
+        win_group_box(ui, pal, tr("Canlı Önizleme & Uygula", "Live Preview & Apply"), |ui| {
             let mut preview_on = st.gen_preview.is_some();
-            if ui.checkbox(&mut preview_on, "Canlı 3D/2D Önizleme").changed() {
+            if ui
+                .checkbox(&mut preview_on, tr("Canlı 3D/2D Önizleme", "Live 3D/2D Preview"))
+                .changed()
+            {
                 if preview_on {
                     if let Some(p) = st.active_project() {
                         st.gen_preview = Some(generate_wardrobe_layout(&p.design, &st.wardrobe_gen_config));
@@ -3147,16 +3435,20 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
 
             if let Some(ref prev) = st.gen_preview {
                 ui.label(
-                    egui::RichText::new(format!("Önizleme: {} gardırop modülü hazır", prev.len()))
-                        .strong()
-                        .color(pal.accent),
+                    egui::RichText::new(if is_en() {
+                        format!("Preview: {} wardrobe modules ready", prev.len())
+                    } else {
+                        format!("Önizleme: {} gardırop modülü hazır", prev.len())
+                    })
+                    .strong()
+                    .color(pal.accent),
                 );
             }
 
             ui.add_space(6.0);
             let avail_w = ui.available_width().max(150.0);
             let apply_btn = egui::Button::new(
-                egui::RichText::new("Gardırop Yerleşimini Uygula")
+                egui::RichText::new(tr("Gardırop Yerleşimini Uygula", "Apply Wardrobe Layout"))
                     .strong()
                     .size(12.0)
                     .color(pal.text_on_accent),
@@ -3171,18 +3463,29 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
                     .or_else(|| st.active_project().map(|p| generate_wardrobe_layout(&p.design, &st.wardrobe_gen_config)));
                 if let Some(cabs) = generated {
                     let n = cabs.len();
-                    st.push_undo_named(format!("Otomatik Gardırop ({} modül)", n));
+                    st.push_undo_named(if is_en() {
+                        format!("Auto Wardrobe ({} modules)", n)
+                    } else {
+                        format!("Otomatik Gardırop ({} modül)", n)
+                    });
                     if let Some(p) = st.active_project_mut() {
                         p.design.cabinets = cabs;
                     }
                     st.clear_selection();
                     st.save_active_project();
-                    st.notify(format!("Otomatik gardırop yerleşimi uygulandı: {} modül.", n), now);
+                    st.notify(
+                        if is_en() {
+                            format!("Auto wardrobe layout applied: {} modules.", n)
+                        } else {
+                            format!("Otomatik gardırop yerleşimi uygulandı: {} modül.", n)
+                        },
+                        now,
+                    );
                 }
             }
             if st.gen_preview.is_some() {
                 ui.add_space(4.0);
-                if ui.small_button("Önizlemeyi İptal Et").clicked() {
+                if ui.small_button(tr("Önizlemeyi İptal Et", "Clear Preview")).clicked() {
                     st.gen_preview = None;
                 }
             }
@@ -3192,18 +3495,19 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
 
     let mut cfg_changed = mode_switched;
 
-    win_group_box(ui, pal, "Kural Tabanlı Mutfak Üretici", |ui| {
+    win_group_box(ui, pal, tr("Kural Tabanlı Mutfak Üretici", "Rule-Based Kitchen Generator"), |ui| {
         ui.label(
-            egui::RichText::new(
+            egui::RichText::new(tr(
                 "Duvar köşelerini, su vanasını, pencereyi ve kapıyı okuyarak sıfır çakışmalı I/L/U mutfak yerleşimi üretir.",
-            )
+                "Reads wall corners, water lines, windows, and doors to generate clash-free I/L/U kitchen layouts.",
+            ))
             .size(11.0)
             .color(pal.text_muted),
         );
         ui.add_space(6.0);
 
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Modül Adımı:").color(pal.text_primary));
+            ui.label(egui::RichText::new(tr("Modül Adımı:", "Module Step:")).color(pal.text_primary));
             if win_choice_button(ui, pal, "600mm", (st.gen_config.preferred_module_width - 600.0).abs() < 1.0, false).clicked() {
                 st.gen_config.preferred_module_width = 600.0;
                 cfg_changed = true;
@@ -3215,19 +3519,35 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Köşe Tipi:").color(pal.text_primary));
-            if win_choice_button(ui, pal, "L-Köşe", st.gen_config.corner_strategy == CornerStrategy::LCorner900, false).clicked() {
+            ui.label(egui::RichText::new(tr("Köşe Tipi:", "Corner Type:")).color(pal.text_primary));
+            if win_choice_button(
+                ui,
+                pal,
+                tr("L-Köşe", "L-Corner"),
+                st.gen_config.corner_strategy == CornerStrategy::LCorner900,
+                false,
+            )
+            .clicked()
+            {
                 st.gen_config.corner_strategy = CornerStrategy::LCorner900;
                 cfg_changed = true;
             }
-            if win_choice_button(ui, pal, "Kör", st.gen_config.corner_strategy == CornerStrategy::BlindCorner, false).clicked() {
+            if win_choice_button(
+                ui,
+                pal,
+                tr("Kör", "Blind"),
+                st.gen_config.corner_strategy == CornerStrategy::BlindCorner,
+                false,
+            )
+            .clicked()
+            {
                 st.gen_config.corner_strategy = CornerStrategy::BlindCorner;
                 cfg_changed = true;
             }
         });
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Boy Dolap:").color(pal.text_primary));
+            ui.label(egui::RichText::new(tr("Boy Dolap:", "Tall Unit:")).color(pal.text_primary));
             for tp in [TallPlacement::AutoEnd, TallPlacement::RightEnd, TallPlacement::LeftEnd, TallPlacement::None] {
                 if win_choice_button(ui, pal, tp.label(), st.gen_config.tall_placement == tp, false).clicked() {
                     st.gen_config.tall_placement = tp;
@@ -3238,33 +3558,67 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
         ui.add_space(6.0);
         ui.spacing_mut().slider_width = (ui.available_width() - 140.0).clamp(64.0, 108.0);
         cfg_changed |= ui
-            .add(egui::Slider::new(&mut st.gen_config.base_depth, 480.0..=650.0).text("Alt Derinlik"))
+            .add(
+                egui::Slider::new(&mut st.gen_config.base_depth, 480.0..=650.0)
+                    .text(tr("Alt Derinlik", "Base Depth")),
+            )
             .changed();
         cfg_changed |= ui
-            .add(egui::Slider::new(&mut st.gen_config.upper_elevation, 1360.0..=1620.0).text("Üst Kot"))
+            .add(
+                egui::Slider::new(&mut st.gen_config.upper_elevation, 1360.0..=1620.0)
+                    .text(tr("Üst Kot", "Wall Elev.")),
+            )
             .changed();
         cfg_changed |= ui
-            .add(egui::Slider::new(&mut st.gen_config.upper_height, 540.0..=960.0).text("Üst Yükseklik"))
+            .add(
+                egui::Slider::new(&mut st.gen_config.upper_height, 540.0..=960.0)
+                    .text(tr("Üst Yükseklik", "Wall Height")),
+            )
             .changed();
         cfg_changed |= ui
-            .add(egui::Slider::new(&mut st.gen_config.drawer_ratio, 0.0..=1.0).text("Çekmece Oranı"))
+            .add(
+                egui::Slider::new(&mut st.gen_config.drawer_ratio, 0.0..=1.0)
+                    .text(tr("Çekmece Oranı", "Drawer Ratio")),
+            )
             .changed();
 
         ui.add_space(4.0);
-        cfg_changed |= ui.checkbox(&mut st.gen_config.include_upper, "Üst Dolaplar & Davlumbaz").changed();
-        cfg_changed |= ui.checkbox(&mut st.gen_config.include_dishwasher, "Bulaşık Makinesi (Evye Yanı)").changed();
-        cfg_changed |= ui.checkbox(&mut st.gen_config.include_fridge, "Buzdolabı Kabini").changed();
-        cfg_changed |= ui.checkbox(&mut st.gen_config.include_oven_tall, "Ankastre Fırın Boy").changed();
-        cfg_changed |= ui.checkbox(&mut st.gen_config.include_island, "Mutfak Adası Ekle (Oda Ortası)").changed();
+        cfg_changed |= ui
+            .checkbox(
+                &mut st.gen_config.include_upper,
+                tr("Üst Dolaplar & Davlumbaz", "Wall Cabinets & Hood"),
+            )
+            .changed();
+        cfg_changed |= ui
+            .checkbox(
+                &mut st.gen_config.include_dishwasher,
+                tr("Bulaşık Makinesi (Evye Yanı)", "Dishwasher (Next to Sink)"),
+            )
+            .changed();
+        cfg_changed |= ui
+            .checkbox(&mut st.gen_config.include_fridge, tr("Buzdolabı Kabini", "Fridge Housing"))
+            .changed();
+        cfg_changed |= ui
+            .checkbox(&mut st.gen_config.include_oven_tall, tr("Ankastre Fırın Boy", "Built-In Oven Tower"))
+            .changed();
+        cfg_changed |= ui
+            .checkbox(
+                &mut st.gen_config.include_island,
+                tr("Mutfak Adası Ekle (Oda Ortası)", "Add Kitchen Island (Center)"),
+            )
+            .changed();
     });
 
     ui.add_space(6.0);
 
-    win_group_box(ui, pal, "Canlı Önizleme & Uygula", |ui| {
+    win_group_box(ui, pal, tr("Canlı Önizleme & Uygula", "Live Preview & Apply"), |ui| {
         let mut preview_on = st.gen_preview.is_some();
         if ui
-            .checkbox(&mut preview_on, "Canlı 3D/2D Önizleme")
-            .on_hover_text("Sürgü ve seçenekler değiştikçe 3D/2D önizlemeyi anında günceller")
+            .checkbox(&mut preview_on, tr("Canlı 3D/2D Önizleme", "Live 3D/2D Preview"))
+            .on_hover_text(tr(
+                "Sürgü ve seçenekler değiştikçe 3D/2D önizlemeyi anında günceller",
+                "Updates 3D/2D preview live as sliders and options change",
+            ))
             .changed()
         {
             if preview_on {
@@ -3283,16 +3637,20 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
 
         if let Some(ref prev) = st.gen_preview {
             ui.label(
-                egui::RichText::new(format!("Önizleme: {} modül hazır", prev.len()))
-                    .strong()
-                    .color(pal.accent),
+                egui::RichText::new(if is_en() {
+                    format!("Preview: {} modules ready", prev.len())
+                } else {
+                    format!("Önizleme: {} modül hazır", prev.len())
+                })
+                .strong()
+                .color(pal.accent),
             );
         }
 
         ui.add_space(6.0);
         let avail_w = ui.available_width().max(150.0);
         let apply_btn = egui::Button::new(
-            egui::RichText::new("Mutfağı Sahneye Uygula")
+            egui::RichText::new(tr("Mutfağı Sahneye Uygula", "Apply Kitchen Layout"))
                 .strong()
                 .size(12.0)
                 .color(pal.text_on_accent),
@@ -3307,18 +3665,29 @@ fn render_left_auto_kitchen_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut Ap
                 .or_else(|| st.active_project().map(|p| generate_kitchen_layout(&p.design, &st.gen_config)));
             if let Some(cabs) = generated {
                 let n = cabs.len();
-                st.push_undo_named(format!("Otomatik Mutfak ({} modül)", n));
+                st.push_undo_named(if is_en() {
+                    format!("Auto Kitchen ({} modules)", n)
+                } else {
+                    format!("Otomatik Mutfak ({} modül)", n)
+                });
                 if let Some(p) = st.active_project_mut() {
                     p.design.cabinets = cabs;
                 }
                 st.clear_selection();
                 st.save_active_project();
-                st.notify(format!("Otomatik mutfak yerleşimi uygulandı: {} modül.", n), now);
+                st.notify(
+                    if is_en() {
+                        format!("Auto kitchen layout applied: {} modules.", n)
+                    } else {
+                        format!("Otomatik mutfak yerleşimi uygulandı: {} modül.", n)
+                    },
+                    now,
+                );
             }
         }
         if st.gen_preview.is_some() {
             ui.add_space(4.0);
-            if ui.small_button("Önizlemeyi İptal Et").clicked() {
+            if ui.small_button(tr("Önizlemeyi İptal Et", "Clear Preview")).clicked() {
                 st.gen_preview = None;
             }
         }
@@ -3347,87 +3716,114 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
     let mut apply_template: Option<(RoomShape, &'static str)> = None;
     let mut create_custom_angle: Option<f32> = None;
 
-    win_group_box(ui, pal, "Oda Şablonu & Köşe Açısı", |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-            for (sh, lbl) in [
-                (RoomShape::I, "I"),
-                (RoomShape::L, "L"),
-                (RoomShape::U, "U"),
-                (RoomShape::Angled, "45° Köşe"),
-            ] {
-                if win_choice_button(ui, pal, lbl, false, false).clicked() {
-                    apply_template = Some((sh, lbl));
+    win_group_box(
+        ui,
+        pal,
+        tr("Oda Şablonu & Köşe Açısı", "Room Template & Corner Angle"),
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                for (sh, lbl) in [
+                    (RoomShape::I, "I"),
+                    (RoomShape::L, "L"),
+                    (RoomShape::U, "U"),
+                    (RoomShape::Angled, tr("45° Köşe", "45° Angled")),
+                ] {
+                    if win_choice_button(ui, pal, lbl, false, false).clicked() {
+                        apply_template = Some((sh, lbl));
+                    }
                 }
-            }
-        });
+            });
 
-        ui.add_space(5.0);
-        ui.separator();
-        ui.add_space(4.0);
+            ui.add_space(5.0);
+            ui.separator();
+            ui.add_space(4.0);
 
-        ui.label(
-            egui::RichText::new("Özel Köşe Açılı Oda")
-                .size(11.0)
-                .strong()
-                .color(pal.text_primary),
-        );
-        ui.add_space(3.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
-            ui.label(egui::RichText::new("Köşe Açısı:").size(11.0).color(pal.text_muted));
-            ui.add(
-                egui::DragValue::new(&mut custom_angle_deg)
-                    .range(45.0..=170.0)
-                    .speed(1.0)
-                    .max_decimals(1)
-                    .suffix("°"),
-            );
-            let create_btn = egui::Button::new(
-                egui::RichText::new("Oluştur")
+            ui.label(
+                egui::RichText::new(tr("Özel Köşe Açılı Oda", "Custom Corner Angle Room"))
                     .size(11.0)
                     .strong()
-                    .color(pal.text_on_accent),
-            )
-            .fill(pal.accent)
-            .stroke(Stroke::new(1.0_f32, pal.accent))
-            .corner_radius(CornerRadius::same(3))
-            .min_size(Vec2::new(56.0, 22.0));
-            if ui.add(create_btn).clicked() {
-                create_custom_angle = Some(custom_angle_deg);
-            }
-        });
-        ui.add_space(3.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
-            for ang in [60.0_f32, 90.0, 120.0, 135.0, 150.0] {
-                let active = (custom_angle_deg - ang).abs() < 0.6;
-                if win_choice_button(ui, pal, &format!("{:.0}°", ang), active, false).clicked() {
-                    custom_angle_deg = ang;
+                    .color(pal.text_primary),
+            );
+            ui.add_space(3.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.label(
+                    egui::RichText::new(tr("Köşe Açısı:", "Corner Angle:"))
+                        .size(11.0)
+                        .color(pal.text_muted),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut custom_angle_deg)
+                        .range(45.0..=170.0)
+                        .speed(1.0)
+                        .max_decimals(1)
+                        .suffix("°"),
+                );
+                let create_btn = egui::Button::new(
+                    egui::RichText::new(tr("Oluştur", "Create"))
+                        .size(11.0)
+                        .strong()
+                        .color(pal.text_on_accent),
+                )
+                .fill(pal.accent)
+                .stroke(Stroke::new(1.0_f32, pal.accent))
+                .corner_radius(CornerRadius::same(3))
+                .min_size(Vec2::new(56.0, 22.0));
+                if ui.add(create_btn).clicked() {
+                    create_custom_angle = Some(custom_angle_deg);
                 }
-            }
-        });
-    });
+            });
+            ui.add_space(3.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+                for ang in [60.0_f32, 90.0, 120.0, 135.0, 150.0] {
+                    let active = (custom_angle_deg - ang).abs() < 0.6;
+                    if win_choice_button(ui, pal, &format!("{:.0}°", ang), active, false).clicked() {
+                        custom_angle_deg = ang;
+                    }
+                }
+            });
+        },
+    );
     ui.data_mut(|d| d.insert_temp(custom_ang_id, custom_angle_deg));
 
     if let Some((sh, lbl)) = apply_template {
-        st.push_undo_named(format!("Oda Şablonu: {}", lbl));
+        st.push_undo_named(format!("{}: {}", tr("Oda Şablonu", "Room Template"), lbl));
         if let Some(p) = st.active_project_mut() {
             let (w, d, h) = (p.design.width, p.design.depth, p.design.height);
             create_room_template(&mut p.design, sh, w, d, h);
         }
         st.gen_preview = None;
         st.save_active_project();
-        st.notify(format!("Oda şablonu uygulandı: {}", lbl), now);
+        st.notify(
+            if is_en() {
+                format!("Room template applied: {}", lbl)
+            } else {
+                format!("Oda şablonu uygulandı: {}", lbl)
+            },
+            now,
+        );
     } else if let Some(ang) = create_custom_angle {
-        st.push_undo_named(format!("Özel Açılı Oda ({:.0}°)", ang));
+        st.push_undo_named(if is_en() {
+            format!("Custom Angled Room ({:.0}°)", ang)
+        } else {
+            format!("Özel Açılı Oda ({:.0}°)", ang)
+        });
         if let Some(p) = st.active_project_mut() {
             let (w, d, h) = (p.design.width, p.design.depth, p.design.height);
             create_room_with_corner_angle(&mut p.design, w, d, h, ang);
         }
         st.gen_preview = None;
         st.save_active_project();
-        st.notify(format!("{:.1}° köşe açılı oda oluşturuldu.", ang), now);
+        st.notify(
+            if is_en() {
+                format!("Created room with {:.1}° corner angle.", ang)
+            } else {
+                format!("{:.1}° köşe açılı oda oluşturuldu.", ang)
+            },
+            now,
+        );
     }
 
     ui.add_space(6.0);
@@ -3446,48 +3842,60 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
     let mut corner_edit: Option<(String, f32, bool)> = None;
     let mut corner_drag_stopped = false;
 
-    win_group_box(ui, pal, "Duvar Köşeleri (Açı Düzenle)", |ui| {
-        if inner_corners.is_empty() {
-            ui.label(
-                egui::RichText::new("İç duvar köşesi algılanmadı.")
+    win_group_box(
+        ui,
+        pal,
+        tr("Duvar Köşeleri (Açı Düzenle)", "Wall Corners (Edit Angle)"),
+        |ui| {
+            if inner_corners.is_empty() {
+                ui.label(
+                    egui::RichText::new(tr(
+                        "İç duvar köşesi algılanmadı.",
+                        "No inner wall corners detected.",
+                    ))
                     .size(10.5)
                     .color(pal.text_muted),
-            );
-        } else {
-            egui::Grid::new("room_wall_corners_grid")
-                .num_columns(2)
-                .striped(true)
-                .spacing([8.0, 4.0])
-                .show(ui, |ui| {
-                    for (cid, wa, wb, ang) in &inner_corners {
-                        let mut val = *ang;
-                        ui.label(
-                            egui::RichText::new(format!("{}-{}:", wa, wb))
-                                .size(11.0)
-                                .strong()
-                                .color(pal.text_primary),
-                        );
-                        let r = ui.add(
-                            egui::DragValue::new(&mut val)
-                                .range(45.0..=170.0)
-                                .speed(0.5)
-                                .max_decimals(1)
-                                .suffix("°"),
-                        );
-                        if r.changed() {
-                            corner_edit = Some((cid.clone(), val, r.dragged()));
+                );
+            } else {
+                egui::Grid::new("room_wall_corners_grid")
+                    .num_columns(2)
+                    .striped(true)
+                    .spacing([8.0, 4.0])
+                    .show(ui, |ui| {
+                        for (cid, wa, wb, ang) in &inner_corners {
+                            let mut val = *ang;
+                            ui.label(
+                                egui::RichText::new(format!("{}-{}:", wa, wb))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            let r = ui.add(
+                                egui::DragValue::new(&mut val)
+                                    .range(45.0..=170.0)
+                                    .speed(0.5)
+                                    .max_decimals(1)
+                                    .suffix("°"),
+                            );
+                            if r.changed() {
+                                corner_edit = Some((cid.clone(), val, r.dragged()));
+                            }
+                            if r.drag_stopped() {
+                                corner_drag_stopped = true;
+                            }
+                            ui.end_row();
                         }
-                        if r.drag_stopped() {
-                            corner_drag_stopped = true;
-                        }
-                        ui.end_row();
-                    }
-                });
-        }
-    });
+                    });
+            }
+        },
+    );
 
     if let Some((cid, new_ang, is_drag)) = corner_edit {
-        st.push_undo_coalesced("wall_corner_angle", "Duvar Köşe Açısı Düzenlendi", now);
+        st.push_undo_coalesced(
+            "wall_corner_angle",
+            tr("Duvar Köşe Açısı Düzenlendi", "Wall Corner Angle Edited"),
+            now,
+        );
         let mut applied = false;
         if let Some(p) = st.active_project_mut() {
             applied = set_wall_corner_angle(&mut p.design, &cid, new_ang);
@@ -3505,27 +3913,27 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
 
     ui.add_space(6.0);
 
-    win_group_box(ui, pal, "Oda Boyutları (mm)", |ui| {
+    win_group_box(ui, pal, tr("Oda Ölçüleri (mm)", "Room Dimensions (mm)"), |ui| {
         egui::Grid::new("room_dims_grid")
             .num_columns(2)
             .striped(true)
             .spacing([8.0, 5.0])
             .show(ui, |ui| {
-                ui.label(egui::RichText::new("Oda Eni").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Genişlik", "Width")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut room_vals.0).range(1800.0..=12000.0).speed(50.0).suffix(" mm"));
-                if r.changed() { changed = true; undo_key = Some(("room_w", "Oda Eni Düzenlendi")); }
+                if r.changed() { changed = true; undo_key = Some(("room_w", tr("Oda Eni Düzenlendi", "Room Width Edited"))); }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
-                ui.label(egui::RichText::new("Oda Derinliği").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Derinlik", "Depth")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut room_vals.1).range(1800.0..=12000.0).speed(50.0).suffix(" mm"));
-                if r.changed() { changed = true; undo_key = Some(("room_d", "Oda Derinliği Düzenlendi")); }
+                if r.changed() { changed = true; undo_key = Some(("room_d", tr("Oda Derinliği Düzenlendi", "Room Depth Edited"))); }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
-                ui.label(egui::RichText::new("Tavan Yüksekliği").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Tavan Yüksekliği", "Ceiling Height")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut room_vals.2).range(2200.0..=4500.0).speed(25.0).suffix(" mm"));
-                if r.changed() { changed = true; undo_key = Some(("room_h", "Tavan Yüksekliği Düzenlendi")); }
+                if r.changed() { changed = true; undo_key = Some(("room_h", tr("Tavan Yüksekliği Düzenlendi", "Ceiling Height Edited"))); }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
@@ -3534,10 +3942,13 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
 
     ui.add_space(6.0);
 
-    win_group_box(ui, pal, "Tezgah & Süpürgelik", |ui| {
-        if ui.checkbox(&mut room_vals.3.enabled, "Tezgah Otomatik").changed() {
+    win_group_box(ui, pal, tr("Tezgah & Süpürgelik", "Countertop & Backsplash"), |ui| {
+        if ui
+            .checkbox(&mut room_vals.3.enabled, tr("Tezgah Otomatik", "Auto Countertop"))
+            .changed()
+        {
             changed = true;
-            undo_key = Some(("room_trim", "Tezgah Ayarı Düzenlendi"));
+            undo_key = Some(("room_trim", tr("Tezgah Ayarı Düzenlendi", "Countertop Settings Edited")));
         }
         ui.add_space(4.0);
         egui::Grid::new("room_trim_grid")
@@ -3545,7 +3956,7 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             .striped(true)
             .spacing([8.0, 5.0])
             .show(ui, |ui| {
-                ui.label(egui::RichText::new("Tezgah Kalınlığı (mm)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Tezgah Kalınlığı", "Countertop Thick.")).color(pal.text_primary));
                 let r = ui.add(
                     egui::DragValue::new(&mut room_vals.3.countertop_thickness)
                         .range(18.0..=80.0)
@@ -3554,13 +3965,13 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 );
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("room_ct_thick", "Tezgah Kalınlığı Düzenlendi"));
+                    undo_key = Some(("room_ct_thick", tr("Tezgah Kalınlığı Düzenlendi", "Countertop Thickness Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Tezgah Taşması (mm)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Tezgah Taşması", "Overhang")).color(pal.text_primary));
                 let r = ui.add(
                     egui::DragValue::new(&mut room_vals.3.countertop_overhang)
                         .range(0.0..=100.0)
@@ -3569,13 +3980,13 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 );
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("room_ct_overhang", "Tezgah Taşması Düzenlendi"));
+                    undo_key = Some(("room_ct_overhang", tr("Tezgah Taşması Düzenlendi", "Countertop Overhang Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Tezgah Süpürgeliği (mm)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Süpürgelik", "Backsplash")).color(pal.text_primary));
                 let r = ui
                     .add(
                         egui::DragValue::new(&mut room_vals.3.backsplash_height)
@@ -3583,20 +3994,23 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             .speed(5.0)
                             .suffix(" mm"),
                     )
-                    .on_hover_text("0 mm = Modern düz tezgah (süpürgeliksiz)");
+                    .on_hover_text(tr(
+                        "0 mm = Modern düz tezgah (süpürgeliksiz)",
+                        "0 mm = Modern flat countertop (no backsplash)",
+                    ));
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("room_backsplash", "Tezgah Süpürgeliği Düzenlendi"));
+                    undo_key = Some(("room_backsplash", tr("Tezgah Süpürgeliği Düzenlendi", "Backsplash Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Tezgah ₺/mt").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Tezgah ₺/mt", "Price ₺/m")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut room_vals.3.countertop_price_per_m).range(0.0..=25000.0).speed(100.0));
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("room_ct_price", "Tezgah Fiyatı Düzenlendi"));
+                    undo_key = Some(("room_ct_price", tr("Tezgah Fiyatı Düzenlendi", "Countertop Price Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
@@ -3604,7 +4018,7 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             });
     });
     if changed {
-        let (k, lbl) = undo_key.unwrap_or(("room_edit", "Oda Ayarları Düzenlendi"));
+        let (k, lbl) = undo_key.unwrap_or(("room_edit", tr("Oda Ayarları Düzenlendi", "Room Settings Edited")));
         st.push_undo_coalesced(k, lbl, now);
         if let Some(p) = st.active_project_mut() {
             p.design.width = room_vals.0;
@@ -3627,142 +4041,181 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
     let mut apply_bulk_crown = false;
     let mut apply_bulk_light_rail = false;
 
-    win_group_box(ui, pal, "Modül & Sıra Elemanları (Baza, Ayak & Taç)", |ui| {
-        ui.label(
-            egui::RichText::new("Baza, ayak ve taç modüllere veya birleşik sıralara aittir.")
+    win_group_box(
+        ui,
+        pal,
+        tr(
+            "Modül & Sıra Elemanları (Baza, Ayak & Taç)",
+            "Module & Run Trim (Plinth, Legs & Crown)",
+        ),
+        |ui| {
+            ui.label(
+                egui::RichText::new(tr(
+                    "Baza, ayak ve taç modüllere veya birleşik sıralara aittir.",
+                    "Plinths, legs, and crown moldings belong to individual modules or joined runs.",
+                ))
                 .size(10.5)
                 .color(pal.text_muted),
-        );
-        ui.add_space(5.0);
+            );
+            ui.add_space(5.0);
 
-        // 1. Alt Dolap Baza / Ayak (Toplu Uygula)
-        ui.label(
-            egui::RichText::new("Alt Dolap Baza / Ayak (Toplu Uygula)")
+            // 1. Alt Dolap Baza / Ayak (Toplu Uygula)
+            ui.label(
+                egui::RichText::new(tr(
+                    "Alt Dolap Baza / Ayak (Toplu Uygula)",
+                    "Base Plinth / Legs (Bulk Apply)",
+                ))
                 .size(11.0)
                 .strong()
                 .color(pal.text_primary),
-        );
-        ui.add_space(2.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-            for (mode, lbl) in [
-                (BaseSupportMode::ContinuousPlinth, "Birleşik Baza"),
-                (BaseSupportMode::PlinthBoard, "Tekil Baza"),
-                (BaseSupportMode::VisibleLegs, "Görünür Ayak"),
-            ] {
-                if win_choice_button(ui, pal, lbl, st.bulk_base_support == mode, false).clicked() {
-                    st.bulk_base_support = mode;
+            );
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                for (mode, lbl) in [
+                    (BaseSupportMode::ContinuousPlinth, tr("Birleşik Baza", "Joined Plinth")),
+                    (BaseSupportMode::PlinthBoard, tr("Tekil Baza", "Single Plinth")),
+                    (BaseSupportMode::VisibleLegs, tr("Görünür Ayak", "Visible Legs")),
+                ] {
+                    if win_choice_button(ui, pal, lbl, st.bulk_base_support == mode, false).clicked() {
+                        st.bulk_base_support = mode;
+                    }
                 }
-            }
-        });
-        if st.bulk_base_support == BaseSupportMode::VisibleLegs {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Ayak Tipi").size(11.0).color(pal.text_muted));
-                egui::ComboBox::from_id_salt("room_bulk_leg_style")
-                    .width((ui.available_width() - 4.0).clamp(100.0, 155.0))
-                    .truncate()
-                    .selected_text(st.bulk_leg_style.label())
-                    .show_ui(ui, |ui| {
-                        for ls in LegStyle::ALL {
-                            ui.selectable_value(&mut st.bulk_leg_style, ls, ls.label());
-                        }
-                    });
             });
-        }
-        ui.add_space(4.0);
-        let avail_w = ui.available_width().max(150.0);
-        if ui
-            .add_sized(
-                [avail_w, 24.0],
-                egui::Button::new(egui::RichText::new("Tüm Alt Modüllere Uygula").size(11.0).color(pal.text_primary))
-                    .fill(pal.btn_bg)
-                    .stroke(Stroke::new(1.0_f32, pal.border))
-                    .corner_radius(CornerRadius::same(3)),
-            )
-            .clicked()
-        {
-            apply_bulk_base = true;
-        }
-
-        ui.add_space(7.0);
-        ui.separator();
-        ui.add_space(4.0);
-
-        // 2. Üst Dolap Taç Profili (Toplu Uygula)
-        ui.label(
-            egui::RichText::new("Üst Dolap Taç Profili (Toplu Uygula)")
-                .size(11.0)
-                .strong()
-                .color(pal.text_primary),
-        );
-        ui.add_space(2.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-            for (mode, lbl) in [
-                (TrimJoinMode::None, "Yok"),
-                (TrimJoinMode::JoinedRun, "Birleşik Sıra"),
-                (TrimJoinMode::PerModule, "Tekil Modül"),
-            ] {
-                if win_choice_button(ui, pal, lbl, st.bulk_crown_mode == mode, false).clicked() {
-                    st.bulk_crown_mode = mode;
-                }
+            if st.bulk_base_support == BaseSupportMode::VisibleLegs {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(tr("Ayak Tipi", "Leg Style"))
+                            .size(11.0)
+                            .color(pal.text_muted),
+                    );
+                    egui::ComboBox::from_id_salt("room_bulk_leg_style")
+                        .width((ui.available_width() - 4.0).clamp(100.0, 155.0))
+                        .truncate()
+                        .selected_text(st.bulk_leg_style.label())
+                        .show_ui(ui, |ui| {
+                            for ls in LegStyle::ALL {
+                                ui.selectable_value(&mut st.bulk_leg_style, ls, ls.label());
+                            }
+                        });
+                });
             }
-        });
-        ui.add_space(4.0);
-        if ui
-            .add_sized(
-                [avail_w, 24.0],
-                egui::Button::new(egui::RichText::new("Tüm Üst Dolaplara Uygula").size(11.0).color(pal.text_primary))
-                    .fill(pal.btn_bg)
-                    .stroke(Stroke::new(1.0_f32, pal.border))
-                    .corner_radius(CornerRadius::same(3)),
-            )
-            .clicked()
-        {
-            apply_bulk_crown = true;
-        }
-
-        ui.add_space(7.0);
-        ui.separator();
-        ui.add_space(4.0);
-
-        // 3. Alt Işık Bandı (Toplu Uygula)
-        ui.label(
-            egui::RichText::new("Alt Işık Bandı (Toplu Uygula)")
-                .size(11.0)
-                .strong()
-                .color(pal.text_primary),
-        );
-        ui.add_space(2.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-            for (mode, lbl) in [
-                (TrimJoinMode::None, "Yok"),
-                (TrimJoinMode::JoinedRun, "Birleşik Sıra"),
-                (TrimJoinMode::PerModule, "Tekil Modül"),
-            ] {
-                if win_choice_button(ui, pal, lbl, st.bulk_light_rail_mode == mode, false).clicked() {
-                    st.bulk_light_rail_mode = mode;
-                }
-            }
-        });
-        ui.add_space(4.0);
-        ui.push_id("bulk_light_rail_apply_btn", |ui| {
+            ui.add_space(4.0);
+            let avail_w = ui.available_width().max(150.0);
             if ui
                 .add_sized(
                     [avail_w, 24.0],
-                    egui::Button::new(egui::RichText::new("Tüm Üst Dolaplara Uygula").size(11.0).color(pal.text_primary))
-                        .fill(pal.btn_bg)
-                        .stroke(Stroke::new(1.0_f32, pal.border))
-                        .corner_radius(CornerRadius::same(3)),
+                    egui::Button::new(
+                        egui::RichText::new(tr("Tüm Alt Modüllere Uygula", "Apply to All Base Modules"))
+                            .size(11.0)
+                            .color(pal.text_primary),
+                    )
+                    .fill(pal.btn_bg)
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .corner_radius(CornerRadius::same(3)),
                 )
                 .clicked()
             {
-                apply_bulk_light_rail = true;
+                apply_bulk_base = true;
             }
-        });
-    });
+
+            ui.add_space(7.0);
+            ui.separator();
+            ui.add_space(4.0);
+
+            // 2. Üst Dolap Taç Profili (Toplu Uygula)
+            ui.label(
+                egui::RichText::new(tr(
+                    "Üst Dolap Taç Profili (Toplu Uygula)",
+                    "Wall Crown Molding (Bulk Apply)",
+                ))
+                .size(11.0)
+                .strong()
+                .color(pal.text_primary),
+            );
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                for (mode, lbl) in [
+                    (TrimJoinMode::None, tr("Yok", "None")),
+                    (TrimJoinMode::JoinedRun, tr("Birleşik Sıra", "Joined Run")),
+                    (TrimJoinMode::PerModule, tr("Tekil Modül", "Per Module")),
+                ] {
+                    if win_choice_button(ui, pal, lbl, st.bulk_crown_mode == mode, false).clicked() {
+                        st.bulk_crown_mode = mode;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            if ui
+                .add_sized(
+                    [avail_w, 24.0],
+                    egui::Button::new(
+                        egui::RichText::new(tr("Tüm Üst Dolaplara Uygula", "Apply to All Wall Cabinets"))
+                            .size(11.0)
+                            .color(pal.text_primary),
+                    )
+                    .fill(pal.btn_bg)
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .corner_radius(CornerRadius::same(3)),
+                )
+                .clicked()
+            {
+                apply_bulk_crown = true;
+            }
+
+            ui.add_space(7.0);
+            ui.separator();
+            ui.add_space(4.0);
+
+            // 3. Alt Işık Bandı (Toplu Uygula)
+            ui.label(
+                egui::RichText::new(tr(
+                    "Alt Işık Bandı (Toplu Uygula)",
+                    "Under-Cabinet Light Rail (Bulk Apply)",
+                ))
+                .size(11.0)
+                .strong()
+                .color(pal.text_primary),
+            );
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                for (mode, lbl) in [
+                    (TrimJoinMode::None, tr("Yok", "None")),
+                    (TrimJoinMode::JoinedRun, tr("Birleşik Sıra", "Joined Run")),
+                    (TrimJoinMode::PerModule, tr("Tekil Modül", "Per Module")),
+                ] {
+                    if win_choice_button(ui, pal, lbl, st.bulk_light_rail_mode == mode, false).clicked() {
+                        st.bulk_light_rail_mode = mode;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.push_id("bulk_light_rail_apply_btn", |ui| {
+                if ui
+                    .add_sized(
+                        [avail_w, 24.0],
+                        egui::Button::new(
+                            egui::RichText::new(tr(
+                                "Tüm Üst Dolaplara Uygula",
+                                "Apply to All Wall Cabinets",
+                            ))
+                            .size(11.0)
+                            .color(pal.text_primary),
+                        )
+                        .fill(pal.btn_bg)
+                        .stroke(Stroke::new(1.0_f32, pal.border))
+                        .corner_radius(CornerRadius::same(3)),
+                    )
+                    .clicked()
+                {
+                    apply_bulk_light_rail = true;
+                }
+            });
+        },
+    );
 
     if apply_bulk_base {
         let mode = st.bulk_base_support;
@@ -3786,7 +4239,7 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             })
             .unwrap_or(0);
         if count > 0 {
-            st.push_undo_named(format!("Toplu Baza/Ayak: {}", mode.label()));
+            st.push_undo_named(format!("{}: {}", tr("Toplu Baza/Ayak", "Bulk Plinth/Legs"), mode.label()));
             if let Some(p) = st.active_project_mut() {
                 for c in &mut p.design.cabinets {
                     if !c.category.is_wall_hung()
@@ -3810,9 +4263,22 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 }
             }
             st.save_active_project();
-            st.notify(format!("{} alt modüle '{}' uygulandı.", count, mode.label()), now);
+            st.notify(
+                if is_en() {
+                    format!("Applied '{}' to {} base modules.", mode.label(), count)
+                } else {
+                    format!("{} alt modüle '{}' uygulandı.", count, mode.label())
+                },
+                now,
+            );
         } else {
-            st.notify("Odada güncellenecek alt modül bulunamadı.", now);
+            st.notify(
+                tr(
+                    "Odada güncellenecek alt modül bulunamadı.",
+                    "No base modules found in room to update.",
+                ),
+                now,
+            );
         }
     } else if apply_bulk_crown {
         let mode = st.bulk_crown_mode;
@@ -3821,7 +4287,7 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             .map(|p| p.design.cabinets.iter().filter(|c| c.category.is_wall_hung()).count())
             .unwrap_or(0);
         if count > 0 {
-            st.push_undo_named(format!("Toplu Üst Taç: {}", mode.label()));
+            st.push_undo_named(format!("{}: {}", tr("Toplu Üst Taç", "Bulk Crown"), mode.label()));
             if let Some(p) = st.active_project_mut() {
                 for c in &mut p.design.cabinets {
                     if c.category.is_wall_hung() {
@@ -3830,9 +4296,19 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 }
             }
             st.save_active_project();
-            st.notify(format!("{} üst dolaba taç profili '{}' uygulandı.", count, mode.label()), now);
+            st.notify(
+                if is_en() {
+                    format!("Applied crown '{}' to {} wall cabinets.", mode.label(), count)
+                } else {
+                    format!("{} üst dolaba taç profili '{}' uygulandı.", count, mode.label())
+                },
+                now,
+            );
         } else {
-            st.notify("Odada üst dolap bulunamadı.", now);
+            st.notify(
+                tr("Odada üst dolap bulunamadı.", "No wall cabinets found in room."),
+                now,
+            );
         }
     } else if apply_bulk_light_rail {
         let mode = st.bulk_light_rail_mode;
@@ -3841,7 +4317,7 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             .map(|p| p.design.cabinets.iter().filter(|c| c.category.is_wall_hung()).count())
             .unwrap_or(0);
         if count > 0 {
-            st.push_undo_named(format!("Toplu Alt Işık Bandı: {}", mode.label()));
+            st.push_undo_named(format!("{}: {}", tr("Toplu Alt Işık Bandı", "Bulk Light Rail"), mode.label()));
             if let Some(p) = st.active_project_mut() {
                 for c in &mut p.design.cabinets {
                     if c.category.is_wall_hung() {
@@ -3851,77 +4327,100 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             }
             st.save_active_project();
             st.notify(
-                format!("{} üst dolaba alt ışık bandı '{}' uygulandı.", count, mode.label()),
+                if is_en() {
+                    format!("Applied light rail '{}' to {} wall cabinets.", mode.label(), count)
+                } else {
+                    format!("{} üst dolaba alt ışık bandı '{}' uygulandı.", count, mode.label())
+                },
                 now,
             );
         } else {
-            st.notify("Odada üst dolap bulunamadı.", now);
+            st.notify(
+                tr("Odada üst dolap bulunamadı.", "No wall cabinets found in room."),
+                now,
+            );
         }
     }
 
     ui.add_space(6.0);
 
-    win_group_box(ui, pal, "Duvara Tesisat / Pencere Ekle", |ui| {
-        let wall_ids: Vec<(String, String)> = st
-            .active_project()
-            .map(|p| p.design.walls.iter().map(|w| (w.id.clone(), format!("{} ({:.0}mm)", w.id.to_uppercase(), wall_length(w)))).collect())
-            .unwrap_or_default();
-        let avail_w = ui.available_width().max(150.0);
-        ui.spacing_mut().item_spacing.y = 4.0;
-        for kind in WallFixtureKind::ALL {
-            let btn = egui::Button::new(egui::RichText::new(format!("+  {}", kind.label())).size(11.5).color(pal.text_primary))
-                .fill(pal.btn_bg)
-                .stroke(Stroke::new(1.0_f32, pal.border))
-                .corner_radius(CornerRadius::same(3));
-            if ui.add_sized([avail_w, 25.0], btn).clicked() {
-                if let Some((wid, _)) = wall_ids.first() {
-                    let (fw, fh, fd, felev, riser) = kind.default_dims();
-                    let fid = gen_id("fx");
-                    st.push_undo_named(format!("Tesisat Eklendi: {}", kind.label()));
-                    if let Some(p) = st.active_project_mut() {
-                        p.design.fixtures.push(WallFixture {
-                            id: fid.clone(),
-                            wall_id: wid.clone(),
-                            kind,
-                            name: kind.label().to_string(),
-                            offset_mm: 500.0,
-                            elevation_mm: felev,
-                            width_mm: fw,
-                            height_mm: fh,
-                            depth_mm: fd,
-                            has_vertical_riser: riser,
-                        });
+    win_group_box(
+        ui,
+        pal,
+        tr("Duvara Tesisat / Pencere Ekle", "Add Wall Fixture / Window"),
+        |ui| {
+            let wall_ids: Vec<(String, String)> = st
+                .active_project()
+                .map(|p| p.design.walls.iter().map(|w| (w.id.clone(), format!("{} ({:.0}mm)", w.id.to_uppercase(), wall_length(w)))).collect())
+                .unwrap_or_default();
+            let avail_w = ui.available_width().max(150.0);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for kind in WallFixtureKind::ALL {
+                let btn = egui::Button::new(egui::RichText::new(format!("+  {}", kind.label())).size(11.5).color(pal.text_primary))
+                    .fill(pal.btn_bg)
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .corner_radius(CornerRadius::same(3));
+                if ui.add_sized([avail_w, 25.0], btn).clicked() {
+                    if let Some((wid, _)) = wall_ids.first() {
+                        let (fw, fh, fd, felev, riser) = kind.default_dims();
+                        let fid = gen_id("fx");
+                        st.push_undo_named(format!("{}: {}", tr("Tesisat Eklendi", "Added Fixture"), kind.label()));
+                        if let Some(p) = st.active_project_mut() {
+                            p.design.fixtures.push(WallFixture {
+                                id: fid.clone(),
+                                wall_id: wid.clone(),
+                                kind,
+                                name: kind.label().to_string(),
+                                offset_mm: 500.0,
+                                elevation_mm: felev,
+                                width_mm: fw,
+                                height_mm: fh,
+                                depth_mm: fd,
+                                has_vertical_riser: riser,
+                            });
+                        }
+                        st.select_fixture(fid);
+                        st.save_active_project();
+                        st.notify(
+                            if is_en() {
+                                format!("Added {} ({}).", kind.label(), wid.to_uppercase())
+                            } else {
+                                format!("{} eklendi ({}).", kind.label(), wid.to_uppercase())
+                            },
+                            now,
+                        );
                     }
-                    st.select_fixture(fid);
-                    st.save_active_project();
-                    st.notify(format!("{} eklendi ({}).", kind.label(), wid.to_uppercase()), now);
                 }
             }
-        }
-    });
+        },
+    );
 
     ui.add_space(6.0);
 
-    win_group_box(ui, pal, "Yapı Elemanları (Kolon & Kiriş)", |ui| {
+    win_group_box(ui, pal, tr("Kolon & Kiriş Ekle", "Add Column & Beam"), |ui| {
         let avail_w = ui.available_width().max(150.0);
         if ui
             .add_sized(
                 [avail_w, 26.0],
-                egui::Button::new(egui::RichText::new("+ Kolon (300×300)").size(11.5).color(pal.text_primary))
-                    .fill(pal.btn_bg)
-                    .stroke(Stroke::new(1.0_f32, pal.border))
-                    .corner_radius(CornerRadius::same(3)),
+                egui::Button::new(
+                    egui::RichText::new(tr("+ Kolon (300×300)", "+ Column (300×300)"))
+                        .size(11.5)
+                        .color(pal.text_primary),
+                )
+                .fill(pal.btn_bg)
+                .stroke(Stroke::new(1.0_f32, pal.border))
+                .corner_radius(CornerRadius::same(3)),
             )
             .clicked()
         {
             let sid = gen_id("col");
-            st.push_undo_named("Kolon Eklendi");
+            st.push_undo_named(tr("Kolon Eklendi", "Added Column"));
             if let Some(p) = st.active_project_mut() {
                 let h = p.design.height;
                 p.design.structures.push(RoomStructure {
                     id: sid.clone(),
                     struct_type: StructureType::Column,
-                    name: format!("Kolon {}", p.design.structures.len() + 1),
+                    name: format!("{} {}", tr("Kolon", "Column"), p.design.structures.len() + 1),
                     x: 75.0,
                     y: 0.0,
                     z: 75.0,
@@ -3932,28 +4431,32 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             }
             st.select_structure(sid);
             st.save_active_project();
-            st.notify("Kolon eklendi.", now);
+            st.notify(tr("Kolon eklendi.", "Column added."), now);
         }
         ui.add_space(4.0);
         if ui
             .add_sized(
                 [avail_w, 26.0],
-                egui::Button::new(egui::RichText::new("+ Kiriş (Üstten Sarkık)").size(11.5).color(pal.text_primary))
-                    .fill(pal.btn_bg)
-                    .stroke(Stroke::new(1.0_f32, pal.border))
-                    .corner_radius(CornerRadius::same(3)),
+                egui::Button::new(
+                    egui::RichText::new(tr("+ Kiriş (Üstten Sarkık)", "+ Beam (Ceiling Drop)"))
+                        .size(11.5)
+                        .color(pal.text_primary),
+                )
+                .fill(pal.btn_bg)
+                .stroke(Stroke::new(1.0_f32, pal.border))
+                .corner_radius(CornerRadius::same(3)),
             )
             .clicked()
         {
             let sid = gen_id("bm");
-            st.push_undo_named("Kiriş Eklendi");
+            st.push_undo_named(tr("Kiriş Eklendi", "Added Beam"));
             if let Some(p) = st.active_project_mut() {
                 let w = p.design.width;
                 let h = p.design.height;
                 p.design.structures.push(RoomStructure {
                     id: sid.clone(),
                     struct_type: StructureType::Beam,
-                    name: format!("Kiriş {}", p.design.structures.len() + 1),
+                    name: format!("{} {}", tr("Kiriş", "Beam"), p.design.structures.len() + 1),
                     x: 0.0,
                     y: (h - 320.0).max(0.0),
                     z: 0.0,
@@ -3964,7 +4467,7 @@ fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             }
             st.select_structure(sid);
             st.save_active_project();
-            st.notify("Kiriş eklendi.", now);
+            st.notify(tr("Kiriş eklendi.", "Beam added."), now);
         }
     });
 }
@@ -3981,10 +4484,18 @@ fn render_left_scene_tree_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
         .collect();
 
     if let Some(p) = st.active_project() {
-        win_group_box(ui, pal, &format!("Modüller ({})", p.design.cabinets.len()), |ui| {
-            if p.design.cabinets.is_empty() {
-                ui.label(egui::RichText::new("Sahnede henüz modül yok.").size(11.0).color(pal.text_muted));
-            }
+        win_group_box(
+            ui,
+            pal,
+            &format!("{} ({})", tr("Modüller", "Modules"), p.design.cabinets.len()),
+            |ui| {
+                if p.design.cabinets.is_empty() {
+                    ui.label(
+                        egui::RichText::new(tr("Sahnede henüz modül yok.", "No modules in room yet."))
+                            .size(11.0)
+                            .color(pal.text_muted),
+                    );
+                }
             for (idx, c) in p.design.cabinets.iter().enumerate() {
                 let is_sel = st.is_cabinet_selected(&c.id);
                 let has_warn = unmapped_ids.contains(&c.id);
@@ -4038,10 +4549,22 @@ fn render_left_scene_tree_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
 
         ui.add_space(6.0);
 
-        win_group_box(ui, pal, &format!("Tesisat & Pencere ({})", p.design.fixtures.len()), |ui| {
-            if p.design.fixtures.is_empty() {
-                ui.label(egui::RichText::new("Duvar elemanı yok.").size(11.0).color(pal.text_muted));
-            }
+        win_group_box(
+            ui,
+            pal,
+            &format!(
+                "{} ({})",
+                tr("Tesisat & Pencere", "Fixtures & Windows"),
+                p.design.fixtures.len()
+            ),
+            |ui| {
+                if p.design.fixtures.is_empty() {
+                    ui.label(
+                        egui::RichText::new(tr("Duvar elemanı yok.", "No wall fixtures."))
+                            .size(11.0)
+                            .color(pal.text_muted),
+                    );
+                }
             for (idx, fx) in p.design.fixtures.iter().enumerate() {
                 let is_sel = st.selected_fixture_id() == Some(fx.id.as_str());
                 let row_bg = if is_sel {
@@ -4090,23 +4613,35 @@ fn render_left_scene_tree_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
 
         ui.add_space(6.0);
 
-        win_group_box(ui, pal, &format!("Kolon & Kirişler ({})", p.design.structures.len()), |ui| {
-            if p.design.structures.is_empty() {
-                ui.label(egui::RichText::new("Kolon veya kiriş yok.").size(11.0).color(pal.text_muted));
-            }
-            for (idx, s) in p.design.structures.iter().enumerate() {
-                let is_sel = st.selected_structure_id() == Some(s.id.as_str());
-                let row_bg = if is_sel {
-                    pal.active_bg
-                } else if idx % 2 == 1 {
-                    pal.row_alt
-                } else {
-                    pal.group_bg
-                };
-                let type_tag = match s.struct_type {
-                    StructureType::Column => "Kolon",
-                    StructureType::Beam => "Kiriş",
-                };
+        win_group_box(
+            ui,
+            pal,
+            &format!(
+                "{} ({})",
+                tr("Kolon & Kirişler", "Columns & Beams"),
+                p.design.structures.len()
+            ),
+            |ui| {
+                if p.design.structures.is_empty() {
+                    ui.label(
+                        egui::RichText::new(tr("Kolon veya kiriş yok.", "No columns or beams."))
+                            .size(11.0)
+                            .color(pal.text_muted),
+                    );
+                }
+                for (idx, s) in p.design.structures.iter().enumerate() {
+                    let is_sel = st.selected_structure_id() == Some(s.id.as_str());
+                    let row_bg = if is_sel {
+                        pal.active_bg
+                    } else if idx % 2 == 1 {
+                        pal.row_alt
+                    } else {
+                        pal.group_bg
+                    };
+                    let type_tag = match s.struct_type {
+                        StructureType::Column => tr("Kolon", "Column"),
+                        StructureType::Beam => tr("Kiriş", "Beam"),
+                    };
                 let resp = egui::Frame::new()
                     .fill(row_bg)
                     .stroke(Stroke::new(
@@ -4160,15 +4695,22 @@ fn render_left_scene_tree_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
 
 fn render_left_history_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppState, now: f64) {
     let mut jump_to: Option<usize> = None;
-    win_group_box(ui, pal, "İşlem Geçmişi (Undo Stack)", |ui| {
+    win_group_box(ui, pal, tr("İşlem Geçmişi (Undo Stack)", "History (Undo Stack)"), |ui| {
         ui.label(
-            egui::RichText::new("Herhangi bir adıma tıklayarak o duruma geri dönebilirsiniz.")
-                .size(11.0)
-                .color(pal.text_muted),
+            egui::RichText::new(tr(
+                "Herhangi bir adıma tıklayarak o duruma geri dönebilirsiniz.",
+                "Click any step to restore the design to that state.",
+            ))
+            .size(11.0)
+            .color(pal.text_muted),
         );
         ui.add_space(5.0);
         if st.undo_stack.is_empty() {
-            ui.label(egui::RichText::new("Henüz kayıtlı işlem yok.").size(11.5).color(pal.text_muted));
+            ui.label(
+                egui::RichText::new(tr("Henüz kayıtlı işlem yok.", "No recorded actions yet."))
+                    .size(11.5)
+                    .color(pal.text_muted),
+            );
             return;
         }
         let labels: Vec<(usize, String)> = st
@@ -4213,31 +4755,44 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     let count = ids.len();
 
     let mut remove_id: Option<String> = None;
-    win_group_box(ui, pal, &format!("Çoklu Seçim — {} Mobilya", count), |ui| {
-        if let Some(p) = st.active_project() {
-            for (idx, id) in ids.iter().enumerate() {
-                if let Some(c) = p.design.cabinets.iter().find(|x| &x.id == id) {
-                    let bg = if idx % 2 == 1 { pal.row_alt } else { pal.group_bg };
-                    egui::Frame::new()
-                        .fill(bg)
-                        .inner_margin(Margin::symmetric(4, 2))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                if ui.small_button("×").on_hover_text("Seçimden çıkar").clicked() {
-                                    remove_id = Some(id.clone());
-                                }
-                                ui.label(
-                                    egui::RichText::new(format!("{} ({:.0}×{:.0})", c.name, c.width, c.depth))
-                                        .size(11.5)
-                                        .color(pal.text_primary),
-                                );
+    win_group_box(
+        ui,
+        pal,
+        &if is_en() {
+            format!("Multi-Select — {} Modules", count)
+        } else {
+            format!("Çoklu Seçim — {} Mobilya", count)
+        },
+        |ui| {
+            if let Some(p) = st.active_project() {
+                for (idx, id) in ids.iter().enumerate() {
+                    if let Some(c) = p.design.cabinets.iter().find(|x| &x.id == id) {
+                        let bg = if idx % 2 == 1 { pal.row_alt } else { pal.group_bg };
+                        egui::Frame::new()
+                            .fill(bg)
+                            .inner_margin(Margin::symmetric(4, 2))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    if ui
+                                        .small_button("×")
+                                        .on_hover_text(tr("Seçimden çıkar", "Remove from selection"))
+                                        .clicked()
+                                    {
+                                        remove_id = Some(id.clone());
+                                    }
+                                    ui.label(
+                                        egui::RichText::new(format!("{} ({:.0}×{:.0})", c.name, c.width, c.depth))
+                                            .size(11.5)
+                                            .color(pal.text_primary),
+                                    );
+                                });
                             });
-                        });
+                    }
                 }
             }
-        }
-    });
+        },
+    );
     if let Some(rid) = remove_id {
         st.toggle_cabinet_selection(rid);
         return;
@@ -4245,23 +4800,23 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
 
     ui.add_space(6.0);
 
-    win_group_box(ui, pal, "Toplu Yerleşim & Hizalama", |ui| {
+    win_group_box(ui, pal, tr("Toplu Yerleşim & Hizalama", "Bulk Layout & Alignment"), |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-            if ui.button("↔ Yan Yana Diz").clicked() {
+            if ui.button(tr("↔ Yan Yana Diz", "↔ Align Row")).clicked() {
                 align_selected_cabinets_row(st, now);
             }
-            if ui.button("› Duvara Yasla").clicked() {
+            if ui.button(tr("› Duvara Yasla", "› Snap to Wall")).clicked() {
                 snap_selected_cabinets_to_wall(st, now);
             }
-            if ui.button("+90° Döndür").clicked() {
+            if ui.button(tr("+90° Döndür", "Rotate +90°")).clicked() {
                 rotate_selected_cabinets(st, 90.0, now);
             }
         });
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            if ui.small_button("X Hizala (Sol)").clicked() {
-                st.push_undo_named("Toplu X Hizalama");
+            if ui.small_button(tr("X Hizala (Sol)", "Align X (Left)")).clicked() {
+                st.push_undo_named(tr("Toplu X Hizalama", "Bulk Align X"));
                 if let Some(p) = st.active_project_mut() {
                     let min_x = p.design.cabinets.iter().filter(|c| ids.contains(&c.id)).map(|c| c.x).fold(f32::MAX, f32::min);
                     if min_x.is_finite() {
@@ -4274,10 +4829,16 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                     }
                 }
                 st.save_active_project();
-                st.notify("Seçili mobilyalar X ekseninde hizalandı.", now);
+                st.notify(
+                    tr(
+                        "Seçili mobilyalar X ekseninde hizalandı.",
+                        "Selected modules aligned along X axis.",
+                    ),
+                    now,
+                );
             }
-            if ui.small_button("Z Hizala (Üst)").clicked() {
-                st.push_undo_named("Toplu Z Hizalama");
+            if ui.small_button(tr("Z Hizala (Üst)", "Align Z (Top)")).clicked() {
+                st.push_undo_named(tr("Toplu Z Hizalama", "Bulk Align Z"));
                 if let Some(p) = st.active_project_mut() {
                     let min_z = p.design.cabinets.iter().filter(|c| ids.contains(&c.id)).map(|c| c.z).fold(f32::MAX, f32::min);
                     if min_z.is_finite() {
@@ -4290,7 +4851,13 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
                     }
                 }
                 st.save_active_project();
-                st.notify("Seçili mobilyalar Z ekseninde hizalandı.", now);
+                st.notify(
+                    tr(
+                        "Seçili mobilyalar Z ekseninde hizalandı.",
+                        "Selected modules aligned along Z axis.",
+                    ),
+                    now,
+                );
             }
         });
     });
@@ -4308,15 +4875,15 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     let mut apply_profile: Option<DoorProfile> = None;
     let mut apply_handle: Option<HandleStyle> = None;
 
-    win_group_box(ui, pal, "Toplu Stil & Malzeme Uygula", |ui| {
-        apply_front = render_material_swatch_combo(ui, pal, "multi_front_sw", "Kapak", &mut front_pick, &mats);
+    win_group_box(ui, pal, tr("Toplu Stil & Malzeme Uygula", "Bulk Apply Style & Materials"), |ui| {
+        apply_front = render_material_swatch_combo(ui, pal, "multi_front_sw", tr("Kapak", "Front"), &mut front_pick, &mats);
         ui.add_space(4.0);
-        apply_body = render_material_swatch_combo(ui, pal, "multi_body_sw", "Gövde", &mut body_pick, &mats);
+        apply_body = render_material_swatch_combo(ui, pal, "multi_body_sw", tr("Gövde", "Body"), &mut body_pick, &mats);
         ui.add_space(4.0);
 
         egui::ComboBox::from_id_salt("multi_band")
             .width(ui.available_width().min(250.0))
-            .selected_text("PVC Kenar Bandı Değiştir...")
+            .selected_text(tr("PVC Kenar Bandı Değiştir...", "Change PVC Edge Band..."))
             .show_ui(ui, |ui| {
                 for (bid, bn) in &bands {
                     if ui.selectable_label(false, bn).clicked() {
@@ -4327,7 +4894,7 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
         ui.add_space(4.0);
         egui::ComboBox::from_id_salt("multi_profile")
             .width(ui.available_width().min(250.0))
-            .selected_text("Kapak Profili Değiştir...")
+            .selected_text(tr("Kapak Profili Değiştir...", "Change Door Profile..."))
             .show_ui(ui, |ui| {
                 for pr in DoorProfile::ALL {
                     if ui.selectable_label(false, pr.label()).clicked() {
@@ -4338,7 +4905,7 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
         ui.add_space(4.0);
         egui::ComboBox::from_id_salt("multi_handle")
             .width(ui.available_width().min(250.0))
-            .selected_text("Kulp Tipi Değiştir...")
+            .selected_text(tr("Kulp Tipi Değiştir...", "Change Handle Style..."))
             .show_ui(ui, |ui| {
                 for hs in HandleStyle::ALL {
                     if ui.selectable_label(false, hs.label()).clicked() {
@@ -4349,7 +4916,11 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     });
 
     if apply_front || apply_body || apply_band.is_some() || apply_profile.is_some() || apply_handle.is_some() {
-        st.push_undo_named(format!("{} Mobilya Toplu Stil", count));
+        st.push_undo_named(if is_en() {
+            format!("Bulk Style ({} Modules)", count)
+        } else {
+            format!("{} Mobilya Toplu Stil", count)
+        });
         if let Some(p) = st.active_project_mut() {
             for c in &mut p.design.cabinets {
                 if ids.contains(&c.id) {
@@ -4362,7 +4933,14 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
             }
         }
         st.save_active_project();
-        st.notify(format!("{} seçili mobilyaya toplu stil uygulandı.", count), now);
+        st.notify(
+            if is_en() {
+                format!("Bulk style applied to {} selected modules.", count)
+            } else {
+                format!("{} seçili mobilyaya toplu stil uygulandı.", count)
+            },
+            now,
+        );
     }
 
     ui.add_space(6.0);
@@ -4372,10 +4950,10 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
     let mut apply_crown_mode: Option<TrimJoinMode> = None;
     let mut apply_light_rail_mode: Option<TrimJoinMode> = None;
 
-    win_group_box(ui, pal, "Toplu Baza, Ayak & Taç Uygula", |ui| {
+    win_group_box(ui, pal, tr("Toplu Baza, Ayak & Taç Uygula", "Bulk Apply Plinth, Legs & Crown"), |ui| {
         egui::ComboBox::from_id_salt("multi_base_support")
             .width(ui.available_width().min(250.0))
-            .selected_text("Alt Destek (Baza / Ayak) Seç...")
+            .selected_text(tr("Alt Destek (Baza / Ayak) Seç...", "Select Base Support (Plinth / Legs)..."))
             .show_ui(ui, |ui| {
                 for bs in BaseSupportMode::ALL {
                     if ui.selectable_label(false, bs.label()).clicked() {
@@ -4386,7 +4964,7 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
         ui.add_space(4.0);
         egui::ComboBox::from_id_salt("multi_leg_style")
             .width(ui.available_width().min(250.0))
-            .selected_text("Ayak Tipi Seç (Görünür Ayak)...")
+            .selected_text(tr("Ayak Tipi Seç (Görünür Ayak)...", "Select Leg Style (Visible Legs)..."))
             .show_ui(ui, |ui| {
                 for ls in LegStyle::ALL {
                     if ui.selectable_label(false, ls.label()).clicked() {
@@ -4397,7 +4975,7 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
         ui.add_space(4.0);
         egui::ComboBox::from_id_salt("multi_crown_mode")
             .width(ui.available_width().min(250.0))
-            .selected_text("Üst Taç Profili Seç...")
+            .selected_text(tr("Üst Taç Profili Seç...", "Select Crown Molding..."))
             .show_ui(ui, |ui| {
                 for cm in TrimJoinMode::ALL {
                     if ui.selectable_label(false, cm.label()).clicked() {
@@ -4408,7 +4986,7 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
         ui.add_space(4.0);
         egui::ComboBox::from_id_salt("multi_light_rail_mode")
             .width(ui.available_width().min(250.0))
-            .selected_text("Alt Işık Bandı Seç...")
+            .selected_text(tr("Alt Işık Bandı Seç...", "Select Light Rail..."))
             .show_ui(ui, |ui| {
                 for lr in TrimJoinMode::ALL {
                     if ui.selectable_label(false, lr.label()).clicked() {
@@ -4423,7 +5001,11 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
         || apply_crown_mode.is_some()
         || apply_light_rail_mode.is_some()
     {
-        st.push_undo_named(format!("{} Mobilya Toplu Baza/Taç", count));
+        st.push_undo_named(if is_en() {
+            format!("Bulk Plinth/Crown ({} Modules)", count)
+        } else {
+            format!("{} Mobilya Toplu Baza/Taç", count)
+        });
         let mut touched = 0usize;
         if let Some(p) = st.active_project_mut() {
             for c in &mut p.design.cabinets {
@@ -4470,21 +5052,38 @@ fn render_multi_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut 
         }
         st.save_active_project();
         if touched > 0 {
-            st.notify(format!("{} uygun modüle toplu baza/taç ayarı uygulandı.", touched), now);
+            st.notify(
+                if is_en() {
+                    format!("Applied bulk plinth/crown setting to {} compatible modules.", touched)
+                } else {
+                    format!("{} uygun modüle toplu baza/taç ayarı uygulandı.", touched)
+                },
+                now,
+            );
         } else {
-            st.notify("Seçili modüller arasında bu ayar için uygun tip bulunamadı.", now);
+            st.notify(
+                tr(
+                    "Seçili modüller arasında bu ayar için uygun tip bulunamadı.",
+                    "No compatible module types found among selection.",
+                ),
+                now,
+            );
         }
     }
 
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if ui.button("Seçimi Temizle (Esc)").clicked() {
+        if ui.button(tr("Seçimi Temizle (Esc)", "Clear Selection (Esc)")).clicked() {
             st.clear_selection();
         }
         let del_btn = egui::Button::new(
-            egui::RichText::new(format!("× {} Modülü Sil", count))
-                .size(11.5)
-                .color(pal.danger),
+            egui::RichText::new(if is_en() {
+                format!("× Delete {} Modules", count)
+            } else {
+                format!("× {} Modülü Sil", count)
+            })
+            .size(11.5)
+            .color(pal.danger),
         )
         .fill(pal.danger_bg)
         .stroke(Stroke::new(1.0_f32, pal.danger_border))
@@ -4558,7 +5157,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                     .changed()
                 {
                     changed = true;
-                    undo_key = Some(("cab_name", "Dolap Adı Düzenlendi"));
+                    undo_key = Some(("cab_name", tr("Dolap Adı Düzenlendi", "Cabinet Name Edited")));
                 }
                 ui.add_space(5.0);
 
@@ -4586,14 +5185,19 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             .corner_radius(CornerRadius::same(3))
                             .inner_margin(Margin::symmetric(6, 2))
                             .show(ui, |ui| {
-                                ui.label(egui::RichText::new("Cam Raf").size(10.5).strong().color(pal.glass_accent));
+                                ui.label(
+                                    egui::RichText::new(tr("Cam Raf", "Glass Shelf"))
+                                        .size(10.5)
+                                        .strong()
+                                        .color(pal.glass_accent),
+                                );
                             });
                     }
                     if c.left_end_panel != EndPanelMode::None || c.right_end_panel != EndPanelMode::None {
                         let lbl = match (c.left_end_panel != EndPanelMode::None, c.right_end_panel != EndPanelMode::None) {
-                            (true, true) => "Sol+Sağ Yan",
-                            (true, false) => "Sol Yan",
-                            _ => "Sağ Yan",
+                            (true, true) => tr("Sol+Sağ Yan", "L+R End"),
+                            (true, false) => tr("Sol Yan", "L End"),
+                            _ => tr("Sağ Yan", "R End"),
                         };
                         egui::Frame::new()
                             .fill(pal.active_bg)
@@ -4619,22 +5223,22 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             .min_size(Vec2::new(56.0, 23.0))
                     };
                     if ui
-                        .add(mk_btn("+ Çoğalt"))
-                        .on_hover_text("Bu dolabın kopyasını yanına ekle")
+                        .add(mk_btn(tr("+ Çoğalt", "+ Clone")))
+                        .on_hover_text(tr("Bu dolabın kopyasını yanına ekle", "Duplicate this cabinet next to it"))
                         .clicked()
                     {
                         duplicate_me = true;
                     }
                     if ui
-                        .add(mk_btn("› Yasla"))
-                        .on_hover_text("En yakın duvara veya köşeye yasla")
+                        .add(mk_btn(tr("› Yasla", "› Snap")))
+                        .on_hover_text(tr("En yakın duvara veya köşeye yasla", "Snap to nearest wall or corner"))
                         .clicked()
                     {
                         snap_me = true;
                     }
                     if ui
                         .add(mk_btn("+90°"))
-                        .on_hover_text("90° döndür")
+                        .on_hover_text(tr("90° döndür", "Rotate 90°"))
                         .clicked()
                     {
                         rotate_90 = true;
@@ -4642,7 +5246,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("× Sil").size(11.0).strong().color(pal.danger),
+                                egui::RichText::new(tr("× Sil", "× Delete")).size(11.0).strong().color(pal.danger),
                             )
                             .fill(pal.danger_bg)
                             .stroke(Stroke::new(1.0_f32, pal.danger_border))
@@ -4660,7 +5264,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                     .add_sized(
                         [ui.available_width(), 24.0],
                         egui::Button::new(
-                            egui::RichText::new("Bu Modülün İmalat Resmi ->")
+                            egui::RichText::new(tr("Bu Modülün İmalat Resmi ->", "Module Blueprint ->"))
                                 .size(11.0)
                                 .strong()
                                 .color(pal.accent),
@@ -4669,7 +5273,10 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         .stroke(Stroke::new(1.0_f32, pal.accent))
                         .corner_radius(CornerRadius::same(3)),
                     )
-                    .on_hover_text("Seçili modülün 4 görünüşlü teknik imalat paftasını aç")
+                    .on_hover_text(tr(
+                        "Seçili modülün 4 görünüşlü teknik imalat paftasını aç",
+                        "Open the 4-view technical manufacturing blueprint for this module",
+                    ))
                     .clicked()
                 {
                     goto_module_drawing = true;
@@ -4689,10 +5296,10 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 ui.spacing_mut().item_spacing.x = 3.0;
                 let col_w = ((ui.available_width() - 9.0) / 4.0).max(52.0);
                 let tab_specs = [
-                    (0usize, "Ölçü", "Boyut, konum, baza ve üst taç"),
-                    (1usize, "Kapak/Raf", "Kapak, raf, çekmece ve iç bölmeler"),
-                    (2usize, "Gövde/Yan", "Yan kapamalar, üst tabla ve arkalık"),
-                    (3usize, "Malz./CNC", "Malzeme, PVC bant ve CNC ayarları"),
+                    (0usize, tr("Ölçü", "Dims"), tr("Boyut, konum, baza ve üst taç", "Dimensions, position, plinth, and crown")),
+                    (1usize, tr("Kapak/Raf", "Door/Shelf"), tr("Kapak, raf, çekmece ve iç bölmeler", "Doors, shelves, drawers, and sections")),
+                    (2usize, tr("Gövde/Yan", "Body/Side"), tr("Yan kapamalar, üst tabla ve arkalık", "End panels, top panel, and back")),
+                    (3usize, tr("Malz./CNC", "Mat./CNC"), tr("Malzeme, PVC bant ve CNC ayarları", "Materials, PVC banding, and CNC settings")),
                 ];
                 ui.horizontal(|ui| {
                     for (idx, lbl, tip) in tab_specs {
@@ -4712,28 +5319,28 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
         match cur_tab {
             0 => {
                 // ÖLÇÜ TAB
-                win_group_box(ui, pal, "Boyutlar (mm)", |ui| {
+                win_group_box(ui, pal, tr("Boyutlar (mm)", "Dimensions (mm)"), |ui| {
                     egui::Grid::new("ins_dims_grid")
                         .num_columns(2)
                         .striped(true)
                         .spacing([10.0, 5.0])
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new("Genişlik").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Genişlik", "Width")).color(pal.text_primary));
                             let r = ui.add(egui::DragValue::new(&mut c.width).range(50.0..=3600.0).speed(10.0).suffix(" mm"));
-                            mark_drag!(&r, "cab_width", "Genişlik Düzenlendi", false);
+                            mark_drag!(&r, "cab_width", tr("Genişlik Düzenlendi", "Width Edited"), false);
                             ui.end_row();
-                            ui.label(egui::RichText::new("Yükseklik").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Yükseklik", "Height")).color(pal.text_primary));
                             let r = ui.add(egui::DragValue::new(&mut c.height).range(200.0..=3200.0).speed(10.0).suffix(" mm"));
-                            mark_drag!(&r, "cab_height", "Yükseklik Düzenlendi", false);
+                            mark_drag!(&r, "cab_height", tr("Yükseklik Düzenlendi", "Height Edited"), false);
                             ui.end_row();
-                            ui.label(egui::RichText::new("Derinlik").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Derinlik", "Depth")).color(pal.text_primary));
                             let r = ui.add(egui::DragValue::new(&mut c.depth).range(180.0..=1200.0).speed(10.0).suffix(" mm"));
-                            mark_drag!(&r, "cab_depth", "Derinlik Düzenlendi", false);
+                            mark_drag!(&r, "cab_depth", tr("Derinlik Düzenlendi", "Depth Edited"), false);
                             ui.end_row();
                         });
 
                     ui.add_space(6.0);
-                    ui.label(egui::RichText::new("Hızlı Genişlik (mm):").size(10.5).color(pal.text_muted));
+                    ui.label(egui::RichText::new(tr("Hızlı Genişlik (mm):", "Quick Width (mm):")).size(10.5).color(pal.text_muted));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         for w in [350.0_f32, 450.0, 600.0, 800.0, 900.0, 1000.0, 1200.0] {
@@ -4741,12 +5348,19 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             if win_choice_button(ui, pal, &format!("{:.0}", w), active, false).clicked() {
                                 c.width = w;
                                 changed = true;
-                                undo_key = Some(("cab_width_preset", "Genişlik Seçildi"));
+                                undo_key = Some(("cab_width_preset", tr("Genişlik Seçildi", "Width Preset Selected")));
                             }
                         }
                     });
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new("Standart Derinlik (Üst/Kombi/Alt):").size(10.5).color(pal.text_muted));
+                    ui.label(
+                        egui::RichText::new(tr(
+                            "Standart Derinlik (Üst/Kombi/Alt):",
+                            "Standard Depth (Wall/Mid/Base):",
+                        ))
+                        .size(10.5)
+                        .color(pal.text_muted),
+                    );
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         for d in [330.0_f32, 400.0, 450.0, 560.0] {
@@ -4754,7 +5368,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             if win_choice_button(ui, pal, &format!("{:.0}", d), active, false).clicked() {
                                 c.depth = d;
                                 changed = true;
-                                undo_key = Some(("cab_depth_preset", "Derinlik Seçildi"));
+                                undo_key = Some(("cab_depth_preset", tr("Derinlik Seçildi", "Depth Preset Selected")));
                             }
                         }
                     });
@@ -4762,309 +5376,368 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
 
                 if c.category == CabinetCategory::Hood || c.appliance == ApplianceType::Hood {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Davlumbaz & Ön Ahşap İmalatı", |ui| {
-                        ui.label(egui::RichText::new("Davlumbaz Tipi").size(11.0).strong().color(pal.text_primary));
-                        ui.add_space(3.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                            for hs in HoodStyle::ALL {
-                                if win_choice_button(ui, pal, hs.label(), c.hood_config.style == hs, false).clicked() {
-                                    c.hood_config.style = hs;
-                                    changed = true;
-                                    undo_key = Some(("cab_hood_style", "Davlumbaz Tipi Düzenlendi"));
+                    win_group_box(
+                        ui,
+                        pal,
+                        tr("Davlumbaz & Ön Ahşap İmalatı", "Range Hood & Front Wood Fascia"),
+                        |ui| {
+                            ui.label(
+                                egui::RichText::new(tr("Davlumbaz Tipi", "Hood Style"))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            ui.add_space(3.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                for hs in HoodStyle::ALL {
+                                    if win_choice_button(ui, pal, hs.label(), c.hood_config.style == hs, false).clicked() {
+                                        c.hood_config.style = hs;
+                                        changed = true;
+                                        undo_key = Some(("cab_hood_style", tr("Davlumbaz Tipi Düzenlendi", "Hood Style Edited")));
+                                    }
                                 }
-                            }
-                        });
+                            });
 
-                        ui.add_space(6.0);
-                        ui.label(egui::RichText::new("Cihaz Kaplaması").size(11.0).strong().color(pal.text_primary));
-                        ui.add_space(3.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                            for hf in HoodFinish::ALL {
-                                if win_choice_button(ui, pal, hf.label(), c.hood_config.finish == hf, false).clicked() {
-                                    c.hood_config.finish = hf;
-                                    changed = true;
-                                    undo_key = Some(("cab_hood_finish", "Davlumbaz Kaplaması Düzenlendi"));
-                                }
-                            }
-                        });
-
-                        if c.hood_config.style == HoodStyle::FrontWoodFascia {
                             ui.add_space(6.0);
-                            egui::Grid::new("ins_hood_fascia_grid")
-                                .num_columns(2)
-                                .striped(true)
-                                .spacing([8.0, 5.0])
-                                .show(ui, |ui| {
-                                    ui.label(egui::RichText::new("Ön Ahşap Yükseklik (mm)").color(pal.text_primary));
-                                    let r = ui.add(
-                                        egui::DragValue::new(&mut c.hood_config.fascia_height_mm)
-                                            .range(60.0..=650.0)
-                                            .speed(5.0)
-                                            .suffix(" mm"),
-                                    );
-                                    mark_drag!(&r, "cab_hood_fh", "Ön Ahşap Yüksekliği Düzenlendi", false);
-                                    ui.end_row();
+                            ui.label(
+                                egui::RichText::new(tr("Cihaz Kaplaması", "Appliance Finish"))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            ui.add_space(3.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                for hf in HoodFinish::ALL {
+                                    if win_choice_button(ui, pal, hf.label(), c.hood_config.finish == hf, false).clicked() {
+                                        c.hood_config.finish = hf;
+                                        changed = true;
+                                        undo_key = Some(("cab_hood_finish", tr("Davlumbaz Kaplaması Düzenlendi", "Hood Finish Edited")));
+                                    }
+                                }
+                            });
 
-                                    ui.label(egui::RichText::new("Alt Kot Kaydırma (mm)").color(pal.text_primary));
-                                    let r = ui
-                                        .add(
-                                            egui::DragValue::new(&mut c.hood_config.fascia_bottom_offset_mm)
-                                                .range(-80.0..=300.0)
+                            if c.hood_config.style == HoodStyle::FrontWoodFascia {
+                                ui.add_space(6.0);
+                                egui::Grid::new("ins_hood_fascia_grid")
+                                    .num_columns(2)
+                                    .striped(true)
+                                    .spacing([8.0, 5.0])
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            egui::RichText::new(tr("Ön Ahşap Yükseklik (mm)", "Front Wood Height (mm)"))
+                                                .color(pal.text_primary),
+                                        );
+                                        let r = ui.add(
+                                            egui::DragValue::new(&mut c.hood_config.fascia_height_mm)
+                                                .range(60.0..=650.0)
                                                 .speed(5.0)
                                                 .suffix(" mm"),
-                                        )
-                                        .on_hover_text("Ahşap alınlığın davlumbaz önünden geçiş yüksekliği");
-                                    mark_drag!(&r, "cab_hood_fb", "Ön Ahşap Alt Kotu Düzenlendi", false);
-                                    ui.end_row();
+                                        );
+                                        mark_drag!(&r, "cab_hood_fh", tr("Ön Ahşap Yüksekliği Düzenlendi", "Front Fascia Height Edited"), false);
+                                        ui.end_row();
 
-                                    ui.label(egui::RichText::new("Ön Çıkıntı / Mesafe (mm)").color(pal.text_primary));
-                                    let r = ui.add(
-                                        egui::DragValue::new(&mut c.hood_config.fascia_front_offset_mm)
-                                            .range(-120.0..=80.0)
-                                            .speed(2.0)
-                                            .suffix(" mm"),
-                                    );
-                                    mark_drag!(&r, "cab_hood_ff", "Ön Ahşap Mesafesi Düzenlendi", false);
-                                    ui.end_row();
+                                        ui.label(
+                                            egui::RichText::new(tr("Alt Kot Kaydırma (mm)", "Bottom Offset (mm)"))
+                                                .color(pal.text_primary),
+                                        );
+                                        let r = ui
+                                            .add(
+                                                egui::DragValue::new(&mut c.hood_config.fascia_bottom_offset_mm)
+                                                    .range(-80.0..=300.0)
+                                                    .speed(5.0)
+                                                    .suffix(" mm"),
+                                            )
+                                            .on_hover_text(tr(
+                                                "Ahşap alınlığın davlumbaz önünden geçiş yüksekliği",
+                                                "Vertical offset of the wood fascia relative to the hood bottom",
+                                            ));
+                                        mark_drag!(&r, "cab_hood_fb", tr("Ön Ahşap Alt Kotu Düzenlendi", "Front Fascia Offset Edited"), false);
+                                        ui.end_row();
 
-                                    ui.label(egui::RichText::new("Bağlantı Kaydı Genişliği (mm)").color(pal.text_primary));
-                                    let r = ui.add(
-                                        egui::DragValue::new(&mut c.hood_config.rail_width_mm)
-                                            .range(60.0..=180.0)
-                                            .speed(5.0)
-                                            .suffix(" mm"),
-                                    );
-                                    mark_drag!(&r, "cab_hood_rw", "Bağlantı Kaydı Genişliği Düzenlendi", false);
-                                    ui.end_row();
-                                });
+                                        ui.label(
+                                            egui::RichText::new(tr("Ön Çıkıntı / Mesafe (mm)", "Front Offset (mm)"))
+                                                .color(pal.text_primary),
+                                        );
+                                        let r = ui.add(
+                                            egui::DragValue::new(&mut c.hood_config.fascia_front_offset_mm)
+                                                .range(-120.0..=80.0)
+                                                .speed(2.0)
+                                                .suffix(" mm"),
+                                        );
+                                        mark_drag!(&r, "cab_hood_ff", tr("Ön Ahşap Mesafesi Düzenlendi", "Front Fascia Depth Edited"), false);
+                                        ui.end_row();
 
-                            ui.add_space(5.0);
-                            if ui
-                                .checkbox(
-                                    &mut c.hood_config.include_side_panels,
-                                    "Yan Gövde Panelleri (Kapalı Yan)",
-                                )
-                                .on_hover_text(
-                                    "Kapalı bırakırsanız 2 bağlantı kaydı doğrudan komşu dolaplar arasına atılır",
-                                )
-                                .changed()
-                            {
-                                changed = true;
-                                undo_key = Some(("cab_hood_sides", "Davlumbaz Yan Panelleri Düzenlendi"));
+                                        ui.label(
+                                            egui::RichText::new(tr("Bağlantı Kaydı Genişliği (mm)", "Mounting Rail Width (mm)"))
+                                                .color(pal.text_primary),
+                                        );
+                                        let r = ui.add(
+                                            egui::DragValue::new(&mut c.hood_config.rail_width_mm)
+                                                .range(60.0..=180.0)
+                                                .speed(5.0)
+                                                .suffix(" mm"),
+                                        );
+                                        mark_drag!(&r, "cab_hood_rw", tr("Bağlantı Kaydı Genişliği Düzenlendi", "Mounting Rail Width Edited"), false);
+                                        ui.end_row();
+                                    });
+
+                                ui.add_space(5.0);
+                                if ui
+                                    .checkbox(
+                                        &mut c.hood_config.include_side_panels,
+                                        tr("Yan Gövde Panelleri (Kapalı Yan)", "Side Carcass Panels (Closed Sides)"),
+                                    )
+                                    .on_hover_text(tr(
+                                        "Kapalı bırakırsanız 2 bağlantı kaydı doğrudan komşu dolaplar arasına atılır",
+                                        "Leave unchecked to mount 2 rails directly between neighboring wall cabinets",
+                                    ))
+                                    .changed()
+                                {
+                                    changed = true;
+                                    undo_key = Some(("cab_hood_sides", tr("Davlumbaz Yan Panelleri Düzenlendi", "Hood Side Panels Edited")));
+                                }
+                                if ui
+                                    .checkbox(
+                                        &mut c.hood_config.show_chimney_box,
+                                        tr("Ahşap Baca Kapatma Kutusu", "Wood Chimney Enclosure Box"),
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
+                                    undo_key = Some(("cab_hood_chimney", tr("Davlumbaz Baca Kutusu Düzenlendi", "Hood Chimney Box Edited")));
+                                }
+                                ui.add_space(4.0);
+                                egui::Frame::new()
+                                    .fill(pal.active_bg)
+                                    .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                                    .corner_radius(CornerRadius::same(3))
+                                    .inner_margin(Margin::symmetric(6, 4))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            egui::RichText::new(tr(
+                                                "3D görünümde ön ahşap tutamaçlarını sürükleyerek canlı ayarlayabilirsiniz.",
+                                                "Drag the front wood fascia handles directly in 3D view for live adjustments.",
+                                            ))
+                                            .size(10.5)
+                                            .color(pal.accent),
+                                        );
+                                    });
                             }
-                            if ui
-                                .checkbox(&mut c.hood_config.show_chimney_box, "Ahşap Baca Kapatma Kutusu")
-                                .changed()
-                            {
-                                changed = true;
-                                undo_key = Some(("cab_hood_chimney", "Davlumbaz Baca Kutusu Düzenlendi"));
-                            }
-                            ui.add_space(4.0);
-                            egui::Frame::new()
-                                .fill(pal.active_bg)
-                                .stroke(Stroke::new(1.0_f32, pal.border_subtle))
-                                .corner_radius(CornerRadius::same(3))
-                                .inner_margin(Margin::symmetric(6, 4))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        egui::RichText::new(
-                                            "3D görünümde ön ahşap tutamaçlarını sürükleyerek canlı ayarlayabilirsiniz.",
-                                        )
-                                        .size(10.5)
-                                        .color(pal.accent),
-                                    );
-                                });
-                        }
-                    });
+                        },
+                    );
                 }
 
                 if c.category == CabinetCategory::Fridge {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Buzdolabı Kabini & Üst Dolap", |ui| {
-                        let max_niche = (c.height - 220.0).max(1500.0);
-                        egui::Grid::new("ins_fridge_std_grid")
-                            .num_columns(2)
-                            .striped(true)
-                            .spacing([8.0, 5.0])
-                            .show(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new("Buzdolabı Niş Yüksekliği (mm)")
-                                        .color(pal.text_primary),
-                                );
-                                let r = ui.add(
-                                    egui::DragValue::new(&mut c.fridge_niche_height_mm)
-                                        .range(1500.0..=max_niche)
-                                        .speed(5.0)
-                                        .suffix(" mm"),
-                                );
-                                mark_drag!(&r, "cab_fridge_niche", "Buzdolabı Niş Yüksekliği Düzenlendi", false);
-                                ui.end_row();
+                    win_group_box(
+                        ui,
+                        pal,
+                        tr("Buzdolabı Kabini & Üst Dolap", "Fridge Housing & Top Cabinet"),
+                        |ui| {
+                            let max_niche = (c.height - 220.0).max(1500.0);
+                            egui::Grid::new("ins_fridge_std_grid")
+                                .num_columns(2)
+                                .striped(true)
+                                .spacing([8.0, 5.0])
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(tr("Buzdolabı Niş Yüksekliği (mm)", "Fridge Niche Height (mm)"))
+                                            .color(pal.text_primary),
+                                    );
+                                    let r = ui.add(
+                                        egui::DragValue::new(&mut c.fridge_niche_height_mm)
+                                            .range(1500.0..=max_niche)
+                                            .speed(5.0)
+                                            .suffix(" mm"),
+                                    );
+                                    mark_drag!(&r, "cab_fridge_niche", tr("Buzdolabı Niş Yüksekliği Düzenlendi", "Fridge Niche Height Edited"), false);
+                                    ui.end_row();
 
-                                ui.label(
-                                    egui::RichText::new("Havalandırma Kanalı (mm)")
-                                        .color(pal.text_primary),
-                                );
-                                let r = ui.add(
-                                    egui::DragValue::new(&mut c.fridge_vent_gap_mm)
-                                        .range(20.0..=100.0)
-                                        .speed(2.0)
-                                        .suffix(" mm"),
-                                );
-                                mark_drag!(&r, "cab_fridge_vent", "Buzdolabı Havalandırma Kanalı Düzenlendi", false);
-                                ui.end_row();
+                                    ui.label(
+                                        egui::RichText::new(tr("Havalandırma Kanalı (mm)", "Ventilation Gap (mm)"))
+                                            .color(pal.text_primary),
+                                    );
+                                    let r = ui.add(
+                                        egui::DragValue::new(&mut c.fridge_vent_gap_mm)
+                                            .range(20.0..=100.0)
+                                            .speed(2.0)
+                                            .suffix(" mm"),
+                                    );
+                                    mark_drag!(&r, "cab_fridge_vent", tr("Buzdolabı Havalandırma Kanalı Düzenlendi", "Fridge Vent Gap Edited"), false);
+                                    ui.end_row();
+                                });
+
+                            ui.add_space(5.0);
+                            ui.label(
+                                egui::RichText::new(tr("Üst Dolap Kapak", "Top Cabinet Door"))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            ui.add_space(3.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                if win_choice_button(
+                                    ui,
+                                    pal,
+                                    tr("Kalkar Kapak", "Lift-Up Door"),
+                                    c.fridge_top_door_swing == DoorSwing::Lift,
+                                    false,
+                                )
+                                .clicked()
+                                {
+                                    c.fridge_top_door_swing = DoorSwing::Lift;
+                                    c.door_swing = DoorSwing::Lift;
+                                    c.door_count = 1;
+                                    changed = true;
+                                    undo_key = Some(("cab_fridge_top_swing", tr("Üst Dolap Kapak Tipi Düzenlendi", "Top Cabinet Door Edited")));
+                                }
+                                if win_choice_button(
+                                    ui,
+                                    pal,
+                                    tr("Çift Kapak", "Double Door"),
+                                    c.fridge_top_door_swing == DoorSwing::Double,
+                                    false,
+                                )
+                                .clicked()
+                                {
+                                    c.fridge_top_door_swing = DoorSwing::Double;
+                                    c.door_swing = DoorSwing::Double;
+                                    c.door_count = 2;
+                                    changed = true;
+                                    undo_key = Some(("cab_fridge_top_swing", tr("Üst Dolap Kapak Tipi Düzenlendi", "Top Cabinet Door Edited")));
+                                }
                             });
-
-                        ui.add_space(5.0);
-                        ui.label(
-                            egui::RichText::new("Üst Dolap Kapak")
-                                .size(11.0)
-                                .strong()
-                                .color(pal.text_primary),
-                        );
-                        ui.add_space(3.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                            if win_choice_button(
-                                ui,
-                                pal,
-                                "Kalkar Kapak",
-                                c.fridge_top_door_swing == DoorSwing::Lift,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                c.fridge_top_door_swing = DoorSwing::Lift;
-                                c.door_swing = DoorSwing::Lift;
-                                c.door_count = 1;
-                                changed = true;
-                                undo_key = Some(("cab_fridge_top_swing", "Üst Dolap Kapak Tipi Düzenlendi"));
-                            }
-                            if win_choice_button(
-                                ui,
-                                pal,
-                                "Çift Kapak",
-                                c.fridge_top_door_swing == DoorSwing::Double,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                c.fridge_top_door_swing = DoorSwing::Double;
-                                c.door_swing = DoorSwing::Double;
-                                c.door_count = 2;
-                                changed = true;
-                                undo_key = Some(("cab_fridge_top_swing", "Üst Dolap Kapak Tipi Düzenlendi"));
-                            }
-                        });
-                    });
+                        },
+                    );
                 }
 
                 if c.category == CabinetCategory::OvenTall {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Ankastre Fırın & Mikrodalga Kulesi", |ui| {
-                        egui::Grid::new("ins_oven_tall_grid")
-                            .num_columns(2)
-                            .striped(true)
-                            .spacing([8.0, 5.0])
-                            .show(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new("Alt Bölge Yüksekliği (mm)")
-                                        .color(pal.text_primary),
-                                );
-                                let r = ui.add(
-                                    egui::DragValue::new(&mut c.oven_base_height_mm)
-                                        .range(450.0..=900.0)
-                                        .speed(5.0)
-                                        .suffix(" mm"),
-                                );
-                                mark_drag!(&r, "cab_oven_base_h", "Fırın Alt Bölge Yüksekliği Düzenlendi", false);
-                                ui.end_row();
-                            });
-                        ui.add_space(5.0);
-                        if ui
-                            .checkbox(&mut c.has_microwave_niche, "Mikrodalga Nişi (380mm) Ekle")
-                            .changed()
-                        {
-                            changed = true;
-                            undo_key = Some(("cab_oven_mw", "Mikrodalga Nişi Düzenlendi"));
-                        }
-                    });
+                    win_group_box(
+                        ui,
+                        pal,
+                        tr("Ankastre Fırın & Mikrodalga Kulesi", "Oven & Microwave Tower"),
+                        |ui| {
+                            egui::Grid::new("ins_oven_tall_grid")
+                                .num_columns(2)
+                                .striped(true)
+                                .spacing([8.0, 5.0])
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(tr("Alt Bölge Yüksekliği (mm)", "Lower Section Height (mm)"))
+                                            .color(pal.text_primary),
+                                    );
+                                    let r = ui.add(
+                                        egui::DragValue::new(&mut c.oven_base_height_mm)
+                                            .range(450.0..=900.0)
+                                            .speed(5.0)
+                                            .suffix(" mm"),
+                                    );
+                                    mark_drag!(&r, "cab_oven_base_h", tr("Fırın Alt Bölge Yüksekliği Düzenlendi", "Oven Lower Height Edited"), false);
+                                    ui.end_row();
+                                });
+                            ui.add_space(5.0);
+                            if ui
+                                .checkbox(
+                                    &mut c.has_microwave_niche,
+                                    tr("Mikrodalga Nişi (380mm) Ekle", "Add Microwave Niche (380mm)"),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                                undo_key = Some(("cab_oven_mw", tr("Mikrodalga Nişi Düzenlendi", "Microwave Niche Edited")));
+                            }
+                        },
+                    );
                 }
 
                 if c.category == CabinetCategory::Dishwasher {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Ankastre Bulaşık Makinesi", |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                            if win_choice_button(
-                                ui,
-                                pal,
-                                "Tam Ankastre (Gizli Ön Panel)",
-                                c.dishwasher_fully_integrated,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                c.dishwasher_fully_integrated = true;
-                                changed = true;
-                                undo_key = Some(("cab_dw_integ", "Bulaşık Makinesi Tipi Düzenlendi"));
-                            }
-                            if win_choice_button(
-                                ui,
-                                pal,
-                                "Yarı Ankastre (Üst İnox Panel)",
-                                !c.dishwasher_fully_integrated,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                c.dishwasher_fully_integrated = false;
-                                changed = true;
-                                undo_key = Some(("cab_dw_integ", "Bulaşık Makinesi Tipi Düzenlendi"));
-                            }
-                        });
-                    });
+                    win_group_box(
+                        ui,
+                        pal,
+                        tr("Ankastre Bulaşık Makinesi", "Built-In Dishwasher"),
+                        |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                if win_choice_button(
+                                    ui,
+                                    pal,
+                                    tr("Tam Ankastre (Gizli Ön Panel)", "Fully Integrated (Hidden Panel)"),
+                                    c.dishwasher_fully_integrated,
+                                    false,
+                                )
+                                .clicked()
+                                {
+                                    c.dishwasher_fully_integrated = true;
+                                    changed = true;
+                                    undo_key = Some(("cab_dw_integ", tr("Bulaşık Makinesi Tipi Düzenlendi", "Dishwasher Type Edited")));
+                                }
+                                if win_choice_button(
+                                    ui,
+                                    pal,
+                                    tr("Yarı Ankastre (Üst İnox Panel)", "Semi-Integrated (Top Inox Panel)"),
+                                    !c.dishwasher_fully_integrated,
+                                    false,
+                                )
+                                .clicked()
+                                {
+                                    c.dishwasher_fully_integrated = false;
+                                    changed = true;
+                                    undo_key = Some(("cab_dw_integ", tr("Bulaşık Makinesi Tipi Düzenlendi", "Dishwasher Type Edited")));
+                                }
+                            });
+                        },
+                    );
                 }
 
                 if c.category == CabinetCategory::Sink {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Evye Altı İmalat", |ui| {
+                    win_group_box(ui, pal, tr("Evye Altı İmalat", "Sink Base Manufacturing"), |ui| {
                         if ui
-                            .checkbox(&mut c.sink_plumbing_open_back, "Tesisat İçin Açık Arkalık")
+                            .checkbox(
+                                &mut c.sink_plumbing_open_back,
+                                tr("Tesisat İçin Açık Arkalık", "Open Back for Plumbing"),
+                            )
                             .changed()
                         {
                             changed = true;
-                            undo_key = Some(("cab_sink_back", "Evye Açık Arkalık Düzenlendi"));
+                            undo_key = Some(("cab_sink_back", tr("Evye Açık Arkalık Düzenlendi", "Sink Open Back Edited")));
                         }
                         if ui
-                            .checkbox(&mut c.sink_alu_tray, "Alüminyum Taban Koruyucu")
+                            .checkbox(
+                                &mut c.sink_alu_tray,
+                                tr("Alüminyum Taban Koruyucu", "Aluminum Drip Tray"),
+                            )
                             .changed()
                         {
                             changed = true;
-                            undo_key = Some(("cab_sink_alu", "Alüminyum Taban Koruyucu Düzenlendi"));
+                            undo_key = Some(("cab_sink_alu", tr("Alüminyum Taban Koruyucu Düzenlendi", "Aluminum Tray Edited")));
                         }
                     });
                 }
 
                 if c.category == CabinetCategory::BlindCornerBase {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Kör Köşe Yönü", |ui| {
+                    win_group_box(ui, pal, tr("Kör Köşe Yönü", "Blind Corner Side"), |ui| {
                         ui.horizontal(|ui| {
                             ui.label(
-                                egui::RichText::new("Kör Taraf:")
+                                egui::RichText::new(tr("Kör Taraf:", "Blind Side:"))
                                     .size(11.0)
                                     .color(pal.text_primary),
                             );
-                            if win_choice_button(ui, pal, "Sağ", c.blind_corner_side_right, false).clicked() {
+                            if win_choice_button(ui, pal, tr("Sağ", "Right"), c.blind_corner_side_right, false).clicked() {
                                 c.blind_corner_side_right = true;
                                 changed = true;
-                                undo_key = Some(("cab_blind_side", "Kör Köşe Yönü Düzenlendi"));
+                                undo_key = Some(("cab_blind_side", tr("Kör Köşe Yönü Düzenlendi", "Blind Corner Side Edited")));
                             }
-                            if win_choice_button(ui, pal, "Sol", !c.blind_corner_side_right, false).clicked() {
+                            if win_choice_button(ui, pal, tr("Sol", "Left"), !c.blind_corner_side_right, false).clicked() {
                                 c.blind_corner_side_right = false;
                                 changed = true;
-                                undo_key = Some(("cab_blind_side", "Kör Köşe Yönü Düzenlendi"));
+                                undo_key = Some(("cab_blind_side", tr("Kör Köşe Yönü Düzenlendi", "Blind Corner Side Edited")));
                             }
                         });
                     });
@@ -5072,17 +5745,22 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
 
                 if !c.category.is_wall_hung() {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Baza & Ayak", |ui| {
-                        ui.label(egui::RichText::new("Alt Destek").size(11.0).strong().color(pal.text_primary));
+                    win_group_box(ui, pal, tr("Baza & Ayak", "Plinth & Legs"), |ui| {
+                        ui.label(
+                            egui::RichText::new(tr("Alt Destek", "Base Support"))
+                                .size(11.0)
+                                .strong()
+                                .color(pal.text_primary),
+                        );
                         ui.add_space(3.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                             for bs in BaseSupportMode::ALL {
                                 let short_lbl = match bs {
-                                    BaseSupportMode::ContinuousPlinth => "Birleşik Baza",
-                                    BaseSupportMode::PlinthBoard => "Tekil Baza",
-                                    BaseSupportMode::VisibleLegs => "Görünür Ayak",
-                                    BaseSupportMode::None => "Ayaksız",
+                                    BaseSupportMode::ContinuousPlinth => tr("Birleşik Baza", "Joined Plinth"),
+                                    BaseSupportMode::PlinthBoard => tr("Tekil Baza", "Single Plinth"),
+                                    BaseSupportMode::VisibleLegs => tr("Görünür Ayak", "Visible Legs"),
+                                    BaseSupportMode::None => tr("Ayaksız", "None"),
                                 };
                                 if win_choice_button(ui, pal, short_lbl, c.base_support == bs, false)
                                     .on_hover_text(bs.label())
@@ -5098,7 +5776,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                         c.plinth_height = 100.0;
                                     }
                                     changed = true;
-                                    undo_key = Some(("cab_base_support", "Alt Destek Tipi Düzenlendi"));
+                                    undo_key = Some(("cab_base_support", tr("Alt Destek Tipi Düzenlendi", "Base Support Edited")));
                                 }
                             }
                         });
@@ -5108,18 +5786,21 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             .striped(true)
                             .spacing([8.0, 5.0])
                             .show(ui, |ui| {
-                                ui.label(egui::RichText::new("Baza / Ayak Yüksekliği (mm)").color(pal.text_primary));
+                                ui.label(
+                                    egui::RichText::new(tr("Baza / Ayak Yüksekliği (mm)", "Plinth / Leg Height (mm)"))
+                                        .color(pal.text_primary),
+                                );
                                 let r = ui.add(
                                     egui::DragValue::new(&mut c.plinth_height)
                                         .range(0.0..=250.0)
                                         .speed(5.0)
                                         .suffix(" mm"),
                                 );
-                                mark_drag!(&r, "cab_plinth", "Baza / Ayak Yüksekliği Düzenlendi", false);
+                                mark_drag!(&r, "cab_plinth", tr("Baza / Ayak Yüksekliği Düzenlendi", "Plinth Height Edited"), false);
                                 ui.end_row();
 
                                 if c.base_support == BaseSupportMode::VisibleLegs {
-                                    ui.label(egui::RichText::new("Ayak Tipi").color(pal.text_primary));
+                                    ui.label(egui::RichText::new(tr("Ayak Tipi", "Leg Style")).color(pal.text_primary));
                                     egui::ComboBox::from_id_salt("ins_leg_style")
                                         .width(ui.available_width().min(165.0))
                                         .selected_text(c.leg_style.label())
@@ -5127,7 +5808,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                             for ls in LegStyle::ALL {
                                                 if ui.selectable_value(&mut c.leg_style, ls, ls.label()).changed() {
                                                     changed = true;
-                                                    undo_key = Some(("cab_leg_style", "Ayak Tipi Düzenlendi"));
+                                                    undo_key = Some(("cab_leg_style", tr("Ayak Tipi Düzenlendi", "Leg Style Edited")));
                                                 }
                                             }
                                         });
@@ -5139,13 +5820,13 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
 
                 if supports_upper_crown(c.category) {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Üst Taç & Işık Bandı", |ui| {
+                    win_group_box(ui, pal, tr("Üst Taç & Işık Bandı", "Crown & Light Rail"), |ui| {
                         egui::Grid::new("ins_crown_light_grid")
                             .num_columns(2)
                             .striped(true)
                             .spacing([8.0, 5.0])
                             .show(ui, |ui| {
-                                ui.label(egui::RichText::new("Üst Taç Profili").color(pal.text_primary));
+                                ui.label(egui::RichText::new(tr("Üst Taç Profili", "Crown Molding")).color(pal.text_primary));
                                 egui::ComboBox::from_id_salt("ins_crown_mode")
                                     .width(ui.available_width().min(165.0))
                                     .selected_text(c.crown_mode.label())
@@ -5153,26 +5834,26 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                         for tm in TrimJoinMode::ALL {
                                             if ui.selectable_value(&mut c.crown_mode, tm, tm.label()).changed() {
                                                 changed = true;
-                                                undo_key = Some(("cab_crown_mode", "Üst Taç Profili Düzenlendi"));
+                                                undo_key = Some(("cab_crown_mode", tr("Üst Taç Profili Düzenlendi", "Crown Molding Edited")));
                                             }
                                         }
                                     });
                                 ui.end_row();
 
                                 if c.crown_mode != TrimJoinMode::None {
-                                    ui.label(egui::RichText::new("Taç Yüksekliği (mm)").color(pal.text_primary));
+                                    ui.label(egui::RichText::new(tr("Taç Yüksekliği (mm)", "Crown Height (mm)")).color(pal.text_primary));
                                     let r = ui.add(
                                         egui::DragValue::new(&mut c.crown_height_mm)
                                             .range(30.0..=120.0)
                                             .speed(5.0)
                                             .suffix(" mm"),
                                     );
-                                    mark_drag!(&r, "cab_crown_h", "Taç Yüksekliği Düzenlendi", false);
+                                    mark_drag!(&r, "cab_crown_h", tr("Taç Yüksekliği Düzenlendi", "Crown Height Edited"), false);
                                     ui.end_row();
                                 }
 
                                 if c.category.is_wall_hung() {
-                                    ui.label(egui::RichText::new("Alt Işık Bandı").color(pal.text_primary));
+                                    ui.label(egui::RichText::new(tr("Alt Işık Bandı", "Light Rail")).color(pal.text_primary));
                                     egui::ComboBox::from_id_salt("ins_light_rail_mode")
                                         .width(ui.available_width().min(165.0))
                                         .selected_text(c.light_rail_mode.label())
@@ -5183,8 +5864,10 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                                     .changed()
                                                 {
                                                     changed = true;
-                                                    undo_key =
-                                                        Some(("cab_light_rail_mode", "Alt Işık Bandı Düzenlendi"));
+                                                    undo_key = Some((
+                                                        "cab_light_rail_mode",
+                                                        tr("Alt Işık Bandı Düzenlendi", "Light Rail Edited"),
+                                                    ));
                                                 }
                                             }
                                         });
@@ -5196,7 +5879,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
 
                 ui.add_space(6.0);
 
-                win_group_box(ui, pal, "Konum & Yön", |ui| {
+                win_group_box(ui, pal, tr("Konum & Yön", "Position & Rotation"), |ui| {
                     egui::Grid::new("ins_pos_grid")
                         .num_columns(4)
                         .striped(true)
@@ -5204,15 +5887,15 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new("X").color(pal.text_muted));
                             let r = ui.add(egui::DragValue::new(&mut c.x).speed(10.0));
-                            mark_drag!(&r, "cab_x", "Konum X Düzenlendi", true);
-                            ui.label(egui::RichText::new("Y (Kot)").color(pal.text_muted));
+                            mark_drag!(&r, "cab_x", tr("Konum X Düzenlendi", "Position X Edited"), true);
+                            ui.label(egui::RichText::new(tr("Y (Kot)", "Y (Elev)")).color(pal.text_muted));
                             let r = ui.add(egui::DragValue::new(&mut c.y).range(0.0..=2600.0).speed(10.0));
-                            mark_drag!(&r, "cab_y", "Konum Y Düzenlendi", true);
+                            mark_drag!(&r, "cab_y", tr("Konum Y Düzenlendi", "Position Y Edited"), true);
                             ui.end_row();
                             ui.label(egui::RichText::new("Z").color(pal.text_muted));
                             let r = ui.add(egui::DragValue::new(&mut c.z).speed(10.0));
-                            mark_drag!(&r, "cab_z", "Konum Z Düzenlendi", true);
-                            ui.label(egui::RichText::new("Açı (°)").color(pal.text_muted));
+                            mark_drag!(&r, "cab_z", tr("Konum Z Düzenlendi", "Position Z Edited"), true);
+                            ui.label(egui::RichText::new(tr("Açı (°)", "Rot (°)")).color(pal.text_muted));
                             if c.rotation_y.abs() < 0.05 {
                                 c.rotation_y = 0.0;
                             }
@@ -5234,7 +5917,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             if c.rotation_y.abs() < 0.05 {
                                 c.rotation_y = 0.0;
                             }
-                            mark_drag!(&r, "cab_rot", "Açı Düzenlendi", false);
+                            mark_drag!(&r, "cab_rot", tr("Açı Düzenlendi", "Rotation Edited"), false);
                             ui.end_row();
                         });
                     ui.add_space(5.0);
@@ -5246,7 +5929,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             if win_choice_button(ui, pal, &format!("{:.0}°", deg), active, false).clicked() {
                                 c.rotation_y = deg;
                                 changed = true;
-                                undo_key = Some(("cab_rot_preset", "Açı Seçildi"));
+                                undo_key = Some(("cab_rot_preset", tr("Açı Seçildi", "Rotation Preset Selected")));
                             }
                         }
                     });
@@ -5254,24 +5937,31 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
 
                 if c.category == CabinetCategory::Island {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Mutfak Adası Parametreleri", |ui| {
+                    win_group_box(ui, pal, tr("Mutfak Adası Parametreleri", "Kitchen Island Parameters"), |ui| {
                         egui::Grid::new("ins_island_grid")
                             .num_columns(2)
                             .striped(true)
                             .spacing([8.0, 5.0])
                             .show(ui, |ui| {
-                                ui.label(egui::RichText::new("Bar Oturma Çıkıntısı (mm)").color(pal.text_primary));
+                                ui.label(
+                                    egui::RichText::new(tr("Bar Oturma Çıkıntısı (mm)", "Bar Overhang (mm)"))
+                                        .color(pal.text_primary),
+                                );
                                 let r = ui.add(
                                     egui::DragValue::new(&mut c.bar_overhang_mm)
                                         .range(0.0..=450.0)
                                         .speed(10.0)
                                         .suffix(" mm"),
                                 );
-                                mark_drag!(&r, "cab_bar_overhang", "Bar Oturma Çıkıntısı Düzenlendi", false);
+                                mark_drag!(&r, "cab_bar_overhang", tr("Bar Oturma Çıkıntısı Düzenlendi", "Bar Overhang Edited"), false);
                                 ui.end_row();
                             });
                         ui.add_space(5.0);
-                        ui.label(egui::RichText::new("Ada Yüksekliği (mm):").size(10.5).color(pal.text_muted));
+                        ui.label(
+                            egui::RichText::new(tr("Ada Yüksekliği (mm):", "Island Height (mm):"))
+                                .size(10.5)
+                                .color(pal.text_muted),
+                        );
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             for h in [770.0_f32, 820.0, 900.0] {
@@ -5279,7 +5969,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                 if win_choice_button(ui, pal, &format!("{:.0} mm", h), active, false).clicked() {
                                     c.height = h;
                                     changed = true;
-                                    undo_key = Some(("cab_island_height", "Ada Yüksekliği Seçildi"));
+                                    undo_key = Some(("cab_island_height", tr("Ada Yüksekliği Seçildi", "Island Height Selected")));
                                 }
                             }
                         });
@@ -5287,13 +5977,13 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 }
                 if c.category.is_l_corner() {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Parametrik Köşe Geometrisi", |ui| {
+                    win_group_box(ui, pal, tr("Parametrik Köşe Geometrisi", "Parametric Corner Geometry"), |ui| {
                         egui::Grid::new("ins_corner_geom_grid")
                             .num_columns(2)
                             .striped(true)
                             .spacing([8.0, 5.0])
                             .show(ui, |ui| {
-                                ui.label(egui::RichText::new("Köşe Açısı (°)").color(pal.text_primary));
+                                ui.label(egui::RichText::new(tr("Köşe Açısı (°)", "Corner Angle (°)")).color(pal.text_primary));
                                 let r = ui.add(
                                     egui::DragValue::new(&mut c.corner_angle_deg)
                                         .range(45.0..=175.0)
@@ -5301,20 +5991,20 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                         .max_decimals(1)
                                         .suffix("°"),
                                 );
-                                mark_drag!(&r, "cab_corner_angle", "Köşe Açısı Düzenlendi", false);
+                                mark_drag!(&r, "cab_corner_angle", tr("Köşe Açısı Düzenlendi", "Corner Angle Edited"), false);
                                 ui.end_row();
 
-                                ui.label(egui::RichText::new("Kol B Genişliği (mm)").color(pal.text_primary));
+                                ui.label(egui::RichText::new(tr("Kol B Genişliği (mm)", "Arm B Width (mm)")).color(pal.text_primary));
                                 let r = ui.add(
                                     egui::DragValue::new(&mut c.corner_width_b)
                                         .range(400.0..=1800.0)
                                         .speed(10.0)
                                         .suffix(" mm"),
                                 );
-                                mark_drag!(&r, "cab_corner_b", "L-Köşe Kol B Genişliği Düzenlendi", false);
+                                mark_drag!(&r, "cab_corner_b", tr("L-Köşe Kol B Genişliği Düzenlendi", "Corner Arm B Width Edited"), false);
                                 ui.end_row();
 
-                                ui.label(egui::RichText::new("Kol B Derinliği (mm)").color(pal.text_primary));
+                                ui.label(egui::RichText::new(tr("Kol B Derinliği (mm)", "Arm B Depth (mm)")).color(pal.text_primary));
                                 let mut eff_db = if c.corner_depth_b > 100.0 {
                                     c.corner_depth_b
                                 } else {
@@ -5329,7 +6019,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                 if r.changed() {
                                     c.corner_depth_b = eff_db;
                                 }
-                                mark_drag!(&r, "cab_corner_db", "L-Köşe Kol B Derinliği Düzenlendi", false);
+                                mark_drag!(&r, "cab_corner_db", tr("L-Köşe Kol B Derinliği Düzenlendi", "Corner Arm B Depth Edited"), false);
                                 ui.end_row();
                             });
 
@@ -5341,18 +6031,21 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                 if win_choice_button(ui, pal, &format!("{:.0}°", ang), active, false).clicked() {
                                     c.corner_angle_deg = ang;
                                     changed = true;
-                                    undo_key = Some(("cab_corner_angle", "Köşe Açısı Seçildi"));
+                                    undo_key = Some(("cab_corner_angle", tr("Köşe Açısı Seçildi", "Corner Angle Selected")));
                                 }
                             }
                         });
 
                         ui.add_space(4.0);
                         if ui
-                            .checkbox(&mut c.corner_diagonal_front, "Çapraz Ön Kapak (45° / Düz Kesim)")
+                            .checkbox(
+                                &mut c.corner_diagonal_front,
+                                tr("Çapraz Ön Kapak (45° / Düz Kesim)", "Diagonal Front Door (45° Cut)"),
+                            )
                             .changed()
                         {
                             changed = true;
-                            undo_key = Some(("cab_corner_diag", "Çapraz Ön Kapak Değiştirildi"));
+                            undo_key = Some(("cab_corner_diag", tr("Çapraz Ön Kapak Değiştirildi", "Diagonal Front Toggled")));
                         }
                     });
                 }
@@ -5366,55 +6059,58 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         | CabinetCategory::SlopedWardrobe
                 ) {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Gardırop / Raydolap İç Düzeni", |ui| {
+                    win_group_box(ui, pal, tr("Gardırop / Raydolap İç Düzeni", "Wardrobe Interior"), |ui| {
                         egui::Grid::new("ins_wardrobe_inner_grid")
                             .num_columns(2)
                             .striped(true)
                             .spacing([8.0, 5.0])
                             .show(ui, |ui| {
-                                ui.label(egui::RichText::new("İç Bölme (1..6)").color(pal.text_primary));
+                                ui.label(egui::RichText::new(tr("İç Bölme (1..6)", "Sections (1..6)")).color(pal.text_primary));
                                 if int_stepper(ui, pal, &mut c.section_count, 1, 6) {
                                     changed = true;
-                                    undo_key = Some(("cab_sections", "İç Bölme Sayısı Düzenlendi"));
+                                    undo_key = Some(("cab_sections", tr("İç Bölme Sayısı Düzenlendi", "Section Count Edited")));
                                 }
                                 ui.end_row();
-                                ui.label(egui::RichText::new("İç Çekmece (0..6)").color(pal.text_primary));
+                                ui.label(egui::RichText::new(tr("İç Çekmece (0..6)", "Inner Drawers (0..6)")).color(pal.text_primary));
                                 if int_stepper(ui, pal, &mut c.inner_drawer_count, 0, 6) {
                                     changed = true;
-                                    undo_key = Some(("cab_inner_drw", "İç Çekmece Düzenlendi"));
+                                    undo_key = Some(("cab_inner_drw", tr("İç Çekmece Düzenlendi", "Inner Drawers Edited")));
                                 }
                                 ui.end_row();
                             });
                         ui.add_space(4.0);
-                        if ui.checkbox(&mut c.has_hanging_rod, "Askı Borusu Ekle").changed() {
+                        if ui
+                            .checkbox(&mut c.has_hanging_rod, tr("Askı Borusu Ekle", "Include Hanging Rod"))
+                            .changed()
+                        {
                             changed = true;
-                            undo_key = Some(("cab_rod", "Askı Borusu Düzenlendi"));
+                            undo_key = Some(("cab_rod", tr("Askı Borusu Düzenlendi", "Hanging Rod Toggled")));
                         }
                     });
                 }
                 if c.category == CabinetCategory::SlopedWardrobe {
                     ui.add_space(6.0);
-                    win_group_box(ui, pal, "Eğimli Tavan", |ui| {
+                    win_group_box(ui, pal, tr("Eğimli Tavan", "Sloped Ceiling"), |ui| {
                         let r = ui.add(
                             egui::DragValue::new(&mut c.slope_end_height)
                                 .range(400.0..=2400.0)
-                                .prefix("Alçak Kot: ")
+                                .prefix(tr("Alçak Kot: ", "Low Side: "))
                                 .suffix(" mm"),
                         );
-                        mark_drag!(&r, "cab_slope", "Eğimli Tavan Kotu Düzenlendi", false);
+                        mark_drag!(&r, "cab_slope", tr("Eğimli Tavan Kotu Düzenlendi", "Slope End Height Edited"), false);
                     });
                 }
             }
             1 => {
                 // KAPAK & RAF TAB
-                win_group_box(ui, pal, "Kapaklar", |ui| {
+                win_group_box(ui, pal, tr("Kapaklar", "Doors"), |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Kapak Sayısı").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Kapak Sayısı", "Door Count")).color(pal.text_primary));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if int_stepper(ui, pal, &mut c.door_count, 0, 6) {
                                 c.per_door_swings.clear();
                                 changed = true;
-                                undo_key = Some(("cab_doors", "Kapak Sayısı Düzenlendi"));
+                                undo_key = Some(("cab_doors", tr("Kapak Sayısı Düzenlendi", "Door Count Edited")));
                             }
                         });
                     });
@@ -5437,7 +6133,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                 c.door_count = n;
                                 c.per_door_swings.clear();
                                 changed = true;
-                                undo_key = Some(("cab_doors", "Kapak Sayısı Düzenlendi"));
+                                undo_key = Some(("cab_doors", tr("Kapak Sayısı Düzenlendi", "Door Count Edited")));
                             }
                         }
                     });
@@ -5448,7 +6144,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                         .striped(true)
                         .spacing([8.0, 5.0])
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new("Kapak Profili").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Kapak Profili", "Door Profile")).color(pal.text_primary));
                             egui::ComboBox::from_id_salt("ins_profile")
                                 .width(ui.available_width().min(165.0))
                                 .selected_text(c.door_profile.label())
@@ -5456,13 +6152,13 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                     for pr in DoorProfile::ALL {
                                         if ui.selectable_value(&mut c.door_profile, pr, pr.label()).changed() {
                                             changed = true;
-                                            undo_key = Some(("cab_profile", "Kapak Profili Düzenlendi"));
+                                            undo_key = Some(("cab_profile", tr("Kapak Profili Düzenlendi", "Door Profile Edited")));
                                         }
                                     }
                                 });
                             ui.end_row();
 
-                            ui.label(egui::RichText::new("Kapak Stili").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Kapak Stili", "Door Style")).color(pal.text_primary));
                             egui::ComboBox::from_id_salt("ins_door_style")
                                 .width(ui.available_width().min(165.0))
                                 .selected_text(door_style_label(c.door_style))
@@ -5470,13 +6166,13 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                     for ds in [DoorStyle::Overlay, DoorStyle::Inset, DoorStyle::Sliding] {
                                         if ui.selectable_value(&mut c.door_style, ds, door_style_label(ds)).changed() {
                                             changed = true;
-                                            undo_key = Some(("cab_door_style", "Kapak Stili Düzenlendi"));
+                                            undo_key = Some(("cab_door_style", tr("Kapak Stili Düzenlendi", "Door Style Edited")));
                                         }
                                     }
                                 });
                             ui.end_row();
 
-                            ui.label(egui::RichText::new("Açılış Yönü").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Açılış Yönü", "Door Swing")).color(pal.text_primary));
                             egui::ComboBox::from_id_salt("ins_door_swing")
                                 .width(ui.available_width().min(165.0))
                                 .selected_text(door_swing_label(c.door_swing))
@@ -5484,13 +6180,13 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                     for sw in [DoorSwing::Double, DoorSwing::Left, DoorSwing::Right, DoorSwing::Lift, DoorSwing::Sliding] {
                                         if ui.selectable_value(&mut c.door_swing, sw, door_swing_label(sw)).changed() {
                                             changed = true;
-                                            undo_key = Some(("cab_swing", "Kapak Açılış Yönü Düzenlendi"));
+                                            undo_key = Some(("cab_swing", tr("Kapak Açılış Yönü Düzenlendi", "Door Swing Edited")));
                                         }
                                     }
                                 });
                             ui.end_row();
 
-                            ui.label(egui::RichText::new("Kulp Tipi").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Kulp Tipi", "Handle Style")).color(pal.text_primary));
                             egui::ComboBox::from_id_salt("ins_handle")
                                 .width(ui.available_width().min(165.0))
                                 .selected_text(c.handle_style.label())
@@ -5498,7 +6194,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                     for hs in HandleStyle::ALL {
                                         if ui.selectable_value(&mut c.handle_style, hs, hs.label()).changed() {
                                             changed = true;
-                                            undo_key = Some(("cab_handle", "Kulp Tipi Düzenlendi"));
+                                            undo_key = Some(("cab_handle", tr("Kulp Tipi Düzenlendi", "Handle Style Edited")));
                                         }
                                     }
                                 });
@@ -5509,19 +6205,19 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 ui.add_space(6.0);
 
                 // Raflar & Cam Raf GroupBox
-                win_group_box(ui, pal, "Raflar & Cam Raf", |ui| {
+                win_group_box(ui, pal, tr("Raflar & Cam Raf", "Shelves & Glass Shelf"), |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Raf Sayısı").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Raf Sayısı", "Shelf Count")).color(pal.text_primary));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if int_stepper(ui, pal, &mut c.shelf_count, 0, 12) {
                                 changed = true;
-                                undo_key = Some(("cab_shelves", "Raf Sayısı Düzenlendi"));
+                                undo_key = Some(("cab_shelves", tr("Raf Sayısı Düzenlendi", "Shelf Count Edited")));
                             }
                         });
                     });
                     ui.add_space(5.0);
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Raf Tipi").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Raf Tipi", "Shelf Type")).color(pal.text_primary));
                         egui::ComboBox::from_id_salt("ins_shelf_mode")
                             .width(ui.available_width().min(195.0))
                             .selected_text(c.shelf_mode.label())
@@ -5529,7 +6225,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                 for sm in ShelfMaterialMode::ALL {
                                     if ui.selectable_value(&mut c.shelf_mode, sm, sm.label()).changed() {
                                         changed = true;
-                                        undo_key = Some(("cab_shelf_mode", "Raf Tipi Düzenlendi"));
+                                        undo_key = Some(("cab_shelf_mode", tr("Raf Tipi Düzenlendi", "Shelf Type Edited")));
                                     }
                                 }
                             });
@@ -5538,24 +6234,24 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         for (sm, lbl) in [
-                            (ShelfMaterialMode::Body, "Gövde"),
-                            (ShelfMaterialMode::Front, "Kapak"),
-                            (ShelfMaterialMode::ClearGlass, "Şeffaf Cam"),
-                            (ShelfMaterialMode::SmokedGlass, "Füme Cam"),
+                            (ShelfMaterialMode::Body, tr("Gövde", "Body")),
+                            (ShelfMaterialMode::Front, tr("Kapak", "Front")),
+                            (ShelfMaterialMode::ClearGlass, tr("Şeffaf Cam", "Clear Glass")),
+                            (ShelfMaterialMode::SmokedGlass, tr("Füme Cam", "Smoked Glass")),
                         ] {
                             let active = c.shelf_mode == sm;
                             let is_glass = matches!(sm, ShelfMaterialMode::ClearGlass | ShelfMaterialMode::SmokedGlass);
                             if win_choice_button(ui, pal, lbl, active, is_glass).clicked() {
                                 c.shelf_mode = sm;
                                 changed = true;
-                                undo_key = Some(("cab_shelf_mode", "Raf Tipi Düzenlendi"));
+                                undo_key = Some(("cab_shelf_mode", tr("Raf Tipi Düzenlendi", "Shelf Type Edited")));
                             }
                         }
                     });
 
                     ui.add_space(5.0);
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Raf Kalınlığı").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Raf Kalınlığı", "Shelf Thick.")).color(pal.text_primary));
                         let r = ui
                             .add(
                                 egui::DragValue::new(&mut c.shelf_thickness)
@@ -5563,13 +6259,16 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                     .speed(1.0)
                                     .suffix(" mm"),
                             )
-                            .on_hover_text("0 = Otomatik (Cam 6mm, Ahşap gövde kalınlığı)");
-                        mark_drag!(&r, "cab_shelf_thick", "Raf Kalınlığı Düzenlendi", false);
+                            .on_hover_text(tr(
+                                "0 = Otomatik (Cam 6mm, Ahşap gövde kalınlığı)",
+                                "0 = Auto (Glass 6mm, Wood matches body thickness)",
+                            ));
+                        mark_drag!(&r, "cab_shelf_thick", tr("Raf Kalınlığı Düzenlendi", "Shelf Thickness Edited"), false);
                         if c.shelf_thickness <= 0.1 {
                             let auto_mm = if matches!(c.shelf_mode, ShelfMaterialMode::ClearGlass | ShelfMaterialMode::SmokedGlass) {
-                                "Oto: 6mm"
+                                tr("Oto: 6mm", "Auto: 6mm")
                             } else {
-                                "Oto: Gövde"
+                                tr("Oto: Gövde", "Auto: Body")
                             };
                             ui.label(egui::RichText::new(auto_mm).size(11.0).color(pal.text_muted));
                         }
@@ -5585,12 +6284,12 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                             ui,
                             pal,
                             "ins_shelf_custom_sw",
-                            "Raf Malz.",
+                            tr("Raf Malz.", "Shelf Mat."),
                             &mut c.shelf_material_id,
                             &mats,
                         ) {
                             changed = true;
-                            undo_key = Some(("cab_shelf_mat", "Raf Malzemesi Düzenlendi"));
+                            undo_key = Some(("cab_shelf_mat", tr("Raf Malzemesi Düzenlendi", "Shelf Material Edited")));
                         }
                     }
                 });
@@ -5598,158 +6297,178 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 ui.add_space(6.0);
 
                 // Çekmece & İç Bölmeler GroupBox
-                win_group_box(ui, pal, "Çekmece & İç Bölmeler", |ui| {
+                win_group_box(ui, pal, tr("Çekmece & İç Bölmeler", "Drawers & Sections"), |ui| {
                     egui::Grid::new("ins_drw_sec_grid")
                         .num_columns(2)
                         .striped(true)
                         .spacing([8.0, 5.0])
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new("Çekmece (0..8)").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Çekmece (0..8)", "Drawers (0..8)")).color(pal.text_primary));
                             if int_stepper(ui, pal, &mut c.drawer_count, 0, 8) {
                                 changed = true;
-                                undo_key = Some(("cab_drawers", "Çekmece Sayısı Düzenlendi"));
+                                undo_key = Some(("cab_drawers", tr("Çekmece Sayısı Düzenlendi", "Drawer Count Edited")));
                             }
                             ui.end_row();
-                            ui.label(egui::RichText::new("İç Bölme (1..6)").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("İç Bölme (1..6)", "Sections (1..6)")).color(pal.text_primary));
                             if int_stepper(ui, pal, &mut c.section_count, 1, 6) {
                                 changed = true;
-                                undo_key = Some(("cab_sections", "İç Bölme Sayısı Düzenlendi"));
+                                undo_key = Some(("cab_sections", tr("İç Bölme Sayısı Düzenlendi", "Section Count Edited")));
                             }
                             ui.end_row();
-                            ui.label(egui::RichText::new("İç Çekmece (0..6)").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("İç Çekmece (0..6)", "Inner Drawers (0..6)")).color(pal.text_primary));
                             if int_stepper(ui, pal, &mut c.inner_drawer_count, 0, 6) {
                                 changed = true;
-                                undo_key = Some(("cab_inner_drw", "İç Çekmece Düzenlendi"));
+                                undo_key = Some(("cab_inner_drw", tr("İç Çekmece Düzenlendi", "Inner Drawers Edited")));
                             }
                             ui.end_row();
                         });
                     ui.add_space(4.0);
-                    if ui.checkbox(&mut c.has_hanging_rod, "Askı Borusu Ekle").changed() {
+                    if ui
+                        .checkbox(&mut c.has_hanging_rod, tr("Askı Borusu Ekle", "Include Hanging Rod"))
+                        .changed()
+                    {
                         changed = true;
-                        undo_key = Some(("cab_rod", "Askı Borusu Düzenlendi"));
+                        undo_key = Some(("cab_rod", tr("Askı Borusu Düzenlendi", "Hanging Rod Toggled")));
                     }
                 });
             }
             2 => {
                 // GÖVDE & YAN TAB
-                win_group_box(ui, pal, "Sol / Sağ Yan Kapamalar (Yan Kapaklar)", |ui| {
-                    ui.label(
-                        egui::RichText::new(
-                            "Dolabın görünür yan yüzeylerine dekoratif yan kapama paneli ekleyin (kesim listesi + 4 kenar PVC dahil).",
-                        )
-                        .size(11.0)
-                        .color(pal.text_muted),
-                    );
-                    ui.add_space(6.0);
+                win_group_box(
+                    ui,
+                    pal,
+                    tr("Sol / Sağ Yan Kapamalar (Yan Kapaklar)", "Left / Right End Panels"),
+                    |ui| {
+                        ui.label(
+                            egui::RichText::new(tr(
+                                "Dolabın görünür yan yüzeylerine dekoratif yan kapama paneli ekleyin (kesim listesi + 4 kenar PVC dahil).",
+                                "Add decorative end panels to exposed cabinet sides (included in cutlist + 4-edge PVC).",
+                            ))
+                            .size(11.0)
+                            .color(pal.text_muted),
+                        );
+                        ui.add_space(6.0);
 
-                    egui::Grid::new("ins_end_panels_grid")
-                        .num_columns(2)
-                        .striped(true)
-                        .spacing([8.0, 6.0])
-                        .show(ui, |ui| {
-                            ui.label(egui::RichText::new("Sol Yan Kapama").strong().color(pal.text_primary));
-                            egui::ComboBox::from_id_salt("ins_left_ep")
-                                .width(ui.available_width().min(170.0))
-                                .selected_text(c.left_end_panel.label())
-                                .show_ui(ui, |ui| {
-                                    for ep in EndPanelMode::ALL {
-                                        if ui.selectable_value(&mut c.left_end_panel, ep, ep.label()).changed() {
-                                            changed = true;
-                                            undo_key = Some(("cab_ep", "Yan Kapama Düzenlendi"));
+                        egui::Grid::new("ins_end_panels_grid")
+                            .num_columns(2)
+                            .striped(true)
+                            .spacing([8.0, 6.0])
+                            .show(ui, |ui| {
+                                ui.label(egui::RichText::new(tr("Sol Yan Kapama", "Left End Panel")).strong().color(pal.text_primary));
+                                egui::ComboBox::from_id_salt("ins_left_ep")
+                                    .width(ui.available_width().min(170.0))
+                                    .selected_text(c.left_end_panel.label())
+                                    .show_ui(ui, |ui| {
+                                        for ep in EndPanelMode::ALL {
+                                            if ui.selectable_value(&mut c.left_end_panel, ep, ep.label()).changed() {
+                                                changed = true;
+                                                undo_key = Some(("cab_ep", tr("Yan Kapama Düzenlendi", "End Panel Edited")));
+                                            }
                                         }
-                                    }
-                                });
-                            ui.end_row();
+                                    });
+                                ui.end_row();
 
-                            ui.label(egui::RichText::new("Sağ Yan Kapama").strong().color(pal.text_primary));
-                            egui::ComboBox::from_id_salt("ins_right_ep")
-                                .width(ui.available_width().min(170.0))
-                                .selected_text(c.right_end_panel.label())
-                                .show_ui(ui, |ui| {
-                                    for ep in EndPanelMode::ALL {
-                                        if ui.selectable_value(&mut c.right_end_panel, ep, ep.label()).changed() {
-                                            changed = true;
-                                            undo_key = Some(("cab_ep", "Yan Kapama Düzenlendi"));
+                                ui.label(egui::RichText::new(tr("Sağ Yan Kapama", "Right End Panel")).strong().color(pal.text_primary));
+                                egui::ComboBox::from_id_salt("ins_right_ep")
+                                    .width(ui.available_width().min(170.0))
+                                    .selected_text(c.right_end_panel.label())
+                                    .show_ui(ui, |ui| {
+                                        for ep in EndPanelMode::ALL {
+                                            if ui.selectable_value(&mut c.right_end_panel, ep, ep.label()).changed() {
+                                                changed = true;
+                                                undo_key = Some(("cab_ep", tr("Yan Kapama Düzenlendi", "End Panel Edited")));
+                                            }
                                         }
-                                    }
-                                });
-                            ui.end_row();
+                                    });
+                                ui.end_row();
+                            });
+
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(tr("Her İki Yana Kapama", "Both End Panels"))
+                                            .size(11.0)
+                                            .strong()
+                                            .color(pal.text_on_accent),
+                                    )
+                                    .fill(pal.accent)
+                                    .stroke(Stroke::new(1.0_f32, pal.accent))
+                                    .corner_radius(CornerRadius::same(3)),
+                                )
+                                .clicked()
+                            {
+                                c.left_end_panel = EndPanelMode::FrontMatch;
+                                c.right_end_panel = EndPanelMode::FrontMatch;
+                                changed = true;
+                                undo_key = Some(("cab_ep", tr("Yan Kapama Düzenlendi", "End Panel Edited")));
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(tr("Yere Kadar (İki Yan)", "Full-to-Floor (Both)"))
+                                            .size(11.0)
+                                            .color(pal.text_primary),
+                                    )
+                                    .fill(pal.btn_bg)
+                                    .stroke(Stroke::new(1.0_f32, pal.border))
+                                    .corner_radius(CornerRadius::same(3)),
+                                )
+                                .clicked()
+                            {
+                                c.left_end_panel = EndPanelMode::FullToFloor;
+                                c.right_end_panel = EndPanelMode::FullToFloor;
+                                changed = true;
+                                undo_key = Some(("cab_ep", tr("Yan Kapama Düzenlendi", "End Panel Edited")));
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(tr("Yan Kapamaları Kaldır", "Clear End Panels"))
+                                            .size(11.0)
+                                            .color(pal.text_primary),
+                                    )
+                                    .fill(pal.btn_bg)
+                                    .stroke(Stroke::new(1.0_f32, pal.border))
+                                    .corner_radius(CornerRadius::same(3)),
+                                )
+                                .clicked()
+                            {
+                                c.left_end_panel = EndPanelMode::None;
+                                c.right_end_panel = EndPanelMode::None;
+                                changed = true;
+                                undo_key = Some(("cab_ep", tr("Yan Kapama Kaldırıldı", "End Panels Cleared")));
+                            }
                         });
 
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new("Her İki Yana Kapama")
-                                        .size(11.0)
-                                        .strong()
-                                        .color(pal.text_on_accent),
-                                )
-                                .fill(pal.accent)
-                                .stroke(Stroke::new(1.0_f32, pal.accent))
-                                .corner_radius(CornerRadius::same(3)),
-                            )
-                            .clicked()
-                        {
-                            c.left_end_panel = EndPanelMode::FrontMatch;
-                            c.right_end_panel = EndPanelMode::FrontMatch;
-                            changed = true;
-                            undo_key = Some(("cab_ep", "Yan Kapama Düzenlendi"));
-                        }
-                        if ui
-                            .add(
-                                egui::Button::new(egui::RichText::new("Yere Kadar (İki Yan)").size(11.0).color(pal.text_primary))
-                                    .fill(pal.btn_bg)
-                                    .stroke(Stroke::new(1.0_f32, pal.border))
-                                    .corner_radius(CornerRadius::same(3)),
-                            )
-                            .clicked()
-                        {
-                            c.left_end_panel = EndPanelMode::FullToFloor;
-                            c.right_end_panel = EndPanelMode::FullToFloor;
-                            changed = true;
-                            undo_key = Some(("cab_ep", "Yan Kapama Düzenlendi"));
-                        }
-                        if ui
-                            .add(
-                                egui::Button::new(egui::RichText::new("Yan Kapamaları Kaldır").size(11.0).color(pal.text_primary))
-                                    .fill(pal.btn_bg)
-                                    .stroke(Stroke::new(1.0_f32, pal.border))
-                                    .corner_radius(CornerRadius::same(3)),
-                            )
-                            .clicked()
-                        {
-                            c.left_end_panel = EndPanelMode::None;
-                            c.right_end_panel = EndPanelMode::None;
-                            changed = true;
-                            undo_key = Some(("cab_ep", "Yan Kapama Kaldırıldı"));
-                        }
-                    });
-
-                    ui.add_space(5.0);
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "Aktif: Sol [{}] · Sağ [{}]",
-                            end_panel_short_badge(c.left_end_panel),
-                            end_panel_short_badge(c.right_end_panel)
-                        ))
-                        .size(11.0)
-                        .strong()
-                        .color(pal.accent),
-                    );
-                });
+                        ui.add_space(5.0);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{}: {} [{}] · {} [{}]",
+                                tr("Aktif", "Active"),
+                                tr("Sol", "Left"),
+                                end_panel_short_badge(c.left_end_panel),
+                                tr("Sağ", "Right"),
+                                end_panel_short_badge(c.right_end_panel)
+                            ))
+                            .size(11.0)
+                            .strong()
+                            .color(pal.accent),
+                        );
+                    },
+                );
 
                 ui.add_space(6.0);
 
-                win_group_box(ui, pal, "Üst Tabla & Arkalık", |ui| {
+                win_group_box(ui, pal, tr("Üst Tabla & Arkalık", "Top Panel & Back"), |ui| {
                     egui::Grid::new("ins_carcass_grid")
                         .num_columns(2)
                         .striped(true)
                         .spacing([8.0, 6.0])
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new("Üst Tabla").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Üst Tabla", "Top Panel")).color(pal.text_primary));
                             egui::ComboBox::from_id_salt("ins_top_mode")
                                 .width(ui.available_width().min(175.0))
                                 .selected_text(c.top_panel_mode.label())
@@ -5757,13 +6476,13 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                     for tm in TopPanelMode::ALL {
                                         if ui.selectable_value(&mut c.top_panel_mode, tm, tm.label()).changed() {
                                             changed = true;
-                                            undo_key = Some(("cab_top", "Üst Tabla Düzenlendi"));
+                                            undo_key = Some(("cab_top", tr("Üst Tabla Düzenlendi", "Top Panel Edited")));
                                         }
                                     }
                                 });
                             ui.end_row();
 
-                            ui.label(egui::RichText::new("Arkalık").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Arkalık", "Back Panel")).color(pal.text_primary));
                             egui::ComboBox::from_id_salt("ins_back_type")
                                 .width(ui.available_width().min(175.0))
                                 .selected_text(c.back_type.label())
@@ -5771,245 +6490,356 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                                     for bt in BackType::ALL {
                                         if ui.selectable_value(&mut c.back_type, bt, bt.label()).changed() {
                                             changed = true;
-                                            undo_key = Some(("cab_back", "Arkalık Tipi Düzenlendi"));
+                                            undo_key = Some(("cab_back", tr("Arkalık Tipi Düzenlendi", "Back Panel Edited")));
                                         }
                                     }
                                 });
                             ui.end_row();
 
-                            ui.label(egui::RichText::new("Gövde Kalınlığı").color(pal.text_primary));
+                            ui.label(egui::RichText::new(tr("Gövde Kalınlığı", "Board Thickness")).color(pal.text_primary));
                             let r = ui.add(
                                 egui::DragValue::new(&mut c.board_thickness)
                                     .range(12.0..=36.0)
                                     .speed(1.0)
                                     .suffix(" mm"),
                             );
-                            mark_drag!(&r, "cab_board_thick", "Gövde Kalınlığı Düzenlendi", false);
+                            mark_drag!(&r, "cab_board_thick", tr("Gövde Kalınlığı Düzenlendi", "Board Thickness Edited"), false);
                             ui.end_row();
                         });
                 });
             }
             _ => {
                 // MALZEME & CNC TAB — 3-Tier Cascading Style Inheritance + 4-Edge Banding Widget
-                win_group_box(ui, pal, &format!("Stil Mirası & Malzeme ({})", tier_label), |ui| {
-                    // 1. Kapak Malzemesi
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Kapak Malzemesi").size(11.0).strong().color(pal.text_primary));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if render_style_inheritance_badge(
-                                ui,
-                                pal,
-                                c.front_material_id == tier_style.front_material_id,
-                                tier_label,
-                                &format!("Kapak malzemesini '{}' varsayılanına sıfırla", tier_label),
-                            ) {
-                                c.front_material_id = tier_style.front_material_id.clone();
-                                changed = true;
-                                undo_key = Some(("cab_reset_front", "Kapak Malzemesi Mirasa Sıfırlandı"));
-                            }
-                        });
-                    });
-                    if render_material_swatch_combo(ui, pal, "ins_front_sw", "Kapak", &mut c.front_material_id, &mats) {
-                        changed = true;
-                        undo_key = Some(("cab_front_mat", "Kapak Malzemesi Düzenlendi"));
-                    }
-                    ui.add_space(5.0);
-
-                    // 2. Gövde Malzemesi
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Gövde Malzemesi").size(11.0).strong().color(pal.text_primary));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if render_style_inheritance_badge(
-                                ui,
-                                pal,
-                                c.body_material_id == tier_style.body_material_id,
-                                tier_label,
-                                &format!("Gövde malzemesini '{}' varsayılanına sıfırla", tier_label),
-                            ) {
-                                c.body_material_id = tier_style.body_material_id.clone();
-                                changed = true;
-                                undo_key = Some(("cab_reset_body", "Gövde Malzemesi Mirasa Sıfırlandı"));
-                            }
-                        });
-                    });
-                    if render_material_swatch_combo(ui, pal, "ins_body_sw", "Gövde", &mut c.body_material_id, &mats) {
-                        changed = true;
-                        undo_key = Some(("cab_body_mat", "Gövde Malzemesi Düzenlendi"));
-                    }
-                    ui.add_space(5.0);
-
-                    // Arkalık Malzemesi
-                    if render_material_swatch_combo(ui, pal, "ins_back_sw", "Arkalık", &mut c.back_material_id, &mats) {
-                        changed = true;
-                        undo_key = Some(("cab_back_mat", "Arkalık Malzemesi Düzenlendi"));
-                    }
-                    ui.add_space(5.0);
-
-                    // 3. PVC Bant
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("PVC Bant").size(11.0).strong().color(pal.text_primary));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if render_style_inheritance_badge(
-                                ui,
-                                pal,
-                                c.edge_band_id == tier_style.edge_band_id,
-                                tier_label,
-                                &format!("PVC bandı '{}' varsayılanına sıfırla", tier_label),
-                            ) {
-                                c.edge_band_id = tier_style.edge_band_id.clone();
-                                changed = true;
-                                undo_key = Some(("cab_reset_band", "PVC Bant Mirasa Sıfırlandı"));
-                            }
-                        });
-                    });
-                    let band_lbl = bands.iter().find(|b| b.0 == c.edge_band_id).map(|b| b.1.as_str()).unwrap_or("PVC Bant");
-                    egui::ComboBox::from_id_salt("ins_band")
-                        .width(ui.available_width().min(250.0))
-                        .selected_text(format!("PVC: {}", band_lbl))
-                        .show_ui(ui, |ui| {
-                            for (bid, bn) in &bands {
-                                if ui.selectable_value(&mut c.edge_band_id, bid.clone(), bn).changed() {
+                win_group_box(
+                    ui,
+                    pal,
+                    &format!("{} ({})", tr("Stil Mirası & Malzeme", "Style Inheritance & Materials"), tier_label),
+                    |ui| {
+                        // 1. Kapak Malzemesi
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(tr("Kapak Malzemesi", "Front Material"))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let reset_tip = if is_en() {
+                                    format!("Reset front material to '{}' default", tier_label)
+                                } else {
+                                    format!("Kapak malzemesini '{}' varsayılanına sıfırla", tier_label)
+                                };
+                                if render_style_inheritance_badge(
+                                    ui,
+                                    pal,
+                                    c.front_material_id == tier_style.front_material_id,
+                                    tier_label,
+                                    &reset_tip,
+                                ) {
+                                    c.front_material_id = tier_style.front_material_id.clone();
                                     changed = true;
-                                    undo_key = Some(("cab_band_id", "PVC Bant Düzenlendi"));
+                                    undo_key = Some((
+                                        "cab_reset_front",
+                                        tr("Kapak Malzemesi Mirasa Sıfırlandı", "Front Material Reset to Inherit"),
+                                    ));
                                 }
-                            }
+                            });
                         });
-                    ui.add_space(5.0);
+                        if render_material_swatch_combo(
+                            ui,
+                            pal,
+                            "ins_front_sw",
+                            tr("Kapak", "Front"),
+                            &mut c.front_material_id,
+                            &mats,
+                        ) {
+                            changed = true;
+                            undo_key = Some(("cab_front_mat", tr("Kapak Malzemesi Düzenlendi", "Front Material Edited")));
+                        }
+                        ui.add_space(5.0);
 
-                    // 4. Kapak Profili
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Kapak Profili").size(11.0).strong().color(pal.text_primary));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if render_style_inheritance_badge(
-                                ui,
-                                pal,
-                                c.door_profile == tier_style.door_profile,
-                                tier_label,
-                                &format!("Kapak profilini '{}' varsayılanına sıfırla", tier_label),
-                            ) {
-                                c.door_profile = tier_style.door_profile;
-                                changed = true;
-                                undo_key = Some(("cab_reset_profile", "Kapak Profili Mirasa Sıfırlandı"));
-                            }
-                        });
-                    });
-                    egui::ComboBox::from_id_salt("ins_mat_profile")
-                        .width(ui.available_width().min(250.0))
-                        .selected_text(c.door_profile.label())
-                        .show_ui(ui, |ui| {
-                            for pr in DoorProfile::ALL {
-                                if ui.selectable_value(&mut c.door_profile, pr, pr.label()).changed() {
+                        // 2. Gövde Malzemesi
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(tr("Gövde Malzemesi", "Body Material"))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let reset_tip = if is_en() {
+                                    format!("Reset body material to '{}' default", tier_label)
+                                } else {
+                                    format!("Gövde malzemesini '{}' varsayılanına sıfırla", tier_label)
+                                };
+                                if render_style_inheritance_badge(
+                                    ui,
+                                    pal,
+                                    c.body_material_id == tier_style.body_material_id,
+                                    tier_label,
+                                    &reset_tip,
+                                ) {
+                                    c.body_material_id = tier_style.body_material_id.clone();
                                     changed = true;
-                                    undo_key = Some(("cab_profile", "Kapak Profili Düzenlendi"));
+                                    undo_key = Some((
+                                        "cab_reset_body",
+                                        tr("Gövde Malzemesi Mirasa Sıfırlandı", "Body Material Reset to Inherit"),
+                                    ));
                                 }
-                            }
+                            });
                         });
-                    ui.add_space(5.0);
+                        if render_material_swatch_combo(
+                            ui,
+                            pal,
+                            "ins_body_sw",
+                            tr("Gövde", "Body"),
+                            &mut c.body_material_id,
+                            &mats,
+                        ) {
+                            changed = true;
+                            undo_key = Some(("cab_body_mat", tr("Gövde Malzemesi Düzenlendi", "Body Material Edited")));
+                        }
+                        ui.add_space(5.0);
 
-                    // 5. Kulp Tipi
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Kulp Tipi").size(11.0).strong().color(pal.text_primary));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if render_style_inheritance_badge(
-                                ui,
-                                pal,
-                                c.handle_style == tier_style.handle_style,
-                                tier_label,
-                                &format!("Kulp tipini '{}' varsayılanına sıfırla", tier_label),
-                            ) {
-                                c.handle_style = tier_style.handle_style;
-                                changed = true;
-                                undo_key = Some(("cab_reset_handle", "Kulp Tipi Mirasa Sıfırlandı"));
-                            }
-                        });
-                    });
-                    egui::ComboBox::from_id_salt("ins_mat_handle")
-                        .width(ui.available_width().min(250.0))
-                        .selected_text(c.handle_style.label())
-                        .show_ui(ui, |ui| {
-                            for hs in HandleStyle::ALL {
-                                if ui.selectable_value(&mut c.handle_style, hs, hs.label()).changed() {
+                        // Arkalık Malzemesi
+                        if render_material_swatch_combo(
+                            ui,
+                            pal,
+                            "ins_back_sw",
+                            tr("Arkalık", "Back"),
+                            &mut c.back_material_id,
+                            &mats,
+                        ) {
+                            changed = true;
+                            undo_key = Some(("cab_back_mat", tr("Arkalık Malzemesi Düzenlendi", "Back Material Edited")));
+                        }
+                        ui.add_space(5.0);
+
+                        // 3. PVC Bant
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(tr("PVC Bant", "Edge Band"))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let reset_tip = if is_en() {
+                                    format!("Reset PVC edge band to '{}' default", tier_label)
+                                } else {
+                                    format!("PVC bandı '{}' varsayılanına sıfırla", tier_label)
+                                };
+                                if render_style_inheritance_badge(
+                                    ui,
+                                    pal,
+                                    c.edge_band_id == tier_style.edge_band_id,
+                                    tier_label,
+                                    &reset_tip,
+                                ) {
+                                    c.edge_band_id = tier_style.edge_band_id.clone();
                                     changed = true;
-                                    undo_key = Some(("cab_handle", "Kulp Tipi Düzenlendi"));
+                                    undo_key = Some((
+                                        "cab_reset_band",
+                                        tr("PVC Bant Mirasa Sıfırlandı", "Edge Band Reset to Inherit"),
+                                    ));
                                 }
-                            }
+                            });
                         });
-                });
+                        let band_lbl = bands
+                            .iter()
+                            .find(|b| b.0 == c.edge_band_id)
+                            .map(|b| b.1.as_str())
+                            .unwrap_or(tr("PVC Bant", "Edge Band"));
+                        egui::ComboBox::from_id_salt("ins_band")
+                            .width(ui.available_width().min(250.0))
+                            .selected_text(format!("PVC: {}", band_lbl))
+                            .show_ui(ui, |ui| {
+                                for (bid, bn) in &bands {
+                                    if ui.selectable_value(&mut c.edge_band_id, bid.clone(), bn).changed() {
+                                        changed = true;
+                                        undo_key = Some(("cab_band_id", tr("PVC Bant Düzenlendi", "Edge Band Edited")));
+                                    }
+                                }
+                            });
+                        ui.add_space(5.0);
+
+                        // 4. Kapak Profili
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(tr("Kapak Profili", "Door Profile"))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let reset_tip = if is_en() {
+                                    format!("Reset door profile to '{}' default", tier_label)
+                                } else {
+                                    format!("Kapak profilini '{}' varsayılanına sıfırla", tier_label)
+                                };
+                                if render_style_inheritance_badge(
+                                    ui,
+                                    pal,
+                                    c.door_profile == tier_style.door_profile,
+                                    tier_label,
+                                    &reset_tip,
+                                ) {
+                                    c.door_profile = tier_style.door_profile;
+                                    changed = true;
+                                    undo_key = Some((
+                                        "cab_reset_profile",
+                                        tr("Kapak Profili Mirasa Sıfırlandı", "Door Profile Reset to Inherit"),
+                                    ));
+                                }
+                            });
+                        });
+                        egui::ComboBox::from_id_salt("ins_mat_profile")
+                            .width(ui.available_width().min(250.0))
+                            .selected_text(c.door_profile.label())
+                            .show_ui(ui, |ui| {
+                                for pr in DoorProfile::ALL {
+                                    if ui.selectable_value(&mut c.door_profile, pr, pr.label()).changed() {
+                                        changed = true;
+                                        undo_key = Some(("cab_profile", tr("Kapak Profili Düzenlendi", "Door Profile Edited")));
+                                    }
+                                }
+                            });
+                        ui.add_space(5.0);
+
+                        // 5. Kulp Tipi
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(tr("Kulp Tipi", "Handle Style"))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(pal.text_primary),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let reset_tip = if is_en() {
+                                    format!("Reset handle style to '{}' default", tier_label)
+                                } else {
+                                    format!("Kulp tipini '{}' varsayılanına sıfırla", tier_label)
+                                };
+                                if render_style_inheritance_badge(
+                                    ui,
+                                    pal,
+                                    c.handle_style == tier_style.handle_style,
+                                    tier_label,
+                                    &reset_tip,
+                                ) {
+                                    c.handle_style = tier_style.handle_style;
+                                    changed = true;
+                                    undo_key = Some((
+                                        "cab_reset_handle",
+                                        tr("Kulp Tipi Mirasa Sıfırlandı", "Handle Style Reset to Inherit"),
+                                    ));
+                                }
+                            });
+                        });
+                        egui::ComboBox::from_id_salt("ins_mat_handle")
+                            .width(ui.available_width().min(250.0))
+                            .selected_text(c.handle_style.label())
+                            .show_ui(ui, |ui| {
+                                for hs in HandleStyle::ALL {
+                                    if ui.selectable_value(&mut c.handle_style, hs, hs.label()).changed() {
+                                        changed = true;
+                                        undo_key = Some(("cab_handle", tr("Kulp Tipi Düzenlendi", "Handle Style Edited")));
+                                    }
+                                }
+                            });
+                    },
+                );
 
                 ui.add_space(6.0);
 
                 // Visual 4-Edge Banding Preview Widget
-                win_group_box(ui, pal, "PVC Kenar Bandı (4 Kenar Önizleme)", |ui| {
-                    let (b_chg, b_drag, b_stop) = render_edge_banding_preview_widget(
-                        ui,
-                        pal,
-                        &mut c.front_band_thickness,
-                        &mut c.body_band_thickness,
-                    );
-                    if b_chg {
-                        changed = true;
-                        undo_key = Some(("cab_band_thick", "PVC Bant Kalınlığı Düzenlendi"));
-                    }
-                    drag_active |= b_drag;
-                    drag_stopped |= b_stop;
-                });
+                win_group_box(
+                    ui,
+                    pal,
+                    tr("PVC Kenar Bandı (4 Kenar Önizleme)", "PVC Edge Banding (4-Edge Preview)"),
+                    |ui| {
+                        let (b_chg, b_drag, b_stop) = render_edge_banding_preview_widget(
+                            ui,
+                            pal,
+                            &mut c.front_band_thickness,
+                            &mut c.body_band_thickness,
+                        );
+                        if b_chg {
+                            changed = true;
+                            undo_key = Some(("cab_band_thick", tr("PVC Bant Kalınlığı Düzenlendi", "Edge Band Thickness Edited")));
+                        }
+                        drag_active |= b_drag;
+                        drag_stopped |= b_stop;
+                    },
+                );
 
                 ui.add_space(6.0);
 
-                win_group_box(ui, pal, "CNC & Donanım", |ui| {
-                    if ui.checkbox(&mut c.auto_notch, "Otomatik Kolon/Kiriş Kertme").changed() {
+                win_group_box(ui, pal, tr("CNC & Donanım", "CNC & Hardware"), |ui| {
+                    if ui
+                        .checkbox(
+                            &mut c.auto_notch,
+                            tr("Otomatik Kolon/Kiriş Kertme", "Auto Column/Beam Notching"),
+                        )
+                        .changed()
+                    {
                         changed = true;
-                        undo_key = Some(("cab_cnc", "CNC Ayarı Düzenlendi"));
+                        undo_key = Some(("cab_cnc", tr("CNC Ayarı Düzenlendi", "CNC Settings Edited")));
                     }
                     ui.add_space(3.0);
                     ui.horizontal(|ui| {
                         if ui.checkbox(&mut c.use_minifix, "Minifix").changed() {
                             changed = true;
-                            undo_key = Some(("cab_cnc", "CNC Ayarı Düzenlendi"));
+                            undo_key = Some(("cab_cnc", tr("CNC Ayarı Düzenlendi", "CNC Settings Edited")));
                         }
-                        if ui.checkbox(&mut c.use_dowels, "Kavela").changed() {
+                        if ui.checkbox(&mut c.use_dowels, tr("Kavela", "Dowels")).changed() {
                             changed = true;
-                            undo_key = Some(("cab_cnc", "CNC Ayarı Düzenlendi"));
+                            undo_key = Some(("cab_cnc", tr("CNC Ayarı Düzenlendi", "CNC Settings Edited")));
                         }
-                        if ui.checkbox(&mut c.use_shelf_pins, "Raf Pimi").changed() {
+                        if ui.checkbox(&mut c.use_shelf_pins, tr("Raf Pimi", "Shelf Pins")).changed() {
                             changed = true;
-                            undo_key = Some(("cab_cnc", "CNC Ayarı Düzenlendi"));
+                            undo_key = Some(("cab_cnc", tr("CNC Ayarı Düzenlendi", "CNC Settings Edited")));
                         }
                     });
                 });
 
                 ui.add_space(6.0);
 
-                win_group_box(ui, pal, "Hızlı Dönüştür (Interchangeable)", |ui| {
-                    egui::CollapsingHeader::new("Modül Tipini Dönüştür")
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                                for &(cat, drw, lbl) in &[
-                                    (CabinetCategory::Base, None, "Kapak"),
-                                    (CabinetCategory::Drawer, Some(2), "2 Çek"),
-                                    (CabinetCategory::Drawer, Some(3), "3 Çek"),
-                                    (CabinetCategory::Drawer, Some(4), "4 Çek"),
-                                    (CabinetCategory::Sink, None, "Evye"),
-                                    (CabinetCategory::Hob, None, "Ocak"),
-                                    (CabinetCategory::Dishwasher, None, "Bulaşık"),
-                                    (CabinetCategory::OvenTall, None, "Fırın"),
-                                    (CabinetCategory::Island, None, "Ada"),
-                                    (CabinetCategory::HingedWardrobe, None, "Menteşeli Gard."),
-                                    (CabinetCategory::Wardrobe, None, "Raydolap"),
-                                    (CabinetCategory::DressingOpen, None, "Açık Giyinme"),
-                                    (CabinetCategory::CornerWardrobe, None, "L-Köşe Gard."),
-                                    (CabinetCategory::TopBridgeCabinet, None, "Yüklük"),
-                                    (CabinetCategory::Custom, None, "Özel Dolap"),
-                                ] {
-                                    if ui.small_button(lbl).clicked() {
-                                        swap_to = Some((cat, drw));
+                win_group_box(
+                    ui,
+                    pal,
+                    tr("Hızlı Dönüştür (Interchangeable)", "Quick Convert (Interchangeable)"),
+                    |ui| {
+                        egui::CollapsingHeader::new(tr("Modül Tipini Dönüştür", "Convert Module Type"))
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                                    for &(cat, drw, lbl) in &[
+                                        (CabinetCategory::Base, None, tr("Kapak", "Door")),
+                                        (CabinetCategory::Drawer, Some(2), tr("2 Çek", "2 Drw")),
+                                        (CabinetCategory::Drawer, Some(3), tr("3 Çek", "3 Drw")),
+                                        (CabinetCategory::Drawer, Some(4), tr("4 Çek", "4 Drw")),
+                                        (CabinetCategory::Sink, None, tr("Evye", "Sink")),
+                                        (CabinetCategory::Hob, None, tr("Ocak", "Hob")),
+                                        (CabinetCategory::Dishwasher, None, tr("Bulaşık", "Dishwasher")),
+                                        (CabinetCategory::OvenTall, None, tr("Fırın", "Oven")),
+                                        (CabinetCategory::Island, None, tr("Ada", "Island")),
+                                        (CabinetCategory::HingedWardrobe, None, tr("Menteşeli Gard.", "Hinged Ward.")),
+                                        (CabinetCategory::Wardrobe, None, tr("Raydolap", "Sliding Ward.")),
+                                        (CabinetCategory::DressingOpen, None, tr("Açık Giyinme", "Open Dressing")),
+                                        (CabinetCategory::CornerWardrobe, None, tr("L-Köşe Gard.", "Corner Ward.")),
+                                        (CabinetCategory::TopBridgeCabinet, None, tr("Yüklük", "Top Bridge")),
+                                        (CabinetCategory::Custom, None, tr("Özel Dolap", "Custom")),
+                                    ] {
+                                        if ui.small_button(lbl).clicked() {
+                                            swap_to = Some((cat, drw));
+                                        }
                                     }
-                                }
+                                });
                             });
-                        });
-                });
+                    },
+                );
             }
         }
     }
@@ -6028,7 +6858,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
     }
 
     if let Some((cat, drw)) = swap_to {
-        st.push_undo_named(format!("Dönüştür: {}", cat.label()));
+        st.push_undo_named(format!("{}: {}", tr("Dönüştür", "Convert"), cat.label()));
         let mut notice = None;
         if let Some(p) = st.active_project_mut() {
             if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == id) {
@@ -6044,16 +6874,16 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             st.status_warning.clear();
         }
         st.save_active_project();
-        st.notify(format!("Dönüştürüldü: {}", cat.label()), now);
+        st.notify(format!("{}: {}", tr("Dönüştürüldü", "Converted"), cat.label()), now);
     } else if duplicate_me {
-        st.push_undo_named("Modül Çoğaltıldı");
+        st.push_undo_named(tr("Modül Çoğaltıldı", "Module Duplicated"));
         let new_id = gen_id("cab");
         let mut dup_name = String::new();
         if let Some(p) = st.active_project_mut() {
             if let Some(orig) = p.design.cabinets.iter().find(|x| x.id == id).cloned() {
                 let mut copy = orig.clone();
                 copy.id = new_id.clone();
-                copy.name = format!("{} (Kopya)", orig.name);
+                copy.name = format!("{} ({})", orig.name, tr("Kopya", "Copy"));
                 dup_name = copy.name.clone();
                 let rad = orig.rotation_y.to_radians();
                 copy.x = (orig.x + orig.width * rad.cos()).round();
@@ -6072,10 +6902,10 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
         if !dup_name.is_empty() {
             st.select_single_cabinet(new_id);
             st.save_active_project();
-            st.notify(format!("Çoğaltıldı: {}", dup_name), now);
+            st.notify(format!("{}: {}", tr("Çoğaltıldı", "Duplicated"), dup_name), now);
         }
     } else if rotate_90 {
-        st.push_undo_named("Modül +90° Döndürüldü");
+        st.push_undo_named(tr("Modül +90° Döndürüldü", "Module Rotated +90°"));
         let mut notice = None;
         if let Some(p) = st.active_project_mut() {
             if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == id) {
@@ -6092,7 +6922,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
         }
         st.save_active_project();
     } else if snap_me {
-        st.push_undo_named("Duvara/Köşeye Yaslandı");
+        st.push_undo_named(tr("Duvara/Köşeye Yaslandı", "Snapped to Wall/Corner"));
         if let Some(p) = st.active_project_mut() {
             if let Some(idx) = p.design.cabinets.iter().position(|x| x.id == id) {
                 let cand = p.design.cabinets[idx].clone();
@@ -6108,16 +6938,22 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             }
         }
         st.save_active_project();
-        st.notify("Modül en yakın duvara/köşeye yaslandı.", now);
+        st.notify(
+            tr(
+                "Modül en yakın duvara/köşeye yaslandı.",
+                "Module snapped to nearest wall/corner.",
+            ),
+            now,
+        );
     } else if delete_me {
-        st.push_undo_named("Modül Silindi");
+        st.push_undo_named(tr("Modül Silindi", "Module Deleted"));
         if let Some(p) = st.active_project_mut() {
             p.design.cabinets.retain(|x| x.id != id);
         }
         st.clear_selection();
         st.save_active_project();
     } else if changed {
-        let (k, lbl) = undo_key.unwrap_or(("cab_edit", "Dolap Özelliği Düzenlendi"));
+        let (k, lbl) = undo_key.unwrap_or(("cab_edit", tr("Dolap Özelliği Düzenlendi", "Cabinet Property Edited")));
         st.push_undo_coalesced(k, lbl, now);
         let mut notice = None;
         if let Some(p) = st.active_project_mut() {
@@ -6139,7 +6975,7 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             st.save_active_project();
         }
     } else if pos_drag_changed {
-        let (k, lbl) = undo_key.unwrap_or(("cab_pos", "Konum Düzenlendi"));
+        let (k, lbl) = undo_key.unwrap_or(("cab_pos", tr("Konum Düzenlendi", "Position Edited")));
         st.push_undo_coalesced(k, lbl, now);
         let mut notice = None;
         if let Some(p) = st.active_project_mut() {
@@ -6155,7 +6991,11 @@ fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 if !res.collided_with.is_empty() {
                     notice = placement_reconcile_notice(old_pos, &res);
                 } else if !res.utility_warnings.is_empty() {
-                    notice = Some(format!("Tesisat Uyarısı: {}", res.utility_warnings.join(" | ")));
+                    notice = Some(format!(
+                        "{}: {}",
+                        tr("Tesisat Uyarısı", "Utility Warning"),
+                        res.utility_warnings.join(" | ")
+                    ));
                 }
             }
         }
@@ -6197,10 +7037,14 @@ fn render_fixture_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             .changed()
         {
             changed = true;
-            undo_key = Some(("fx_name", "Tesisat Adı Düzenlendi"));
+            undo_key = Some(("fx_name", tr("Tesisat Adı Düzenlendi", "Fixture Name Edited")));
         }
         ui.add_space(5.0);
-        let cur_wall = walls.iter().find(|w| w.0 == fx.wall_id).map(|w| w.1.as_str()).unwrap_or("Duvar");
+        let cur_wall = walls
+            .iter()
+            .find(|w| w.0 == fx.wall_id)
+            .map(|w| w.1.as_str())
+            .unwrap_or(tr("Duvar", "Wall"));
         egui::ComboBox::from_id_salt("fx_wall_cb")
             .width(ui.available_width())
             .selected_text(cur_wall)
@@ -6208,7 +7052,7 @@ fn render_fixture_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
                 for (wid, wl) in &walls {
                     if ui.selectable_value(&mut fx.wall_id, wid.clone(), wl).changed() {
                         changed = true;
-                        undo_key = Some(("fx_wall", "Tesisat Duvarı Değiştirildi"));
+                        undo_key = Some(("fx_wall", tr("Tesisat Duvarı Değiştirildi", "Fixture Wall Changed")));
                     }
                 }
             });
@@ -6218,61 +7062,68 @@ fn render_fixture_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppSta
             .striped(true)
             .spacing([8.0, 5.0])
             .show(ui, |ui| {
-                ui.label(egui::RichText::new("Duvar Ofset (mm)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Duvar Ofset (mm)", "Wall Offset (mm)")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut fx.offset_mm).range(0.0..=8000.0).speed(10.0));
-                if r.changed() { changed = true; undo_key = Some(("fx_off", "Tesisat Ofseti Düzenlendi")); }
+                if r.changed() { changed = true; undo_key = Some(("fx_off", tr("Tesisat Ofseti Düzenlendi", "Fixture Offset Edited"))); }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
-                ui.label(egui::RichText::new("Yerden Kot (mm)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Yerden Kot (mm)", "Elevation (mm)")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut fx.elevation_mm).range(0.0..=2600.0).speed(10.0));
-                if r.changed() { changed = true; undo_key = Some(("fx_elev", "Tesisat Kotu Düzenlendi")); }
+                if r.changed() { changed = true; undo_key = Some(("fx_elev", tr("Tesisat Kotu Düzenlendi", "Fixture Elevation Edited"))); }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
-                ui.label(egui::RichText::new("Genişlik (mm)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Genişlik (mm)", "Width (mm)")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut fx.width_mm).range(40.0..=3000.0).speed(10.0));
-                if r.changed() { changed = true; undo_key = Some(("fx_w", "Tesisat Genişliği Düzenlendi")); }
+                if r.changed() { changed = true; undo_key = Some(("fx_w", tr("Tesisat Genişliği Düzenlendi", "Fixture Width Edited"))); }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
-                ui.label(egui::RichText::new("Yükseklik (mm)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Yükseklik (mm)", "Height (mm)")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut fx.height_mm).range(40.0..=2500.0).speed(10.0));
-                if r.changed() { changed = true; undo_key = Some(("fx_h", "Tesisat Yüksekliği Düzenlendi")); }
+                if r.changed() { changed = true; undo_key = Some(("fx_h", tr("Tesisat Yüksekliği Düzenlendi", "Fixture Height Edited"))); }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
-                ui.label(egui::RichText::new("Derinlik (mm)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Derinlik (mm)", "Depth (mm)")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut fx.depth_mm).range(20.0..=500.0).speed(5.0));
-                if r.changed() { changed = true; undo_key = Some(("fx_d", "Tesisat Derinliği Düzenlendi")); }
+                if r.changed() { changed = true; undo_key = Some(("fx_d", tr("Tesisat Derinliği Düzenlendi", "Fixture Depth Edited"))); }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
             });
         ui.add_space(5.0);
-        if ui.checkbox(&mut fx.has_vertical_riser, "Dikey Boru / Baca").changed() {
+        if ui
+            .checkbox(&mut fx.has_vertical_riser, tr("Dikey Boru / Baca", "Vertical Riser / Flue"))
+            .changed()
+        {
             changed = true;
-            undo_key = Some(("fx_riser", "Dikey Boru Ayarı"));
+            undo_key = Some(("fx_riser", tr("Dikey Boru Ayarı", "Vertical Riser Edited")));
         }
         ui.add_space(6.0);
-        let del_btn = egui::Button::new(egui::RichText::new("× Bu Elemanı Sil").size(11.5).color(pal.danger))
-            .fill(pal.danger_bg)
-            .stroke(Stroke::new(1.0_f32, pal.danger_border))
-            .corner_radius(CornerRadius::same(3));
+        let del_btn = egui::Button::new(
+            egui::RichText::new(tr("× Bu Elemanı Sil", "× Delete Fixture"))
+                .size(11.5)
+                .color(pal.danger),
+        )
+        .fill(pal.danger_bg)
+        .stroke(Stroke::new(1.0_f32, pal.danger_border))
+        .corner_radius(CornerRadius::same(3));
         if ui.add(del_btn).clicked() {
             delete_me = true;
         }
     });
     if delete_me {
-        st.push_undo_named("Duvar Elemanı Silindi");
+        st.push_undo_named(tr("Duvar Elemanı Silindi", "Wall Fixture Deleted"));
         if let Some(p) = st.active_project_mut() {
             p.design.fixtures.retain(|x| x.id != id);
         }
         st.clear_selection();
         st.save_active_project();
-        st.notify("Duvar elemanı silindi.", now);
+        st.notify(tr("Duvar elemanı silindi.", "Wall fixture deleted."), now);
     } else if changed {
-        let (k, lbl) = undo_key.unwrap_or(("fx_edit", "Tesisat Düzenlendi"));
+        let (k, lbl) = undo_key.unwrap_or(("fx_edit", tr("Tesisat Düzenlendi", "Fixture Edited")));
         st.push_undo_coalesced(k, lbl, now);
         if let Some(p) = st.active_project_mut() {
             if let Some(slot) = p.design.fixtures.iter_mut().find(|x| x.id == id) {
@@ -6308,8 +7159,8 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
     let mut delete_me = false;
 
     let box_title = match s.struct_type {
-        StructureType::Column => "Kolon Özellikleri",
-        StructureType::Beam => "Kiriş Özellikleri",
+        StructureType::Column => tr("Kolon Özellikleri", "Column Properties"),
+        StructureType::Beam => tr("Kiriş Özellikleri", "Beam Properties"),
     };
 
     win_group_box(ui, pal, box_title, |ui| {
@@ -6318,33 +7169,33 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
             .striped(true)
             .spacing([8.0, 5.0])
             .show(ui, |ui| {
-                ui.label(egui::RichText::new("Ad").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Ad", "Name")).color(pal.text_primary));
                 if ui
                     .add(egui::TextEdit::singleline(&mut s.name).desired_width(ui.available_width()))
                     .changed()
                 {
                     changed = true;
-                    undo_key = Some(("st_name", "Kolon/Kiriş Adı Düzenlendi"));
+                    undo_key = Some(("st_name", tr("Kolon/Kiriş Adı Düzenlendi", "Column/Beam Name Edited")));
                 }
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Tip").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Tip", "Type")).color(pal.text_primary));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if win_choice_button(ui, pal, "Kolon", s.struct_type == StructureType::Column, false).clicked() {
+                    if win_choice_button(ui, pal, tr("Kolon", "Column"), s.struct_type == StructureType::Column, false).clicked() {
                         s.struct_type = StructureType::Column;
                         changed = true;
-                        undo_key = Some(("st_type", "Yapı Tipi Değiştirildi"));
+                        undo_key = Some(("st_type", tr("Yapı Tipi Değiştirildi", "Structure Type Changed")));
                     }
-                    if win_choice_button(ui, pal, "Kiriş", s.struct_type == StructureType::Beam, false).clicked() {
+                    if win_choice_button(ui, pal, tr("Kiriş", "Beam"), s.struct_type == StructureType::Beam, false).clicked() {
                         s.struct_type = StructureType::Beam;
                         changed = true;
-                        undo_key = Some(("st_type", "Yapı Tipi Değiştirildi"));
+                        undo_key = Some(("st_type", tr("Yapı Tipi Değiştirildi", "Structure Type Changed")));
                     }
                 });
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Genişlik (W)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Genişlik (W)", "Width (W)")).color(pal.text_primary));
                 let r = ui.add(
                     egui::DragValue::new(&mut s.width)
                         .range(50.0..=12000.0)
@@ -6353,13 +7204,13 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
                 );
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("st_w", "Kolon/Kiriş Genişliği Düzenlendi"));
+                    undo_key = Some(("st_w", tr("Kolon/Kiriş Genişliği Düzenlendi", "Column/Beam Width Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Yükseklik (H)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Yükseklik (H)", "Height (H)")).color(pal.text_primary));
                 let r = ui.add(
                     egui::DragValue::new(&mut s.height)
                         .range(50.0..=4500.0)
@@ -6368,13 +7219,13 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
                 );
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("st_h", "Kolon/Kiriş Yüksekliği Düzenlendi"));
+                    undo_key = Some(("st_h", tr("Kolon/Kiriş Yüksekliği Düzenlendi", "Column/Beam Height Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Derinlik (D)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Derinlik (D)", "Depth (D)")).color(pal.text_primary));
                 let r = ui.add(
                     egui::DragValue::new(&mut s.depth)
                         .range(50.0..=12000.0)
@@ -6383,23 +7234,23 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
                 );
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("st_d", "Kolon/Kiriş Derinliği Düzenlendi"));
+                    undo_key = Some(("st_d", tr("Kolon/Kiriş Derinliği Düzenlendi", "Column/Beam Depth Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Konum X").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Konum X", "Position X")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut s.x).speed(10.0).suffix(" mm"));
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("st_x", "Kolon/Kiriş X Düzenlendi"));
+                    undo_key = Some(("st_x", tr("Kolon/Kiriş X Düzenlendi", "Column/Beam X Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Konum Y (Kot)").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Konum Y (Kot)", "Position Y (Elev)")).color(pal.text_primary));
                 let r = ui.add(
                     egui::DragValue::new(&mut s.y)
                         .range(0.0..=4500.0)
@@ -6408,17 +7259,17 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
                 );
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("st_y", "Kolon/Kiriş Y Düzenlendi"));
+                    undo_key = Some(("st_y", tr("Kolon/Kiriş Y Düzenlendi", "Column/Beam Y Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
                 ui.end_row();
 
-                ui.label(egui::RichText::new("Konum Z").color(pal.text_primary));
+                ui.label(egui::RichText::new(tr("Konum Z", "Position Z")).color(pal.text_primary));
                 let r = ui.add(egui::DragValue::new(&mut s.z).speed(10.0).suffix(" mm"));
                 if r.changed() {
                     changed = true;
-                    undo_key = Some(("st_z", "Kolon/Kiriş Z Düzenlendi"));
+                    undo_key = Some(("st_z", tr("Kolon/Kiriş Z Düzenlendi", "Column/Beam Z Edited")));
                 }
                 drag_active |= r.dragged();
                 drag_stopped |= r.drag_stopped();
@@ -6428,7 +7279,7 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
 
     ui.add_space(6.0);
 
-    win_group_box(ui, pal, "Hızlı Konumlandırma", |ui| {
+    win_group_box(ui, pal, tr("Hızlı Konumlandırma", "Quick Placement"), |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
             let mk_btn = |lbl: &str| {
@@ -6437,54 +7288,59 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
                     .stroke(Stroke::new(1.0_f32, pal.border))
                     .corner_radius(CornerRadius::same(3))
             };
-            if ui.add(mk_btn("Sol Üst Köşe")).clicked() {
+            if ui.add(mk_btn(tr("Sol Üst Köşe", "Top-Left Corner"))).clicked() {
                 s.x = 75.0;
                 s.z = 75.0;
                 changed = true;
-                undo_key = Some(("st_place", "Kolon/Kiriş Konumlandırıldı"));
+                undo_key = Some(("st_place", tr("Kolon/Kiriş Konumlandırıldı", "Column/Beam Placed")));
             }
-            if ui.add(mk_btn("Sağ Üst Köşe")).clicked() {
+            if ui.add(mk_btn(tr("Sağ Üst Köşe", "Top-Right Corner"))).clicked() {
                 s.x = (room_w - 75.0 - s.width).max(0.0).round();
                 s.z = 75.0;
                 changed = true;
-                undo_key = Some(("st_place", "Kolon/Kiriş Konumlandırıldı"));
+                undo_key = Some(("st_place", tr("Kolon/Kiriş Konumlandırıldı", "Column/Beam Placed")));
             }
-            if ui.add(mk_btn("Oda Ortası")).clicked() {
+            if ui.add(mk_btn(tr("Oda Ortası", "Room Center"))).clicked() {
                 s.x = ((room_w - s.width) * 0.5).max(0.0).round();
                 s.z = ((room_d - s.depth) * 0.5).max(0.0).round();
                 changed = true;
-                undo_key = Some(("st_place", "Kolon/Kiriş Konumlandırıldı"));
+                undo_key = Some(("st_place", tr("Kolon/Kiriş Konumlandırıldı", "Column/Beam Placed")));
             }
             if ui
-                .add(mk_btn("Tavana Yasla"))
-                .on_hover_text("Y kotunu (Oda Yüksekliği - Eleman Yüksekliği) olarak ayarlar")
+                .add(mk_btn(tr("Tavana Yasla", "Snap to Ceiling")))
+                .on_hover_text(tr(
+                    "Y kotunu (Oda Yüksekliği - Eleman Yüksekliği) olarak ayarlar",
+                    "Sets Y elevation to (Room Height - Element Height)",
+                ))
                 .clicked()
             {
                 s.y = (room_h - s.height).max(0.0).round();
                 changed = true;
-                undo_key = Some(("st_place_ceil", "Tavana Yaslandı"));
+                undo_key = Some(("st_place_ceil", tr("Tavana Yaslandı", "Snapped to Ceiling")));
             }
         });
         ui.add_space(6.0);
-        let del_btn = egui::Button::new(egui::RichText::new("× Sil").size(11.5).strong().color(pal.danger))
-            .fill(pal.danger_bg)
-            .stroke(Stroke::new(1.0_f32, pal.danger_border))
-            .corner_radius(CornerRadius::same(3));
+        let del_btn = egui::Button::new(
+            egui::RichText::new(tr("× Sil", "× Delete")).size(11.5).strong().color(pal.danger),
+        )
+        .fill(pal.danger_bg)
+        .stroke(Stroke::new(1.0_f32, pal.danger_border))
+        .corner_radius(CornerRadius::same(3));
         if ui.add(del_btn).clicked() {
             delete_me = true;
         }
     });
 
     if delete_me {
-        st.push_undo_named("Kolon/Kiriş Silindi");
+        st.push_undo_named(tr("Kolon/Kiriş Silindi", "Column/Beam Deleted"));
         if let Some(p) = st.active_project_mut() {
             p.design.structures.retain(|x| x.id != id);
         }
         st.clear_selection();
         st.save_active_project();
-        st.notify("Kolon/Kiriş silindi.", now);
+        st.notify(tr("Kolon/Kiriş silindi.", "Column/Beam deleted."), now);
     } else if changed {
-        let (k, lbl) = undo_key.unwrap_or(("st_edit", "Kolon/Kiriş Düzenlendi"));
+        let (k, lbl) = undo_key.unwrap_or(("st_edit", tr("Kolon/Kiriş Düzenlendi", "Column/Beam Edited")));
         st.push_undo_coalesced(k, lbl, now);
         if let Some(p) = st.active_project_mut() {
             if let Some(slot) = p.design.structures.iter_mut().find(|x| x.id == id) {
@@ -6504,7 +7360,15 @@ fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: &mut AppS
 pub fn render_custom_cad(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     let pal = WinPalette::from_dark(ui.visuals().dark_mode);
 
-    win_panel_header(ui, &pal, "Özel Parça CAD (2D → 3D Masa / Sandalye / Başlık)", |_| {});
+    win_panel_header(
+        ui,
+        &pal,
+        tr(
+            "Özel Parça CAD (2D → 3D Masa / Sandalye / Başlık)",
+            "Custom Part CAD (2D → 3D Table / Chair / Headboard)",
+        ),
+        |_| {},
+    );
     ui.add_space(5.0);
 
     egui::Frame::new()
@@ -6517,24 +7381,31 @@ pub fn render_custom_cad(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
                 for (i, lbl) in [
-                    (0, "Organik Ada Masa"),
-                    (1, "Elips Sehpa"),
-                    (2, "Kavisli Sandalye"),
-                    (3, "Kemerli Başlık"),
+                    (0, tr("Organik Ada Masa", "Organic Island Table")),
+                    (1, tr("Elips Sehpa", "Ellipse Coffee Table")),
+                    (2, tr("Kavisli Sandalye", "Curved Chair")),
+                    (3, tr("Kemerli Başlık", "Arched Headboard")),
                 ] {
                     let btn = egui::Button::new(egui::RichText::new(format!("+ {}", lbl)).size(11.5).color(pal.text_primary))
                         .fill(pal.btn_bg)
                         .stroke(Stroke::new(1.0_f32, pal.border))
                         .corner_radius(CornerRadius::same(3));
                     if ui.add(btn).clicked() {
-                        st.push_undo_named(format!("Özel Parça: {}", lbl));
+                        st.push_undo_named(format!("{}: {}", tr("Özel Parça", "Custom Part"), lbl));
                         if let Some(p) = st.active_project_mut() {
                             let item = solid_preset(&gen_id("sol"), i, "mat_masif_mese");
                             p.design.solids.push(item);
                             st.selected_solid_idx = p.design.solids.len().saturating_sub(1);
                         }
                         st.save_active_project();
-                        st.notify(format!("{} eklendi.", lbl), now);
+                        st.notify(
+                            if is_en() {
+                                format!("Added {}.", lbl)
+                            } else {
+                                format!("{} eklendi.", lbl)
+                            },
+                            now,
+                        );
                     }
                 }
             });
@@ -6544,10 +7415,13 @@ pub fn render_custom_cad(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
     let solid_count = st.active_project().map(|p| p.design.solids.len()).unwrap_or(0);
     if solid_count == 0 {
-        win_group_box(ui, &pal, "Özel 2D → 3D Parçalar", |ui| {
+        win_group_box(ui, &pal, tr("Özel 2D → 3D Parçalar", "Custom 2D → 3D Parts"), |ui| {
             ui.label(
-                egui::RichText::new("Henüz özel 2D→3D parça yok. Yukarıdaki hazır formlardan ekleyebilirsiniz.")
-                    .color(pal.text_muted),
+                egui::RichText::new(tr(
+                    "Henüz özel 2D→3D parça yok. Yukarıdaki hazır formlardan ekleyebilirsiniz.",
+                    "No custom 2D→3D parts yet. Add one from the presets above.",
+                ))
+                .color(pal.text_muted),
             );
         });
         return;
@@ -6566,7 +7440,7 @@ pub fn render_custom_cad(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         ui.vertical(|ui| {
             ui.set_min_width(215.0);
             ui.set_max_width(225.0);
-            win_group_box(ui, &pal, "Parça Listesi", |ui| {
+            win_group_box(ui, &pal, tr("Parça Listesi", "Part List"), |ui| {
                 for (i, s) in p.design.solids.iter().enumerate() {
                     let active = new_sel == i;
                     let bg = if active {
@@ -6643,7 +7517,16 @@ pub fn render_custom_cad(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         painter.text(
             rect.left_top() + Vec2::new(12.0, 14.0),
             egui::Align2::LEFT_CENTER,
-            format!("Ölçü: {:.0} × {:.0} mm | Alan: {:.2} m² | Köşe: {}", pw, ph, area_m2, sm.len()),
+            format!(
+                "{}: {:.0} × {:.0} mm | {}: {:.2} m² | {}: {}",
+                tr("Ölçü", "Size"),
+                pw,
+                ph,
+                tr("Alan", "Area"),
+                area_m2,
+                tr("Köşe", "Vertices"),
+                sm.len()
+            ),
             FontId::proportional(11.5),
             pal.cad_ink,
         );
@@ -6653,7 +7536,7 @@ pub fn render_custom_cad(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         let sol_m = &mut p.design.solids[sel_idx];
         ui.vertical(|ui| {
             ui.set_min_width(255.0);
-            win_group_box(ui, &pal, "Parça Özellikleri", |ui| {
+            win_group_box(ui, &pal, tr("Parça Özellikleri", "Part Properties"), |ui| {
                 changed |= ui
                     .add(egui::TextEdit::singleline(&mut sol_m.name).desired_width(ui.available_width()))
                     .changed();
@@ -6663,19 +7546,19 @@ pub fn render_custom_cad(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     .striped(true)
                     .spacing([8.0, 5.0])
                     .show(ui, |ui| {
-                        ui.label(egui::RichText::new("Kalınlık (mm)").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Kalınlık (mm)", "Thickness (mm)")).color(pal.text_primary));
                         changed |= ui.add(egui::DragValue::new(&mut sol_m.thickness).range(8.0..=80.0)).changed();
                         ui.end_row();
-                        ui.label(egui::RichText::new("Köşe Radyus").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Köşe Radyus", "Corner Radius")).color(pal.text_primary));
                         changed |= ui.add(egui::DragValue::new(&mut sol_m.fillet_radius).range(0.0..=150.0)).changed();
                         ui.end_row();
-                        ui.label(egui::RichText::new("Pah (mm)").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Pah (mm)", "Chamfer (mm)")).color(pal.text_primary));
                         changed |= ui.add(egui::DragValue::new(&mut sol_m.chamfer_size).range(0.0..=15.0)).changed();
                         ui.end_row();
-                        ui.label(egui::RichText::new("Adet").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Adet", "Quantity")).color(pal.text_primary));
                         changed |= ui.add(egui::DragValue::new(&mut sol_m.quantity).range(1..=20)).changed();
                         ui.end_row();
-                        ui.label(egui::RichText::new("Konum X/Y/Z").color(pal.text_primary));
+                        ui.label(egui::RichText::new(tr("Konum X/Y/Z", "Position X/Y/Z")).color(pal.text_primary));
                         ui.horizontal(|ui| {
                             changed |= ui.add(egui::DragValue::new(&mut sol_m.x).speed(10.0)).changed();
                             changed |= ui.add(egui::DragValue::new(&mut sol_m.y).speed(10.0)).changed();
@@ -6684,12 +7567,23 @@ pub fn render_custom_cad(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                         ui.end_row();
                     });
                 ui.add_space(5.0);
-                changed |= render_material_swatch_combo(ui, &pal, "sol_mat_sw", "Malzeme", &mut sol_m.material_id, &mats);
+                changed |= render_material_swatch_combo(
+                    ui,
+                    &pal,
+                    "sol_mat_sw",
+                    tr("Malzeme", "Material"),
+                    &mut sol_m.material_id,
+                    &mats,
+                );
                 ui.add_space(7.0);
-                let del_btn = egui::Button::new(egui::RichText::new("× Parçayı Sil").size(11.5).color(pal.danger))
-                    .fill(pal.danger_bg)
-                    .stroke(Stroke::new(1.0_f32, pal.danger_border))
-                    .corner_radius(CornerRadius::same(3));
+                let del_btn = egui::Button::new(
+                    egui::RichText::new(tr("× Parçayı Sil", "× Delete Part"))
+                        .size(11.5)
+                        .color(pal.danger),
+                )
+                .fill(pal.danger_bg)
+                .stroke(Stroke::new(1.0_f32, pal.danger_border))
+                .corner_radius(CornerRadius::same(3));
                 if ui.add(del_btn).clicked() {
                     del_idx = Some(sel_idx);
                 }

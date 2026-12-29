@@ -1,136 +1,165 @@
+<p align="center">
+  <strong>English | <a href="README.tr.md">Türkçe</a></strong>
+</p>
+
 # FurniCAD (`AtolyeCAD Rust Edition`)
 
-[![Version](https://img.shields.io/badge/version-v3.0.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.0.0)
+[![Version](https://img.shields.io/badge/version-v3.1.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.1.0)
+[![Languages](https://img.shields.io/badge/UI%20%26%20CAM-English%20%7C%20T%C3%BCrk%C3%A7e-0EA5E9.svg)](#live-bilingual-interface-en--tr)
 [![Language](https://img.shields.io/badge/Rust-2021-orange.svg)](https://www.rust-lang.org/)
 [![Renderer](https://img.shields.io/badge/OpenGL-3.3%20(glow)-5586A4.svg)](https://github.com/grovesNL/glow)
 [![UI](https://img.shields.io/badge/GUI-egui%20%2F%20eframe%200.31-3B82F6.svg)](https://github.com/emilk/egui)
 [![Database](https://img.shields.io/badge/SQLite-3%20(bundled)-003B57.svg)](https://www.sqlite.org/)
-[![MCP](https://img.shields.io/badge/MCP-12%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-sunucusu-ai-ajan-entegrasyonu)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-72%2F72%20Passing-16A34A.svg)](#kaynaktan-derleme-ve-test)
+[![MCP](https://img.shields.io/badge/MCP-13%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-server-ai-agent-integration)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-73%2F73%20Passing-16A34A.svg)](#build-and-test-from-source)
 
-**FurniCAD**, mobilya ve mutfak/gardırop atölyeleri için tamamen **saf Rust** ile geliştirilmiş açık kaynaklı, tek dosya (standalone) çalışan **3D/2D Parametrik CAD/CAM, Plaka Nesting, Teknik İmalat Resmi, Maliyet/Teklif (BOM), Atölye ERP ve Dahili MCP Sunucusu** masaüstü uygulamasıdır.
+**FurniCAD** is an open-source, single-binary **3D/2D Parametric Furniture CAD/CAM, Sheet Nesting, Technical Manufacturing Blueprints, Quoting/BOM, Workshop ERP, and Built-In MCP Server** desktop application written entirely in **pure Rust** for kitchen, wardrobe, and custom cabinetry workshops.
 
-Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı gerektirmez: tek bir `AtolyeCAD.exe` dosyası içinde OpenGL 3.3 3D motoru, 2D Plan/Cephe çizim motoru, CNC/DXF üreteci, gömülü SQLite3 ERP veritabanı ve AI ajanları için 12 araçlı MCP sunucusu yer alır.
-
----
-
-## Ekran Görüntüleri (Screenshots)
-
-### 1. 3D OpenGL + 2D Plan Senkron Tasarım Ekranı (Gerçek Dünya Mutfak Standartları)
-*Buzdolabı + havalandırma bacalı üst dolap, ankastre fırın boy dolabı, bulaşık makinesi nişi, tek üst datum hizalaması, ViewCube yön küpü ve canlı 2D plan senkronizasyonu.*
-
-![3D ve 2D Senkron Mutfak Tasarımı](docs/screenshots/01-designer-3d-2d.png)
-
-### 2. 45° Pahlı Oda (`135°` Köşe) & Parametrik Açılı Köşe Dolabı
-*45° pahlı oda şablonunda `135°` iç duvar açıları, duvara manyetik oturan `135°` parametrik köşe modülü, 3D eksen gizmosu ve 2D plan açı/ölçü zinciri.*
-
-![45 Derece Pahlı Oda ve 135 Derece Köşe Dolabı](docs/screenshots/02-angled-45-corner.png)
-
-### 3. Serbest Açılı (`120°`) Oda & Çapraz Ön Kapaklı Köşe Modülü
-*`45°–175°` aralığında serbest köşe açısı tanımlama, `120°` çapraz ön kapaklı parametrik köşe geometrisi ve sağ özellikler denetçisi.*
-
-![120 Derece Serbest Köşe Odası ve Çapraz Kapaklı Dolap](docs/screenshots/03-custom-120-diagonal-corner.png)
-
-### 4. Modül Bazlı 4 Görünüşlü Teknik İmalat Resmi & ISO/TS Antet
-*Her modül için otomatik üretilen Ön Görünüş, Yan Kesit A-A, Üst Kesit B-B, İzometrik Montaj & Parça No balonları, ISO/TS teknik antet ve 4 kenar PVC bantlı parça tablosu (SVG / AutoCAD DXF / HTML Kitapçık).*
-
-![Modül Bazlı 4 Görünüşlü Teknik İmalat Resmi](docs/screenshots/04-module-manufacturing-drawing.png)
-
-### 5. İmalat, Plaka Nesting (MaxRects / Giyotin) & CNC CAM
-*Plaka yerleşim haritası, plaka verimlilik ve fire analizi, 4 kenar PVC bantlı Optimik tarzı kesim listesi, DXF ve GRBL / Mach3 G-Kodu üretimi.*
-
-![Plaka Nesting ve CNC CAM Ekranı](docs/screenshots/05-cnc-nesting.png)
-
-### 6. Teklif, Maliyet Analizi (BOM) & Atölye ERP
-*Plaka, masif/özel panel, tezgah metrajı, PVC kenar bandı, hırdavat, işçilik, kâr marjı ve KDV kalemleriyle anlık teklif hesaplama, PDF/HTML teklif ve stoktan düşerek üretime aktarım.*
-
-![Teklif ve Maliyet Analizi Ekranı](docs/screenshots/06-quote-bom.png)
-
-### 7. Dahili 12 Araçlı Rust MCP Sunucusu (AI Ajan Entegrasyonu)
-*Claude Desktop, Cursor ve Antigravity gibi AI ajanları için tek tıkla kopyalanabilir JSON-RPC 2.0 `stdio` yapılandırması ve 12 canlı CAD/CAM/BOM aracı.*
-
-![Dahili MCP Sunucusu Penceresi](docs/screenshots/07-mcp-server.png)
+Zero installers, zero external database servers, and zero runtime dependencies: a single `AtolyeCAD.exe` bundles the OpenGL 3.3 3D engine, interactive 2D Plan/Elevation CAD, CNC DXF & G-Code generator, 4-view ISO manufacturing drawings, embedded SQLite3 ERP database, live **English / Turkish (`EN | TR`)** bilingual switching, and a 13-tool stdio MCP server for AI agents.
 
 ---
 
-## Öne Çıkan Özellikler
+## Live Bilingual Interface (EN | TR)
 
-1. **3D OpenGL & İnteraktif 2D Plan / Cephe (Elevation) CAD:**
-   - **CAD (Orta: Pan)** ve **Blender (Orta: Orbit)** navigasyon profilleri, imlece odaklı üstel zoom, etkileşimli **ViewCube**, **Perspektif / Ortografik** geçişi ve `F` / `Home` ile sahneye sığdırma.
-   - **2D Plan:** Pencere (Window) & Kesişim (Crossing) çoklu seçim, çoklu sürükleme, kenardan boyutlandırma tutamakları ve canlı mesafe/boşluk kılavuzları.
-   - **2D Cephe:** 3D + Sağ Denetçi ile canlı senkron seçim, 3 kademeli otomatik CAD ölçü zinciri, kapak açılış yönü çizgileri ve kolon kertme (`KERTME`) rozeti.
-   - **3D Araçlar:** Doğrudan raycast seçim/taşıma (`Shift` ile Y kotu), eksen kısıtlı **3D Transform Gizmo**, **İç Röntgen (`X`)**, katı çarpışma kilidi, sağ tık **Interchangeable** anlık modül dönüşümü ve 4 görüntüleme modu (*Tel Kafes, CAD, Tam 3D, Stüdyo Render + PNG dışa aktarım*).
-2. **45°–175° Serbest Açılı Odalar & Parametrik Köşe Modülleri:**
-   - I / L / U / 45° Pahlı oda şablonları ve `45°–175°` aralığında özel duvar köşe açısı tanımlama.
-   - İç duvar köşelerini otomatik algılama, 90° ve açılı (`120°`, `135°` vb.) L-Köşe ve çapraz ön kapaklı köşe modüllerini manyetik hizalama.
-3. **Gerçek Dünya Mutfak & Gardırop Standartları + Otomatik Yerleşim:**
-   - Buzdolabı nişi + arka havalandırma bacalı üst dolap, ankastre fırın boy dolabı, bulaşık makinesi nişi, tek üst datum hizalaması, baza/ayak/taç/tezgah standartları.
-   - Su/gider, doğalgaz borusu/vana, elektrik prizi, pencere/kapı, kolon/kiriş ve kombi kurallarına uyan **Otomatik Mutfak/Gardırop Yerleşimi** ve onay öncesi canlı **hayalet (ghost) önizleme**.
-   - **3 Kademeli Yüzey Stilleri** (*Tüm Mutfak / Alt / Üst / Boy*), görsel renk kartelaları, **Malzeme Uzlaştırma Çekmecesi** ve **Adlandırılmış Geri Al / İleri Al Geçmişi**.
-4. **Modül Bazlı 4 Görünüşlü Teknik İmalat Resimleri:**
-   - Her modül için Ön Görünüş, Yan Kesit A-A, Üst Kesit B-B, İzometrik Montaj & Parça No balonları, ISO/TS teknik antet ve 4 kenar PVC kenar bandı tablosu.
-   - Tek modül **SVG**, **AutoCAD DXF** ve tüm proje için yazdırılabilir **HTML Modüller İmalat Kitapçığı** dışa aktarımı.
-5. **Optimik Tarzı Kesim Listesi, Plaka Nesting & CNC CAM:**
-   - Parça satırlarında görsel 4 kenar PVC bant diyagramı (`0.4mm` / `≥0.8mm` renk kodlu), arama ve malzeme filtresi.
-   - **MaxRects** ve **Giyotin** plaka yerleşimi, plaka haritasında tıklanabilir parça detayı, DXF ve **GRBL / Mach3 G-Kodu (`.nc`)** üretimi.
-   - **Tek Tıkla Atölye Paketi Dışa Aktarım:** Kesim Listesi CSV, Teklif HTML, Etiket HTML, tüm plakaların DXF + G-Kodu ve modül imalat resimleri tek klasöre.
-6. **Teklif, Maliyet Analizi (BOM) & Gömülü Atölye ERP (SQLite):**
-   - Özel 2D→3D parça CAD (radyus/pah), otomatik kolon/kiriş kertme, tezgah/taç/süpürgelik metrajı.
-   - Teklif/revizyon, cari hesaplar, kasa/çek, stok, satın alma, personel ve iş emri takibi.
-7. **Dahili 12 Araçlı Rust MCP Sunucusu (`--mcp`):**
-   - Harici Python/Node servisi olmadan doğrudan `AtolyeCAD.exe --mcp` üzerinden AI ajanlarına tam tasarım, sağlık denetimi, BOM, CNC ve teknik resim otomasyonu sunar.
+Switch instantaneously between **English** and **Turkish** at runtime from the top header **`EN | TR`** toggle pill, from **View → Language / Dil**, from **Settings**, or via the MCP `set_language` tool. Your preference is persisted in SQLite (`app_prefs`), and cutlists, hardware BOMs, 4-view technical blueprints, exports, and the window title regenerate immediately in the active language.
 
 ---
 
-## Hızlı Başlangıç
+## Showcase Screenshots
 
-### Hazır Windows x64 Sürümünü İndirin (Önerilen)
-1. [GitHub Releases](https://github.com/Auri3l/FurniCAD/releases/latest) sayfasından **`AtolyeCAD.exe`** dosyasını indirin.
-2. Herhangi bir klasöre koyup çift tıklayın — kurulum gerekmez.
-3. İlk açılışta çalıştırılan klasörde örnek mutfak projesiyle birlikte yerel `atolye-cad-rust.sqlite` veritabanı otomatik oluşturulur.
+### 1. Full English 3D OpenGL + 2D Plan Synchronized Designer (Live `EN | TR` Switcher)
+*Complete English workspace with the top header `EN | TR` language pill, left 28-module catalog, live 3D transform gizmo, interactive ViewCube, 2D floor plan with MEP badges, and contextual property inspector.*
 
-### Kaynaktan Derleme ve Test
-Gereksinimler: **Rust (1.80+ / edition 2021)** ve Windows'ta MSVC veya MinGW (`x86_64-pc-windows-gnu`) araç zinciri.
+![FurniCAD Full English 3D and 2D Designer](docs/screenshots/08-designer-english.png)
+
+### 2. Per-Module 4-View Technical Blueprint & ISO Title Block (English)
+*Automatically generated Front Elevation, Side Section A-A, Top Section B-B, Isometric Assembly with Part No balloons, Manufacturing & Assembly Notes, ISO Title Block, and 4-Edge PVC Banding & CNC Schedule (SVG / AutoCAD DXF / Printable HTML Book).*
+
+![Per-Module 4-View Technical Blueprint in English](docs/screenshots/09-module-blueprint-english.png)
+
+### 3. Quote, Cost Analysis (BOM) & Production Approval (English)
+*Real-time sheet, solid panel, countertop, PVC edge banding, hardware, labor, margin, and VAT breakdown with one-click PDF/HTML quoting, Workshop Pack export, and stock-deducting production release.*
+
+![Quote and Cost Analysis in English](docs/screenshots/10-quote-english.png)
+
+### 4. Real-World Kitchen Standards (3D + 2D Plan Sync)
+*Fridge niche with ventilated over-fridge cabinet, built-in oven & microwave tower, integrated dishwasher niche, unified upper datum alignment, and synchronized 2D floor plan.*
+
+![3D and 2D Synchronized Kitchen Design](docs/screenshots/01-designer-3d-2d.png)
+
+### 5. 45° Chamfered Room (`135°` Corner) & Parametric Angled Corner Cabinet
+*45° angled room template with `135°` interior wall corners, magnetic `135°` parametric corner cabinet snapping, 3D axis gizmo, and 2D dimension chains.*
+
+![45 Degree Chamfered Room and 135 Degree Corner Cabinet](docs/screenshots/02-angled-45-corner.png)
+
+### 6. Custom-Angle (`120°`) Room & Diagonal-Front Corner Module
+*Freeform `45°–175°` wall corner angle geometry with a `120°` diagonal-front parametric corner module and live contextual inspector.*
+
+![120 Degree Custom Corner Room and Diagonal Front Cabinet](docs/screenshots/03-custom-120-diagonal-corner.png)
+
+### 7. Per-Module 4-View Technical Blueprint (Turkish ISO/TS Edition)
+*Localized Turkish workshop drawing sheet with `ÖN GÖRÜNÜŞ`, `YAN KESİT A-A`, `ÜST KESİT B-B`, `İZOMETRİK MONTAJ`, and `ANTET`.*
+
+![Per-Module 4-View Technical Drawing in Turkish](docs/screenshots/04-module-manufacturing-drawing.png)
+
+### 8. Sheet Nesting (MaxRects / Guillotine) & CNC CAM
+*Interactive sheet nesting map, yield & scrap statistics, Optimik-style 4-edge PVC cutlist, AutoCAD DXF, and GRBL / Mach3 CNC G-Code (`.nc`) output.*
+
+![Sheet Nesting and CNC CAM Screen](docs/screenshots/05-cnc-nesting.png)
+
+### 9. Quote & BOM Breakdown (Turkish Edition)
+*Live Turkish cost analysis, margin/VAT sliders, revision tracking, and production order handoff.*
+
+![Quote and Cost Analysis in Turkish](docs/screenshots/06-quote-bom.png)
+
+### 10. Built-In 13-Tool Rust MCP Server (AI Agent Integration)
+*One-click copyable JSON-RPC 2.0 `stdio` configuration for Claude Desktop, Cursor, and Antigravity directly inside the desktop app.*
+
+![Built-In MCP Server Window](docs/screenshots/07-mcp-server.png)
+
+---
+
+## Key Features
+
+1. **Full Live Bilingual UI & CAM Engine (`EN | TR`):**
+   - Instant top-bar toggle between **English** and **Turkish** with SQLite persistence.
+   - Localizes every menu, ribbon, inspector, 3D/2D viewport hint, cutlist, hardware BOM, 4-view blueprint (SVG/DXF/HTML), CSV/HTML report, and MCP tool description & response.
+2. **3D OpenGL & Interactive 2D Plan / Elevation CAD:**
+   - **CAD (Mid:Pan)** and **Blender (Mid:Orbit)** navigation presets, zoom-to-cursor, interactive **ViewCube**, **Perspective / Orthographic** toggle, and `F` / `Home` fit-to-scene.
+   - **2D Plan:** Window & Crossing box multi-selection, group move, resize handles, clickable wall corners, and live clearance guides.
+   - **2D Elevation:** Live selection synced with 3D + Inspector, 3-tier automatic CAD dimension chains, door swing indicators, and column notch (`NOTCH` / `KERTME`) badges.
+   - **3D Tools:** Direct raycast pick & drag (`Shift` for Y elevation), axis-constrained **3D Transform Gizmo**, **Interior X-Ray (`X`)**, solid collision lock, right-click **Interchangeable** module conversion, and 4 render modes (*Wire, CAD, Full 3D, Studio Render + PNG export*).
+3. **45°–175° Angled Rooms & Parametric Corner Modules:**
+   - I / L / U / 45° Chamfered room templates plus custom `45°–175°` wall corner editing.
+   - Automatic inner corner detection and magnetic snapping for 90° and angled (`120°`, `135°`, etc.) L-corner and diagonal-front corner modules.
+4. **Real-World Kitchen & Wardrobe Standards + Dual-Mode Auto-Layout:**
+   - Fridge housing + ventilated upper cabinet, built-in oven/microwave tower, dishwasher niche, range hood with front wood fascia & 2 mounting rails, continuous plinth/legs/crown/countertop standards.
+   - MEP-aware **Kitchen & Wardrobe Auto-Layout** respecting plumbing, gas, outlets, windows/doors, columns/beams, and boilers — with live ghost preview before applying.
+   - **3-Tier Finish Presets** (*All / Base / Upper / Tall*), visual swatches, **Material Reconciliation Drawer**, and **Named Undo / Redo History**.
+5. **Per-Module 4-View Manufacturing Blueprints:**
+   - Front Elevation, Side Section A-A, Top Section B-B, Isometric Assembly with Part No balloons, Manufacturing Notes, ISO Title Block, and 4-Edge PVC Banding + Hardware tables.
+   - Export single-module **SVG**, **AutoCAD DXF**, or a full-project printable **HTML Blueprint Book**.
+6. **Optimik-Style Cutlist, Sheet Nesting & CNC CAM:**
+   - Visual 4-edge PVC banding diagrams (`0.4mm` / `≥0.8mm` color-coded), search, grouping, and material filters.
+   - **MaxRects** & **Guillotine** 2D bin packing, interactive sheet inspector, DXF, and **GRBL / Mach3 G-Code (`.nc`)**.
+   - **One-Click Workshop Pack Export:** Cutlist CSV, Quote HTML, Part Labels HTML, all sheet DXF + G-Code files, and module blueprints into one folder.
+7. **Quoting, BOM & Embedded Workshop ERP (SQLite):**
+   - Custom 2D→3D Part CAD (radius/chamfer), automatic column/beam notching, countertop/plinth/crown linear meterage.
+   - Quotes & revisions, Customers/Suppliers, Cash/Bank/Checks, Inventory, Purchasing, Personnel, and Work Orders.
+8. **Built-In 13-Tool Rust MCP Server (`--mcp`):**
+   - Zero external Python/Node runtime required — connect AI agents directly to `AtolyeCAD.exe --mcp` for full headless CAD, health audits, BOM/costing, blueprints, and CNC generation.
+
+---
+
+## Quick Start
+
+### Download Prebuilt Windows x64 Binary (Recommended)
+1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v3.1.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.1.0).
+2. Place it in any folder and double-click — no installation required.
+3. On first launch, a local `atolye-cad-rust.sqlite` database with a sample kitchen project is created automatically alongside the executable. Click **`EN`** or **`TR`** in the top-right header bar at any time to switch languages.
+
+### Build and Test from Source
+Requirements: **Rust (1.80+ / edition 2021)** and MSVC or MinGW (`x86_64-pc-windows-gnu`) toolchain on Windows.
 
 ```bash
 git clone https://github.com/Auri3l/FurniCAD.git
 cd FurniCAD
 
-# Tüm birim testlerini çalıştır (72/72 test)
+# Run all unit tests (73/73 passing, 0 warnings)
 cargo test
 
-# Optimize edilmiş tek dosya sürümünü derle
+# Build optimized standalone executable
 cargo build --release
 ```
 
-> **Windows GNU Toolchain Notu:** Proje yolunda Türkçe/ASCII dışı karakterler varsa MinGW bağlayıcısının etkilenmemesi için derleme öncesi `CARGO_TARGET_DIR` ortam değişkenini ASCII bir dizine (ör. `C:\cargo-target\furnicad`) ayarlamanız önerilir.
+> **Windows GNU Toolchain Note:** If your workspace path contains non-ASCII characters, set `CARGO_TARGET_DIR` to an ASCII path (e.g. `C:\cargo-target\furnicad`) before building so the MinGW linker resolves paths cleanly.
 
 ---
 
-## Temel Kısayollar (Tasarım Ekranı)
+## Essential Shortcuts (Designer)
 
-| Kısayol | İşlev |
+| Shortcut | Action |
 | :--- | :--- |
-| **Sol Tık + Sürükle** | 3D / 2D Dolap veya Tesisat Taşıma (`Shift`: 3D'de Y kotu) |
-| **Sağ Tık (Kısa)** | Interchangeable Anlık Modül Dönüştürme Menüsü |
-| **Orta Tık / Sağ Sürükle** | Pan / Orbit (seçili CAD veya Blender profiline göre) |
-| **Fare Tekerleği** | İmlece Odaklı Üstel Zoom |
-| **`F` / `Home`** | Sahneye Sığdır (Zoom Extents) |
-| **`X`** | İç Röntgen (X-Ray) Modu Aç/Kapat |
-| **`S`** | Duvar / Köşe Snap Aç/Kapat |
-| **`Ctrl+A` / `Delete` / `Esc`** | Tümünü Seç / Seçilileri Sil / Aracı ve Seçimi İptal Et |
-| **`Ctrl+Z` / `Ctrl+Y`** | Adlandırılmış Geri Al / İleri Al |
-| **`Ctrl+S`** | Aktif Projeyi SQLite Veritabanına Kaydet |
+| **Left Click + Drag** | Move Cabinet or Fixture in 3D / 2D (`Shift`: Y elevation in 3D) |
+| **Right Click (Short)** | Interchangeable Module Context & Conversion Menu |
+| **Middle / Right Drag** | Pan / Orbit (follows selected CAD or Blender profile) |
+| **Mouse Wheel** | Exponential Zoom-to-Cursor |
+| **`F` / `Home`** | Fit Scene (Zoom Extents) |
+| **`X`** | Toggle Interior X-Ray Mode |
+| **`S`** | Toggle Wall / Corner Snap |
+| **`Ctrl+A` / `Delete` / `Esc`** | Select All / Delete Selected / Cancel Tool & Selection |
+| **`Ctrl+Z` / `Ctrl+Y`** | Named Undo / Redo |
+| **`Ctrl+S`** | Save Active Project to SQLite |
 
 ---
 
-## MCP Sunucusu (AI Ajan Entegrasyonu)
+## MCP Server (AI Agent Integration)
 
-FurniCAD, dış bağımlılık gerektirmeyen dahili **Model Context Protocol (MCP) JSON-RPC 2.0 `stdio` sunucusu** içerir. Claude Desktop, Cursor, Antigravity veya herhangi bir MCP istemcisi GUI açmadan doğrudan projelerinizi okuyup düzenleyebilir.
+FurniCAD ships with a zero-dependency **Model Context Protocol (MCP) JSON-RPC 2.0 `stdio` server**. Claude Desktop, Cursor, Antigravity, or any MCP client can inspect and edit projects headlessly without opening the GUI.
 
-- **Headless Çalıştırma:** `AtolyeCAD.exe --mcp` (isteğe bağlı özel veritabanı için `--db <sqlite_yolu>`)
-- **Sunucu Yetenek Özeti (JSON):** `AtolyeCAD.exe --mcp-info`
-- **Örnek Yapılandırma ([`mcp-config.example.json`](./mcp-config.example.json)):**
+- **Headless Server:** `AtolyeCAD.exe --mcp` (optional custom database: `--db <path_to_sqlite>`)
+- **Capability Summary (JSON):** `AtolyeCAD.exe --mcp-info`
+- **Example Client Config ([`mcp-config.example.json`](./mcp-config.example.json)):**
 
 ```json
 {
@@ -143,26 +172,27 @@ FurniCAD, dış bağımlılık gerektirmeyen dahili **Model Context Protocol (MC
 }
 ```
 
-> Uygulama içinden **Dosya → MCP Sunucusu (AI Bağlantısı)...** penceresini açarak kendi makinenize göre hazır JSON yapılandırmasını tek tıkla kopyalayabilirsiniz.
+> Inside FurniCAD, open **File → MCP Server (AI Integration)...** to copy a ready-to-paste JSON snippet prefilled with your local executable and SQLite paths.
 
-### Sunulan 12 MCP Aracı
-| Araç | Açıklama |
+### 13 Available MCP Tools
+| Tool | Description |
 | :--- | :--- |
-| `list_projects` | SQLite veritabanındaki tüm projeleri, oda ölçülerini ve dolap sayılarını listeler. |
-| `get_project_summary` | Duvar, tesisat, kolon/kiriş, dolap (baza/ayak/taç/davlumbaz dahil) ve stil özetini döner. |
-| `list_catalog_categories` | 28 modüllü mutfak, gardırop ve yaşam alanı kataloğunu varsayılan ölçülerle listeler. |
-| `list_materials` | Stoktaki plaka malzemeleri (MDFLAM, Suntalam, Cam, Masif) ve PVC kenar bantlarını listeler. |
-| `add_cabinet` | Katalogdan yeni dolap oluşturur, otomatik duvar/köşe hizalaması yapar ve SQLite'a kaydeder. |
-| `update_cabinet` | Ölçü, konum, raf, yan kapama, baza/ayak, taç ve davlumbaz ayarlarını günceller; çarpışmaları çözer. |
-| `remove_cabinet` | Belirtilen dolabı projeden siler ve veritabanına kaydeder. |
-| `generate_auto_layout` | Oda duvar ve tesisatlarına göre otomatik Mutfak/Gardırop yerleşimi üretir (önizleme veya uygulama). |
-| `calculate_cutlist_bom` | Kesim listesi, hırdavat BOM, plaka nesting verimliliği, metraj ve tam maliyet dökümü hesaplar. |
-| `check_project_health` | 3D dolap çarpışmaları, oda sınır taşmaları, eksik/stoksuz malzeme ve tesisat çakışmalarını denetler. |
-| `export_workshop_files` | Kesim listesi CSV, teklif HTML, etiket HTML, DXF + CNC G-Kodu (`.nc`) ve modül resimlerini dışa aktarır. |
-| `export_module_drawings` | Tek bir modül veya tüm proje için 4 görünüşlü teknik imalat resimlerini (SVG, DXF, HTML) dışa aktarır. |
+| `list_projects` | Lists all projects in SQLite with room dimensions and cabinet counts. |
+| `get_project_summary` | Returns walls, MEP fixtures, columns/beams, cabinets (plinth/legs/crown/hood), and finish styles. |
+| `list_catalog_categories` | Lists the 28-module kitchen, wardrobe, and living catalog with defaults (supports optional `lang: "en" \| "tr"`). |
+| `list_materials` | Lists stock sheet materials (MDFLAM, Particleboard, Glass, Solid Wood) and PVC edge bands. |
+| `add_cabinet` | Creates a new parametric cabinet from the catalog with automatic wall/corner snapping and saves to SQLite. |
+| `update_cabinet` | Updates dimensions, placement, shelves, end panels, plinth/legs, crown, and hood settings with collision resolution. |
+| `remove_cabinet` | Removes the specified cabinet from the project and persists to SQLite. |
+| `generate_auto_layout` | Generates an automatic Kitchen or Wardrobe layout honoring walls & MEP rules (preview or apply). |
+| `calculate_cutlist_bom` | Computes cutlist, hardware BOM, sheet nesting yield, meterage, and full cost breakdown (`lang: "en" \| "tr"`). |
+| `check_project_health` | Audits 3D cabinet collisions, room boundary overflows, unmapped/out-of-stock materials, and MEP conflicts. |
+| `export_workshop_files` | Exports Cutlist CSV, Quote HTML, Labels HTML, all sheet DXF + CNC G-Code (`.nc`), and module blueprints (`lang: "en" \| "tr"`). |
+| `export_module_drawings` | Exports 4-view technical manufacturing blueprints (SVG, AutoCAD DXF, printable HTML book) (`lang: "en" \| "tr"`). |
+| `set_language` | Switches the active desktop UI and MCP server language between English (`"en"`) and Turkish (`"tr"`) and persists it to SQLite. |
 
-### Sunulan 4 MCP Kaynağı
-- `furnicad://projects` — Kayıtlı tüm FurniCAD projelerinin JSON özeti
-- `furnicad://materials` — Stok plaka malzemeleri, kenar bantları ve hırdavat kataloğu
-- `furnicad://catalog` — 28 parametrik mobilya kategorisi ve varsayılan ölçüleri
-- `furnicad://project/{id}` — Belirli bir projenin tam oda ve dolap tasarımı
+### 4 Available MCP Resources
+- `furnicad://projects` — JSON summary of all saved FurniCAD projects
+- `furnicad://materials` — Stock sheet materials, PVC edge bands, and hardware catalog
+- `furnicad://catalog` — 28 parametric furniture categories and default dimensions
+- `furnicad://project/{id}` — Full room geometry and cabinet layout for a specific project

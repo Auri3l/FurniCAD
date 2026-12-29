@@ -1,3 +1,4 @@
+use super::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 // ============================================================
@@ -102,9 +103,9 @@ impl CatalogDomain {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Kitchen => "Mutfak",
-            Self::Wardrobe => "Gardırop",
-            Self::LivingOther => "Diğer & Özel",
+            Self::Kitchen => tr("Mutfak", "Kitchen"),
+            Self::Wardrobe => tr("Gardırop", "Wardrobe"),
+            Self::LivingOther => tr("Diğer & Özel", "Living & Custom"),
         }
     }
 }
@@ -175,34 +176,34 @@ impl CabinetCategory {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Base => "Alt Dolap (Çift Kapak)",
-            Self::Sink => "Evye Alt Dolabı",
-            Self::Hob => "Ocak Altı (Çekmeceli)",
-            Self::Drawer => "Çekmeceli Alt Modül",
-            Self::Dishwasher => "Bulaşık Makinesi Nişi",
-            Self::Island => "Mutfak Adası",
-            Self::CornerLBase => "L-Köşe Alt Dolap",
-            Self::BlindCornerBase => "Kör Köşe Alt Dolap",
-            Self::FillerStrip => "Kör Parça / Dolgu Çıtası",
-            Self::Wall => "Üst Dolap (Standart)",
-            Self::CornerLWall => "L-Köşe Üst Dolap",
-            Self::Hood => "Davlumbaz Dolabı",
-            Self::LiftWall => "Kalkar Kapaklı Üst",
-            Self::Tall => "Boy Kiler Dolabı",
-            Self::OvenTall => "Ankastre Fırın Boy",
-            Self::Fridge => "Buzdolabı Kabini",
-            Self::Wardrobe => "Raydolap / Gardırop",
-            Self::HingedWardrobe => "Menteşeli Gardırop (3 Kapak)",
-            Self::CornerWardrobe => "L-Köşe Gardırop",
-            Self::SlopedWardrobe => "Eğimli Tavan / Merdiven Altı",
-            Self::DressingOpen => "Açık Giyinme Modülü",
-            Self::ShoeWardrobe => "Çekmeceli / Ayakkabılık Dolap",
-            Self::TopBridgeCabinet => "Yüklük / Üst Köprü Dolap",
-            Self::Vanity => "Banyo Dolabı",
-            Self::Hallway => "Vestiyer / Portmanto",
-            Self::TvUnit => "TV Ünitesi",
-            Self::Bookshelf => "Kitaplık / Açık Raf",
-            Self::Custom => "Özel Parametrik Dolap",
+            Self::Base => tr("Alt Dolap (Çift Kapak)", "Base Cabinet (Double Door)"),
+            Self::Sink => tr("Evye Alt Dolabı", "Sink Base Cabinet"),
+            Self::Hob => tr("Ocak Altı (Çekmeceli)", "Hob Base (Drawers)"),
+            Self::Drawer => tr("Çekmeceli Alt Modül", "Drawer Base Unit"),
+            Self::Dishwasher => tr("Bulaşık Makinesi Nişi", "Dishwasher Niche"),
+            Self::Island => tr("Mutfak Adası", "Kitchen Island"),
+            Self::CornerLBase => tr("L-Köşe Alt Dolap", "L-Corner Base Cabinet"),
+            Self::BlindCornerBase => tr("Kör Köşe Alt Dolap", "Blind Corner Base"),
+            Self::FillerStrip => tr("Kör Parça / Dolgu Çıtası", "Filler Strip"),
+            Self::Wall => tr("Üst Dolap (Standart)", "Wall Cabinet (Standard)"),
+            Self::CornerLWall => tr("L-Köşe Üst Dolap", "L-Corner Wall Cabinet"),
+            Self::Hood => tr("Davlumbaz Dolabı", "Range Hood Cabinet"),
+            Self::LiftWall => tr("Kalkar Kapaklı Üst", "Lift-Up Wall Cabinet"),
+            Self::Tall => tr("Boy Kiler Dolabı", "Tall Pantry Cabinet"),
+            Self::OvenTall => tr("Ankastre Fırın Boy", "Built-In Oven Tower"),
+            Self::Fridge => tr("Buzdolabı Kabini", "Fridge Housing"),
+            Self::Wardrobe => tr("Raydolap / Gardırop", "Sliding Wardrobe"),
+            Self::HingedWardrobe => tr("Menteşeli Gardırop (3 Kapak)", "Hinged Wardrobe (3-Door)"),
+            Self::CornerWardrobe => tr("L-Köşe Gardırop", "L-Corner Wardrobe"),
+            Self::SlopedWardrobe => tr("Eğimli Tavan / Merdiven Altı", "Sloped Ceiling / Under-Stair"),
+            Self::DressingOpen => tr("Açık Giyinme Modülü", "Open Dressing Module"),
+            Self::ShoeWardrobe => tr("Çekmeceli / Ayakkabılık Dolap", "Drawer / Shoe Wardrobe"),
+            Self::TopBridgeCabinet => tr("Yüklük / Üst Köprü Dolap", "Overhead Bridge Cabinet"),
+            Self::Vanity => tr("Banyo Dolabı", "Bathroom Vanity"),
+            Self::Hallway => tr("Vestiyer / Portmanto", "Hallway Coat Closet"),
+            Self::TvUnit => tr("TV Ünitesi", "TV Console Unit"),
+            Self::Bookshelf => tr("Kitaplık / Açık Raf", "Bookshelf / Open Shelving"),
+            Self::Custom => tr("Özel Parametrik Dolap", "Custom Parametric Cabinet"),
         }
     }
 
@@ -257,55 +258,55 @@ impl CabinetCategory {
     pub fn sub_group_label(self) -> &'static str {
         match self {
             Self::Base | Self::Sink | Self::Hob | Self::Drawer | Self::Dishwasher | Self::Island => {
-                "Alt Dolaplar & Ada"
+                tr("Alt Dolaplar & Ada", "Base Cabinets & Island")
             }
             Self::CornerLBase | Self::BlindCornerBase | Self::CornerLWall | Self::FillerStrip => {
-                "Köşe & Dolgu"
+                tr("Köşe & Dolgu", "Corner & Fillers")
             }
-            Self::Wall | Self::Hood | Self::LiftWall => "Üst Dolaplar",
-            Self::Tall | Self::OvenTall | Self::Fridge => "Boy & Ankastre",
+            Self::Wall | Self::Hood | Self::LiftWall => tr("Üst Dolaplar", "Wall Cabinets"),
+            Self::Tall | Self::OvenTall | Self::Fridge => tr("Boy & Ankastre", "Tall & Built-In Appliances"),
             Self::Wardrobe | Self::HingedWardrobe | Self::CornerWardrobe | Self::SlopedWardrobe => {
-                "Ana Gardıroplar"
+                tr("Ana Gardıroplar", "Main Wardrobes")
             }
             Self::DressingOpen | Self::ShoeWardrobe | Self::TopBridgeCabinet => {
-                "Giyinme Odası & Yüklük"
+                tr("Giyinme Odası & Yüklük", "Dressing Room & Overhead")
             }
             Self::Vanity | Self::Hallway | Self::TvUnit | Self::Bookshelf | Self::Custom => {
-                "Banyo, Yaşam & Özel"
+                tr("Banyo, Yaşam & Özel", "Bath, Living & Custom")
             }
         }
     }
 
     pub fn short_spec(self) -> &'static str {
         match self {
-            Self::Base => "800×820×560 · 2 Kapak",
-            Self::Sink => "800×820×560 · Düşey Kayıt · Açık Tesisat",
-            Self::Hob => "800×820×560 · 3 Çekmece",
-            Self::Drawer => "600×820×560 · 3 Çekmece",
-            Self::Dishwasher => "600×820×560 · Tam Ankastre",
-            Self::Island => "1800×820×900 · Bar Çıkıntı",
-            Self::CornerLBase => "900×820×560 · Parametrik Köşe",
-            Self::BlindCornerBase => "1000×820×560 · Kör Köşe + 50mm Dikme",
-            Self::FillerStrip => "100×820×560 · Dolgu",
-            Self::Wall => "800×720×330 · 2 Raf",
-            Self::CornerLWall => "650×720×330 · Parametrik Köşe",
-            Self::Hood => "600×520×330 · Davlumbaz",
-            Self::LiftWall => "800×420×330 · Kalkar Kapak",
-            Self::Tall => "600×2180×580 · 5 Raf",
-            Self::OvenTall => "600×2180×580 · Fırın + Üst Dolap",
-            Self::Fridge => "780×2180×620 · Niş + Üst Dolap",
-            Self::Wardrobe => "1800×2400×620 · Sürgülü",
-            Self::HingedWardrobe => "1200×2400×600 · 3 Kapak",
-            Self::CornerWardrobe => "1100×2400×600 · Parametrik Köşe",
-            Self::SlopedWardrobe => "1600×2400×580 · Eğimli",
-            Self::DressingOpen => "900×2400×550 · Açık Sistem",
-            Self::ShoeWardrobe => "800×2400×550 · 5 Raf + 3 Çek.",
-            Self::TopBridgeCabinet => "1200×500×600 · Üst Köprü",
-            Self::Vanity => "900×600×460 · Asma Banyo",
-            Self::Hallway => "1200×2300×420 · Askı + Raf",
-            Self::TvUnit => "1800×500×420 · 2 Kapak",
-            Self::Bookshelf => "900×2100×320 · 5 Açık Raf",
-            Self::Custom => "1200×820×560 · Parametrik",
+            Self::Base => tr("800×820×560 · 2 Kapak", "800×820×560 · 2 Doors"),
+            Self::Sink => tr("800×820×560 · Düşey Kayıt · Açık Tesisat", "800×820×560 · Vertical Rails · Open Plumbing"),
+            Self::Hob => tr("800×820×560 · 3 Çekmece", "800×820×560 · 3 Drawers"),
+            Self::Drawer => tr("600×820×560 · 3 Çekmece", "600×820×560 · 3 Drawers"),
+            Self::Dishwasher => tr("600×820×560 · Tam Ankastre", "600×820×560 · Fully Integrated"),
+            Self::Island => tr("1800×820×900 · Bar Çıkıntı", "1800×820×900 · Bar Overhang"),
+            Self::CornerLBase => tr("900×820×560 · Parametrik Köşe", "900×820×560 · Parametric Corner"),
+            Self::BlindCornerBase => tr("1000×820×560 · Kör Köşe + 50mm Dikme", "1000×820×560 · Blind Corner + 50mm Post"),
+            Self::FillerStrip => tr("100×820×560 · Dolgu", "100×820×560 · Filler"),
+            Self::Wall => tr("800×720×330 · 2 Raf", "800×720×330 · 2 Shelves"),
+            Self::CornerLWall => tr("650×720×330 · Parametrik Köşe", "650×720×330 · Parametric Corner"),
+            Self::Hood => tr("600×520×330 · Davlumbaz", "600×520×330 · Range Hood"),
+            Self::LiftWall => tr("800×420×330 · Kalkar Kapak", "800×420×330 · Lift-Up Door"),
+            Self::Tall => tr("600×2180×580 · 5 Raf", "600×2180×580 · 5 Shelves"),
+            Self::OvenTall => tr("600×2180×580 · Fırın + Üst Dolap", "600×2180×580 · Oven + Upper Cab"),
+            Self::Fridge => tr("780×2180×620 · Niş + Üst Dolap", "780×2180×620 · Niche + Top Cab"),
+            Self::Wardrobe => tr("1800×2400×620 · Sürgülü", "1800×2400×620 · Sliding"),
+            Self::HingedWardrobe => tr("1200×2400×600 · 3 Kapak", "1200×2400×600 · 3 Doors"),
+            Self::CornerWardrobe => tr("1100×2400×600 · Parametrik Köşe", "1100×2400×600 · Parametric Corner"),
+            Self::SlopedWardrobe => tr("1600×2400×580 · Eğimli", "1600×2400×580 · Sloped"),
+            Self::DressingOpen => tr("900×2400×550 · Açık Sistem", "900×2400×550 · Open System"),
+            Self::ShoeWardrobe => tr("800×2400×550 · 5 Raf + 3 Çek.", "800×2400×550 · 5 Shelves + 3 Drw"),
+            Self::TopBridgeCabinet => tr("1200×500×600 · Üst Köprü", "1200×500×600 · Top Bridge"),
+            Self::Vanity => tr("900×600×460 · Asma Banyo", "900×600×460 · Wall-Hung Vanity"),
+            Self::Hallway => tr("1200×2300×420 · Askı + Raf", "1200×2300×420 · Rod + Shelves"),
+            Self::TvUnit => tr("1800×500×420 · 2 Kapak", "1800×500×420 · 2 Doors"),
+            Self::Bookshelf => tr("900×2100×320 · 5 Açık Raf", "900×2100×320 · 5 Open Shelves"),
+            Self::Custom => tr("1200×820×560 · Parametrik", "1200×820×560 · Parametric"),
         }
     }
 
@@ -346,12 +347,12 @@ impl PresetGroup {
     pub const ALL: [PresetGroup; 6] = [Self::Alt, Self::Kose, Self::Ust, Self::Boy, Self::Raydolap, Self::Diger];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Alt => "Alt Mutfak",
-            Self::Kose => "Köşe / Dolgu",
-            Self::Ust => "Üst Mutfak",
-            Self::Boy => "Boy / Ankastre",
-            Self::Raydolap => "Gardırop",
-            Self::Diger => "Banyo & Diğer",
+            Self::Alt => tr("Alt Mutfak", "Base Kitchen"),
+            Self::Kose => tr("Köşe / Dolgu", "Corner / Filler"),
+            Self::Ust => tr("Üst Mutfak", "Wall Kitchen"),
+            Self::Boy => tr("Boy / Ankastre", "Tall / Built-In"),
+            Self::Raydolap => tr("Gardırop", "Wardrobe"),
+            Self::Diger => tr("Banyo & Diğer", "Bath & Other"),
         }
     }
 }
@@ -369,11 +370,11 @@ impl DoorProfile {
     pub const ALL: [DoorProfile; 5] = [Self::Flat, Self::Shaker, Self::CncFramed, Self::Glass, Self::Gola];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Flat => "Düz Modern",
-            Self::Shaker => "Shaker Çerçeve",
-            Self::CncFramed => "CNC Göbekli",
-            Self::Glass => "Camlı Vitrin",
-            Self::Gola => "Kulpsuz Gola",
+            Self::Flat => tr("Düz Modern", "Flat Modern"),
+            Self::Shaker => tr("Shaker Çerçeve", "Shaker Frame"),
+            Self::CncFramed => tr("CNC Göbekli", "CNC Raised Panel"),
+            Self::Glass => tr("Camlı Vitrin", "Glass Display"),
+            Self::Gola => tr("Kulpsuz Gola", "Handleless Gola"),
         }
     }
 }
@@ -390,10 +391,10 @@ impl HandleStyle {
     pub const ALL: [HandleStyle; 4] = [Self::Bar160, Self::Knob, Self::EdgeProfile, Self::Gola];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Bar160 => "Profil Kulp (160mm)",
-            Self::Knob => "Düğme Kulp",
-            Self::EdgeProfile => "Gizli Kenar Kulp",
-            Self::Gola => "Kulpsuz (Gola)",
+            Self::Bar160 => tr("Profil Kulp (160mm)", "Bar Handle (160mm)"),
+            Self::Knob => tr("Düğme Kulp", "Knob Handle"),
+            Self::EdgeProfile => tr("Gizli Kenar Kulp", "Concealed Edge Pull"),
+            Self::Gola => tr("Kulpsuz (Gola)", "Handleless (Gola)"),
         }
     }
 }
@@ -427,9 +428,9 @@ impl BackType {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Groove => "Kanallı (8mm)",
-            Self::Overlay => "Çakma Arkalık",
-            Self::None => "Arkalıksız (Açık)",
+            Self::Groove => tr("Kanallı (8mm)", "Grooved (8mm)"),
+            Self::Overlay => tr("Çakma Arkalık", "Overlay Back"),
+            Self::None => tr("Arkalıksız (Açık)", "No Back (Open)"),
         }
     }
 }
@@ -456,11 +457,11 @@ impl ShelfMaterialMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Body => "Gövde Malzemesi",
-            Self::Front => "Kapak Rengi",
-            Self::ClearGlass => "Şeffaf Cam Raf (6mm)",
-            Self::SmokedGlass => "Füme Cam Raf (6mm)",
-            Self::Custom => "Özel Malzeme",
+            Self::Body => tr("Gövde Malzemesi", "Carcass Material"),
+            Self::Front => tr("Kapak Rengi", "Front Material"),
+            Self::ClearGlass => tr("Şeffaf Cam Raf (6mm)", "Clear Glass Shelf (6mm)"),
+            Self::SmokedGlass => tr("Füme Cam Raf (6mm)", "Smoked Glass Shelf (6mm)"),
+            Self::Custom => tr("Özel Malzeme", "Custom Material"),
         }
     }
 }
@@ -487,11 +488,11 @@ impl EndPanelMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::None => "Yok (Standart Gövde)",
-            Self::FrontMatch => "Yan Kapama (Kapak Rengi)",
-            Self::FullToFloor => "Yere Kadar Yan Kapama",
-            Self::ShakerMatch => "Shaker Çerçeveli Yan",
-            Self::GlassSide => "Camlı Yan Panel",
+            Self::None => tr("Yok (Standart Gövde)", "None (Standard Carcass)"),
+            Self::FrontMatch => tr("Yan Kapama (Kapak Rengi)", "End Panel (Front Match)"),
+            Self::FullToFloor => tr("Yere Kadar Yan Kapama", "Full-to-Floor End Panel"),
+            Self::ShakerMatch => tr("Shaker Çerçeveli Yan", "Shaker Framed End Panel"),
+            Self::GlassSide => tr("Camlı Yan Panel", "Glass Side Panel"),
         }
     }
 }
@@ -516,10 +517,10 @@ impl TopPanelMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Otomatik",
-            Self::SolidTop => "Tam Üst Tabla",
-            Self::Stretchers => "Kayıtlı (Tezgah Altı)",
-            Self::Open => "Üstü Açık",
+            Self::Auto => tr("Otomatik", "Auto"),
+            Self::SolidTop => tr("Tam Üst Tabla", "Solid Top Panel"),
+            Self::Stretchers => tr("Kayıtlı (Tezgah Altı)", "Stretchers (Under Counter)"),
+            Self::Open => tr("Üstü Açık", "Open Top"),
         }
     }
 }
@@ -544,10 +545,10 @@ impl BaseSupportMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ContinuousPlinth => "Birleşik Baza (Sıra)",
-            Self::PlinthBoard => "Tekil Baza (Modül)",
-            Self::VisibleLegs => "Görünür Ayak (Bazasız)",
-            Self::None => "Ayaksız / Askılı",
+            Self::ContinuousPlinth => tr("Birleşik Baza (Sıra)", "Continuous Plinth (Run)"),
+            Self::PlinthBoard => tr("Tekil Baza (Modül)", "Per-Module Plinth"),
+            Self::VisibleLegs => tr("Görünür Ayak (Bazasız)", "Visible Legs (No Plinth)"),
+            Self::None => tr("Ayaksız / Askılı", "None / Wall-Hung"),
         }
     }
 }
@@ -572,10 +573,10 @@ impl LegStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ChromeRound => "Krom Yuvarlak",
-            Self::MatteBlackSquare => "Mat Siyah Kare",
-            Self::WoodTapered => "Ahşap Konik",
-            Self::BrushedBrass => "Fırçalı Pirinç",
+            Self::ChromeRound => tr("Krom Yuvarlak", "Chrome Round"),
+            Self::MatteBlackSquare => tr("Mat Siyah Kare", "Matte Black Square"),
+            Self::WoodTapered => tr("Ahşap Konik", "Tapered Wood"),
+            Self::BrushedBrass => tr("Fırçalı Pirinç", "Brushed Brass"),
         }
     }
 }
@@ -594,9 +595,9 @@ impl TrimJoinMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::None => "Yok",
-            Self::PerModule => "Modül Bazlı (Tekil)",
-            Self::JoinedRun => "Birleşik Sıra",
+            Self::None => tr("Yok", "None"),
+            Self::PerModule => tr("Modül Bazlı (Tekil)", "Per Module"),
+            Self::JoinedRun => tr("Birleşik Sıra", "Joined Run"),
         }
     }
 }
@@ -621,10 +622,10 @@ impl HoodStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::BuiltInCabinet => "Dolap İçi Gömme",
-            Self::FrontWoodFascia => "Önden Ahşap (2 Kayıt)",
-            Self::ChimneyExposed => "Açık Bacalı (T-Tipi)",
-            Self::SlopedGlass => "Eğik Camlı",
+            Self::BuiltInCabinet => tr("Dolap İçi Gömme", "Built-In Cabinet"),
+            Self::FrontWoodFascia => tr("Önden Ahşap (2 Kayıt)", "Front Wood Fascia (2 Rails)"),
+            Self::ChimneyExposed => tr("Açık Bacalı (T-Tipi)", "Exposed Chimney (T-Type)"),
+            Self::SlopedGlass => tr("Eğik Camlı", "Sloped Glass"),
         }
     }
 }
@@ -643,9 +644,9 @@ impl HoodFinish {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Inox => "Paslanmaz İnox",
-            Self::MatteBlack => "Mat Siyah",
-            Self::WhiteGlass => "Beyaz Cam",
+            Self::Inox => tr("Paslanmaz İnox", "Stainless Inox"),
+            Self::MatteBlack => tr("Mat Siyah", "Matte Black"),
+            Self::WhiteGlass => tr("Beyaz Cam", "White Glass"),
         }
     }
 }
@@ -856,12 +857,12 @@ impl WallFixtureKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Window => "Pencere",
-            Self::Door => "Kapı",
-            Self::GasPipeValve => "Doğalgaz Borusu + Vana",
-            Self::WaterValve => "Su / Pis Su Gider Vanası",
-            Self::ElectricalOutlet => "Elektrik Prizi",
-            Self::CombiBoiler => "Kombi",
+            Self::Window => tr("Pencere", "Window"),
+            Self::Door => tr("Kapı", "Door"),
+            Self::GasPipeValve => tr("Doğalgaz Borusu + Vana", "Gas Pipe + Valve"),
+            Self::WaterValve => tr("Su / Pis Su Gider Vanası", "Water / Drain Valve"),
+            Self::ElectricalOutlet => tr("Elektrik Prizi", "Electrical Outlet"),
+            Self::CombiBoiler => tr("Kombi", "Combi Boiler"),
         }
     }
 
@@ -912,6 +913,16 @@ pub struct RoomWall {
 pub enum StructureType {
     Column,
     Beam,
+}
+
+#[allow(dead_code)]
+impl StructureType {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Column => tr("Kolon", "Column"),
+            Self::Beam => tr("Kiriş", "Beam"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
