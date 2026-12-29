@@ -4,7 +4,7 @@
 
 # FurniCAD (`AtolyeCAD Rust Edition`)
 
-[![Version](https://img.shields.io/badge/version-v3.2.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.2.0)
+[![Version](https://img.shields.io/badge/version-v3.3.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.3.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Roadmap](https://img.shields.io/badge/Roadmap-62%20Features%20%7C%20v3.2%E2%86%92v5.0-0EA5E9.svg)](ROADMAP.md)
 [![CI](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml/badge.svg)](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml)
@@ -13,11 +13,11 @@
 [![Renderer](https://img.shields.io/badge/OpenGL-3.3%20(glow)-5586A4.svg)](https://github.com/grovesNL/glow)
 [![UI](https://img.shields.io/badge/GUI-egui%20%2F%20eframe%200.31-3B82F6.svg)](https://github.com/emilk/egui)
 [![Database](https://img.shields.io/badge/SQLite-3%20(WAL%20%7C%20bundled)-003B57.svg)](https://www.sqlite.org/)
-[![MCP](https://img.shields.io/badge/MCP-13%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-server-ai-agent-integration)
+[![MCP](https://img.shields.io/badge/MCP-14%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-server-ai-agent-integration)
 
 **FurniCAD** is an open-source, single-binary **3D/2D Parametric Furniture CAD/CAM, Sheet Nesting, Technical Manufacturing Blueprints, Quoting/BOM, Workshop ERP, and Built-In MCP Server** desktop application written entirely in **pure Rust** for kitchen, wardrobe, and custom cabinetry workshops.
 
-Zero installers, zero external database servers, and zero runtime dependencies: a single `AtolyeCAD.exe` bundles the OpenGL 3.3 3D engine, interactive 2D Plan/Elevation CAD, CNC DXF & G-Code generator, 4-view ISO manufacturing drawings, embedded SQLite3 ERP database, live **English / Turkish (`EN | TR`)** bilingual switching, and a 13-tool stdio MCP server for AI agents.
+Zero installers, zero external database servers, and zero runtime dependencies: a single `AtolyeCAD.exe` bundles the OpenGL 3.3 3D engine, interactive 2D Plan/Elevation CAD, industrial CNC post-processors (GRBL/Mach3 `.nc`, WoodWOP `.mpr`, Biesse `.cix`, SCM `.xxl`, Felder `.tcn`), 5-face edge drilling, offcut sheet inventory, pure-Rust Vector PDF 1.4 blueprints & rough-in sheets, embedded SQLite3 ERP database, live **English / Turkish (`EN | TR`)** bilingual switching, and a 14-tool stdio MCP server for AI agents.
 
 ---
 
@@ -74,7 +74,7 @@ Switch instantaneously between **English** and **Turkish** at runtime from the t
 
 ![Quote and Cost Analysis in Turkish](docs/screenshots/06-quote-bom.png)
 
-### 10. Built-In 13-Tool Rust MCP Server (AI Agent Integration)
+### 10. Built-In 14-Tool Rust MCP Server (AI Agent Integration)
 *One-click copyable JSON-RPC 2.0 `stdio` configuration for Claude Desktop, Cursor, and Antigravity directly inside the desktop app.*
 
 ![Built-In MCP Server Window](docs/screenshots/07-mcp-server.png)
@@ -98,25 +98,27 @@ Switch instantaneously between **English** and **Turkish** at runtime from the t
    - Fridge housing + ventilated upper cabinet, built-in oven/microwave tower, dishwasher niche, range hood with front wood fascia & 2 mounting rails, continuous plinth/legs/crown/countertop standards.
    - MEP-aware **Kitchen & Wardrobe Auto-Layout** respecting plumbing, gas, outlets, windows/doors, columns/beams, and boilers — with live ghost preview before applying.
    - **3-Tier Finish Presets** (*All / Base / Upper / Tall*), visual swatches, **Material Reconciliation Drawer**, and **Named Undo / Redo History**.
-5. **Per-Module 4-View Manufacturing Blueprints:**
+5. **Per-Module 4-View Manufacturing Blueprints, Site Rough-In & Pure-Rust PDF 1.4:**
    - Front Elevation, Side Section A-A, Top Section B-B, Isometric Assembly with Part No balloons, Manufacturing Notes, ISO Title Block, and 4-Edge PVC Banding + Hardware tables.
-   - Export single-module **SVG**, **AutoCAD DXF**, or a full-project printable **HTML Blueprint Book**.
-6. **Optimik-Style Cutlist, Sheet Nesting & CNC CAM:**
-   - Visual 4-edge PVC banding diagrams (`0.4mm` / `≥0.8mm` color-coded), search, grouping, and material filters.
-   - **MaxRects** & **Guillotine** 2D bin packing, interactive sheet inspector, DXF, and **GRBL / Mach3 G-Code (`.nc`)**.
-   - **One-Click Workshop Pack Export:** Cutlist CSV, Quote HTML, Part Labels HTML, all sheet DXF + G-Code files, and module blueprints into one folder.
+   - Dedicated **Contractor Site Rough-In Blueprint** (plumbing, drain, electrical, gas, and hood exhaust coordinates per wall).
+   - Export single-module **SVG**, **AutoCAD DXF**, printable **HTML Blueprint Book**, or zero-dependency **Pure-Rust Vector PDF 1.4** (`imalat_paftalari.pdf`, `tesisat_on_hazirlik.pdf`, `teklif.pdf`).
+6. **Optimik-Style Cutlist, Offcut Sheet Nesting & Industrial CNC CAM:**
+   - Visual 4-edge PVC banding diagrams (`0.4mm` / `≥0.8mm` color-coded), search, grouping, material filters, and standalone **Optimik CSV Cutlist Import**.
+   - **MaxRects** & **Guillotine** 2D bin packing with **Offcut / Remnant Sheet Reuse & Harvesting**, **Grain-Matched Front Grouping**, and phase-by-phase **Panel-Saw Cut Sequences**.
+   - **6 CNC Post-Processors & 5-Face Edge Drilling:** AutoCAD DXF, GRBL & Mach3 G-Code (`.nc`), **HOMAG WoodWOP (`.mpr`)**, **Biesse (`.cix`)**, **SCM Xilog (`.xxl`)**, and **Felder (`.tcn`)**.
+   - **Inline SVG QR & Code-128B Part Labels** (`100×50mm` thermal grid with 4-edge PVC arrows & CNC filenames) and **One-Click Workshop Pack Export**.
 7. **Quoting, BOM & Embedded Workshop ERP (SQLite):**
    - Custom 2D→3D Part CAD (radius/chamfer), automatic column/beam notching, countertop/plinth/crown linear meterage.
-   - Quotes & revisions, Customers/Suppliers, Cash/Bank/Checks, Inventory, Purchasing, Personnel, and Work Orders.
-8. **Built-In 13-Tool Rust MCP Server (`--mcp`):**
-   - Zero external Python/Node runtime required — connect AI agents directly to `AtolyeCAD.exe --mcp` for full headless CAD, health audits, BOM/costing, blueprints, and CNC generation.
+   - Quotes & revisions, Customers/Suppliers, Cash/Bank/Checks, Inventory + **Offcut Stock**, Purchasing, Personnel, and Work Orders.
+8. **Built-In 14-Tool Rust MCP Server (`--mcp`):**
+   - Zero external Python/Node runtime required — connect AI agents directly to `AtolyeCAD.exe --mcp` for full headless CAD, health audits, BOM/costing, pure-Rust PDF rough-in/module blueprints, and industrial CNC generation.
 
 ---
 
 ## Quick Start
 
 ### Download Prebuilt Windows x64 Binary (Recommended)
-1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v3.2.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.2.0).
+1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v3.3.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.3.0).
 2. Place it in any folder and double-click — no installation required.
 3. On first launch, a local `atolye-cad-rust.sqlite` database with a sample kitchen project is created automatically alongside the executable. Click **`EN`** or **`TR`** in the top-right header bar at any time to switch languages.
 
@@ -176,7 +178,7 @@ FurniCAD ships with a zero-dependency **Model Context Protocol (MCP) JSON-RPC 2.
 
 > Inside FurniCAD, open **File → MCP Server (AI Integration)...** to copy a ready-to-paste JSON snippet prefilled with your local executable and SQLite paths.
 
-### 13 Available MCP Tools
+### 14 Available MCP Tools
 | Tool | Description |
 | :--- | :--- |
 | `list_projects` | Lists all projects in SQLite with room dimensions and cabinet counts. |
@@ -189,9 +191,10 @@ FurniCAD ships with a zero-dependency **Model Context Protocol (MCP) JSON-RPC 2.
 | `generate_auto_layout` | Generates an automatic Kitchen or Wardrobe layout honoring walls & MEP rules (preview or apply). |
 | `calculate_cutlist_bom` | Computes cutlist, hardware BOM, sheet nesting yield, meterage, and full cost breakdown (`lang: "en" \| "tr"`). |
 | `check_project_health` | Audits 3D cabinet collisions, room boundary overflows, unmapped/out-of-stock materials, and MEP conflicts. |
-| `export_workshop_files` | Exports Cutlist CSV, Quote HTML, Labels HTML, all sheet DXF + CNC G-Code (`.nc`), and module blueprints (`lang: "en" \| "tr"`). |
+| `export_workshop_files` | Exports Cutlist CSV, Quote HTML & PDF, QR/Code-128 Labels HTML, Rough-In PDF/HTML, sheet DXF + CNC (`.nc`/`.mpr`/`.cix`/`.xxl`/`.tcn`), and module blueprints (`lang: "en" \| "tr"`). |
 | `export_module_drawings` | Exports 4-view technical manufacturing blueprints (SVG, AutoCAD DXF, printable HTML book) (`lang: "en" \| "tr"`). |
 | `set_language` | Switches the active desktop UI and MCP server language between English (`"en"`) and Turkish (`"tr"`) and persists it to SQLite. |
+| `export_roughin_blueprint` | Exports contractor-ready Site Plumbing, Electrical, Gas & Hood Rough-In Blueprint (pure-Rust Vector PDF 1.4 & HTML) (`lang: "en" \| "tr"`). |
 
 ### 4 Available MCP Resources
 - `furnicad://projects` — JSON summary of all saved FurniCAD projects

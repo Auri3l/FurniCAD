@@ -112,11 +112,13 @@ pub fn solid_to_cut_part(s: &CustomSolidItem, mats: &[MaterialItem], idx: usize)
         cut_width: w.min(h),
         quantity: s.quantity.max(1),
         grain: if mat.map(|m| m.has_grain).unwrap_or(true) { GrainDirection::Length } else { GrainDirection::None },
+        grain_group: None,
         edge_banding: EdgeBandingSpec::default(),
         edge_band_id: String::new(),
         ops: s.holes.iter().enumerate().map(|(i, hl)| DrillingOperation {
             id: format!("{}_h{}", s.id, i + 1),
             op_type: DrillingType::Handle,
+            face: DrillingFace::Top,
             x: hl.x - x0, y: hl.y - y0, x2: 0.0, y2: 0.0,
             diameter: hl.radius * 2.0, width: 0.0, depth: hl.depth.min(s.thickness),
             label: format!("Özel Delik #{}", i + 1),

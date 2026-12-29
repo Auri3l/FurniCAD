@@ -1,3 +1,4 @@
+use super::erp::{gen_id, today_iso, OffcutItem};
 use super::room::Point2D;
 use serde::{Deserialize, Serialize};
 
@@ -33,10 +34,22 @@ pub enum DrillingType {
     Groove,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DrillingFace {
+    #[default]
+    Top,
+    LeftEdge,
+    RightEdge,
+    TopEdge,
+    BottomEdge,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DrillingOperation {
     pub id: String,
     pub op_type: DrillingType,
+    #[serde(default)]
+    pub face: DrillingFace,
     pub x: f32,
     pub y: f32,
     pub x2: f32,
@@ -63,6 +76,8 @@ pub struct CutPart {
     pub cut_width: f32,
     pub quantity: usize,
     pub grain: GrainDirection,
+    #[serde(default)]
+    pub grain_group: Option<String>,
     pub edge_banding: EdgeBandingSpec,
     pub edge_band_id: String,
     pub ops: Vec<DrillingOperation>,
@@ -86,7 +101,15 @@ pub enum NestingMode {
     MaxRects,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct OffcutRect {
+    pub x: f32,
+    pub y: f32,
+    pub length_mm: f32,
+    pub width_mm: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PlacedPart {
     pub part_code: String,
     pub part_name: String,
@@ -101,7 +124,7 @@ pub struct PlacedPart {
     pub contour: Vec<Point2D>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NestedSheet {
     pub sheet_index: usize,
     pub material_id: String,
@@ -115,6 +138,14 @@ pub struct NestedSheet {
     pub used_area_mm2: f32,
     pub utilization_pct: f32,
     pub waste_pct: f32,
+    #[serde(default)]
+    pub cut_sequence: Vec<String>,
+    #[serde(default)]
+    pub usable_offcuts: Vec<OffcutRect>,
+    #[serde(default)]
+    pub is_offcut_sheet: bool,
+    #[serde(default)]
+    pub offcut_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -123,6 +154,32 @@ pub struct NestingResult {
     pub unplaced_count: usize,
     pub avg_utilization_pct: f32,
     pub avg_waste_pct: f32,
+    pub harvested_offcuts: Vec<OffcutItem>,
+}
+
+impl NestingResult {
+    /// Builds ready-to-save `OffcutItem` records from every usable remnant harvested across all sheets.
+    #[allow(dead_code)]
+    pub fn collect_offcut_items(&self, source_project: &str) -> Vec<OffcutItem> {
+        let today = today_iso();
+        let mut out = Vec::new();
+        for s in &self.sheets {
+            for r in &s.usable_offcuts {
+                out.push(OffcutItem {
+                    id: gen_id("off"),
+                    material_id: s.material_id.clone(),
+                    material_name: s.material_name.clone(),
+                    length_mm: (r.length_mm.max(r.width_mm) * 10.0).round() / 10.0,
+                    width_mm: (r.length_mm.min(r.width_mm) * 10.0).round() / 10.0,
+                    thickness_mm: s.thickness,
+                    source_project: source_project.to_string(),
+                    created_at: today.clone(),
+                    used: false,
+                });
+            }
+        }
+        out
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -140,7 +197,14 @@ pub struct CncTool {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CncSettings {
-    pub post_processor: i32, // 0 GRBL, 1 Mach3
+    /// Post-processor index:
+    /// `0` = GRBL (.nc),
+    /// `1` = Mach3 (.nc),
+    /// `2` = Homag WoodWOP (.mpr),
+    /// `3` = Biesse bSolid (.cix),
+    /// `4` = SCM Xilog (.xxl),
+    /// `5` = Felder Format4 (.tcn)
+    pub post_processor: i32,
     pub safe_z: f32,
     pub clearance_z: f32,
     pub cut_through_extra: f32,

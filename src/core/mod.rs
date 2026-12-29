@@ -11,3 +11,4 @@ pub mod material_resolver;
 pub mod kitchen_generator;
 pub mod async_solver;
 pub mod module_drawing;
+pub mod vector_pdf;

@@ -381,6 +381,7 @@ fn side_ops(cab: &CabinetModule, side_h: f32, side_d: f32, tag: &str) -> Vec<Dri
         ops.push(DrillingOperation {
             id: format!("{}_{}_grv", cab.id, tag),
             op_type: DrillingType::Groove,
+            face: DrillingFace::Top,
             x: t * 0.5,
             y: 16.0,
             x2: (side_h - t * 0.5).max(t + 10.0),
@@ -399,12 +400,12 @@ fn side_ops(cab: &CabinetModule, side_h: f32, side_d: f32, tag: &str) -> Vec<Dri
     for x in x_levels {
         for y in [64.0, (side_d - 64.0).max(100.0)] {
             if cab.use_minifix {
-                ops.push(DrillingOperation { id: format!("{}_{}_m{}", cab.id, tag, idx), op_type: DrillingType::MinifixPin, x, y, x2: 0.0, y2: 0.0, diameter: 8.0, width: 0.0, depth: 11.0, label: tr("Minifix Pim Ø8", "Minifix Bolt Ø8").into() });
+                ops.push(DrillingOperation { id: format!("{}_{}_m{}", cab.id, tag, idx), op_type: DrillingType::MinifixPin, face: DrillingFace::Top, x, y, x2: 0.0, y2: 0.0, diameter: 8.0, width: 0.0, depth: 11.0, label: tr("Minifix Pim Ø8", "Minifix Bolt Ø8").into() });
                 idx += 1;
             }
             if cab.use_dowels {
                 let dy = if y < side_d * 0.5 { y + 32.0 } else { y - 32.0 };
-                ops.push(DrillingOperation { id: format!("{}_{}_d{}", cab.id, tag, idx), op_type: DrillingType::Dowel, x, y: dy, x2: 0.0, y2: 0.0, diameter: 8.0, width: 0.0, depth: 12.0, label: tr("Kavela Ø8", "Dowel Ø8").into() });
+                ops.push(DrillingOperation { id: format!("{}_{}_d{}", cab.id, tag, idx), op_type: DrillingType::Dowel, face: DrillingFace::Top, x, y: dy, x2: 0.0, y2: 0.0, diameter: 8.0, width: 0.0, depth: 12.0, label: tr("Kavela Ø8", "Dowel Ø8").into() });
                 idx += 1;
             }
         }
@@ -414,9 +415,9 @@ fn side_ops(cab: &CabinetModule, side_h: f32, side_d: f32, tag: &str) -> Vec<Dri
         let step = ih / (cab.shelf_count as f32 + 1.0);
         for s in 1..=cab.shelf_count {
             let cx = t + step * s as f32;
-            ops.push(DrillingOperation { id: format!("{}_{}_sp{}", cab.id, tag, idx), op_type: DrillingType::ShelfPin, x: cx, y: 50.0, x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: 10.0, label: tr("Raf Pimi Ø5", "Shelf Pin Ø5").into() });
+            ops.push(DrillingOperation { id: format!("{}_{}_sp{}", cab.id, tag, idx), op_type: DrillingType::ShelfPin, face: DrillingFace::Top, x: cx, y: 50.0, x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: 10.0, label: tr("Raf Pimi Ø5", "Shelf Pin Ø5").into() });
             idx += 1;
-            ops.push(DrillingOperation { id: format!("{}_{}_sp{}", cab.id, tag, idx), op_type: DrillingType::ShelfPin, x: cx, y: (side_d - 50.0).max(100.0), x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: 10.0, label: tr("Raf Pimi Ø5", "Shelf Pin Ø5").into() });
+            ops.push(DrillingOperation { id: format!("{}_{}_sp{}", cab.id, tag, idx), op_type: DrillingType::ShelfPin, face: DrillingFace::Top, x: cx, y: (side_d - 50.0).max(100.0), x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: 10.0, label: tr("Raf Pimi Ø5", "Shelf Pin Ø5").into() });
             idx += 1;
         }
     }
@@ -426,12 +427,36 @@ fn side_ops(cab: &CabinetModule, side_h: f32, side_d: f32, tag: &str) -> Vec<Dri
 fn horiz_ops(cab: &CabinetModule, inner_w: f32, panel_d: f32, tag: &str) -> Vec<DrillingOperation> {
     let mut ops = Vec::new();
     if cab.back_type == BackType::Groove {
-        ops.push(DrillingOperation { id: format!("{}_{}_grv", cab.id, tag), op_type: DrillingType::Groove, x: 0.0, y: 16.0, x2: inner_w, y2: 16.0, diameter: 0.0, width: cab.back_thickness + 0.5, depth: 8.0, label: tr("Arkalık Kanalı", "Back Groove").into() });
+        ops.push(DrillingOperation { id: format!("{}_{}_grv", cab.id, tag), op_type: DrillingType::Groove, face: DrillingFace::Top, x: 0.0, y: 16.0, x2: inner_w, y2: 16.0, diameter: 0.0, width: cab.back_thickness + 0.5, depth: 8.0, label: tr("Arkalık Kanalı", "Back Groove").into() });
     }
+    let y_positions = if panel_d >= 160.0 {
+        [64.0, (panel_d - 64.0).max(96.0)]
+    } else {
+        let y1 = (panel_d * 0.25).clamp(16.0, (panel_d - 16.0).max(16.0));
+        let y2 = (panel_d * 0.75).clamp(y1, (panel_d - 16.0).max(y1));
+        [y1, y2]
+    };
     if cab.use_minifix {
-        for (i, dy) in [64.0, (panel_d - 64.0).max(80.0)].iter().enumerate() {
-            ops.push(DrillingOperation { id: format!("{}_{}_mc1_{}", cab.id, tag, i), op_type: DrillingType::MinifixCam, x: 34.0, y: *dy, x2: 0.0, y2: 0.0, diameter: 15.0, width: 0.0, depth: 13.5, label: "Minifix Ø15".into() });
-            ops.push(DrillingOperation { id: format!("{}_{}_mc2_{}", cab.id, tag, i), op_type: DrillingType::MinifixCam, x: (inner_w - 34.0).max(40.0), y: *dy, x2: 0.0, y2: 0.0, diameter: 15.0, width: 0.0, depth: 13.5, label: "Minifix Ø15".into() });
+        for (i, &dy) in y_positions.iter().enumerate() {
+            // Vertical Minifix cam pockets on Top face (Ø15mm)
+            ops.push(DrillingOperation { id: format!("{}_{}_mc1_{}", cab.id, tag, i), op_type: DrillingType::MinifixCam, face: DrillingFace::Top, x: 34.0, y: dy, x2: 0.0, y2: 0.0, diameter: 15.0, width: 0.0, depth: 13.5, label: "Minifix Ø15".into() });
+            ops.push(DrillingOperation { id: format!("{}_{}_mc2_{}", cab.id, tag, i), op_type: DrillingType::MinifixCam, face: DrillingFace::Top, x: (inner_w - 34.0).max(40.0), y: dy, x2: 0.0, y2: 0.0, diameter: 15.0, width: 0.0, depth: 13.5, label: "Minifix Ø15".into() });
+            // 5-Face horizontal edge Minifix bolt bores (Ø8mm at edge midplane z = t * 0.5)
+            ops.push(DrillingOperation { id: format!("{}_{}_hml_{}", cab.id, tag, i), op_type: DrillingType::MinifixPin, face: DrillingFace::LeftEdge, x: 0.0, y: dy, x2: 0.0, y2: 0.0, diameter: 8.0, width: 0.0, depth: 34.0, label: tr("Minifix Mil Ø8 (Sol Kenar)", "Minifix Bolt Ø8 (Left Edge)").into() });
+            ops.push(DrillingOperation { id: format!("{}_{}_hmr_{}", cab.id, tag, i), op_type: DrillingType::MinifixPin, face: DrillingFace::RightEdge, x: inner_w, y: dy, x2: 0.0, y2: 0.0, diameter: 8.0, width: 0.0, depth: 34.0, label: tr("Minifix Mil Ø8 (Sağ Kenar)", "Minifix Bolt Ø8 (Right Edge)").into() });
+        }
+    }
+    if cab.use_dowels {
+        for (i, &dy) in y_positions.iter().enumerate() {
+            let dow_y = if panel_d >= 160.0 {
+                if dy < panel_d * 0.5 { dy + 32.0 } else { (dy - 32.0).max(16.0) }
+            } else {
+                let shift = 16.0_f32.min((panel_d * 0.18).max(8.0));
+                if dy < panel_d * 0.5 { (dy + shift).min(panel_d - 12.0) } else { (dy - shift).max(12.0) }
+            };
+            // 5-Face horizontal edge Dowel bores (Ø8mm at edge midplane z = t * 0.5)
+            ops.push(DrillingOperation { id: format!("{}_{}_hdl_{}", cab.id, tag, i), op_type: DrillingType::Dowel, face: DrillingFace::LeftEdge, x: 0.0, y: dow_y, x2: 0.0, y2: 0.0, diameter: 8.0, width: 0.0, depth: 24.0, label: tr("Kavela Ø8 (Sol Kenar)", "Dowel Ø8 (Left Edge)").into() });
+            ops.push(DrillingOperation { id: format!("{}_{}_hdr_{}", cab.id, tag, i), op_type: DrillingType::Dowel, face: DrillingFace::RightEdge, x: inner_w, y: dow_y, x2: 0.0, y2: 0.0, diameter: 8.0, width: 0.0, depth: 24.0, label: tr("Kavela Ø8 (Sağ Kenar)", "Dowel Ø8 (Right Edge)").into() });
         }
     }
     ops
@@ -439,14 +464,16 @@ fn horiz_ops(cab: &CabinetModule, inner_w: f32, panel_d: f32, tag: &str) -> Vec<
 
 fn sink_vertical_rail_ops(cab: &CabinetModule, inner_w: f32, tag: &str) -> Vec<DrillingOperation> {
     let mut ops = Vec::new();
+    let ys = [25.0_f32, 75.0_f32];
     if cab.use_minifix {
         let x_right = (inner_w - 34.0).max(40.0);
-        for (i, dy) in [25.0_f32, 75.0_f32].iter().enumerate() {
+        for (i, &dy) in ys.iter().enumerate() {
             ops.push(DrillingOperation {
                 id: format!("{}_{}_mc1_{}", cab.id, tag, i),
                 op_type: DrillingType::MinifixCam,
+                face: DrillingFace::Top,
                 x: 34.0,
-                y: *dy,
+                y: dy,
                 x2: 0.0,
                 y2: 0.0,
                 diameter: 15.0,
@@ -457,8 +484,9 @@ fn sink_vertical_rail_ops(cab: &CabinetModule, inner_w: f32, tag: &str) -> Vec<D
             ops.push(DrillingOperation {
                 id: format!("{}_{}_mc2_{}", cab.id, tag, i),
                 op_type: DrillingType::MinifixCam,
+                face: DrillingFace::Top,
                 x: x_right,
-                y: *dy,
+                y: dy,
                 x2: 0.0,
                 y2: 0.0,
                 diameter: 15.0,
@@ -466,24 +494,79 @@ fn sink_vertical_rail_ops(cab: &CabinetModule, inner_w: f32, tag: &str) -> Vec<D
                 depth: 13.5,
                 label: "Minifix Ø15".into(),
             });
+            ops.push(DrillingOperation {
+                id: format!("{}_{}_hml_{}", cab.id, tag, i),
+                op_type: DrillingType::MinifixPin,
+                face: DrillingFace::LeftEdge,
+                x: 0.0,
+                y: dy,
+                x2: 0.0,
+                y2: 0.0,
+                diameter: 8.0,
+                width: 0.0,
+                depth: 34.0,
+                label: tr("Minifix Mil Ø8 (Sol Kenar)", "Minifix Bolt Ø8 (Left Edge)").into(),
+            });
+            ops.push(DrillingOperation {
+                id: format!("{}_{}_hmr_{}", cab.id, tag, i),
+                op_type: DrillingType::MinifixPin,
+                face: DrillingFace::RightEdge,
+                x: inner_w,
+                y: dy,
+                x2: 0.0,
+                y2: 0.0,
+                diameter: 8.0,
+                width: 0.0,
+                depth: 34.0,
+                label: tr("Minifix Mil Ø8 (Sağ Kenar)", "Minifix Bolt Ø8 (Right Edge)").into(),
+            });
         }
+    }
+    if cab.use_dowels {
+        ops.push(DrillingOperation {
+            id: format!("{}_{}_hdl_0", cab.id, tag),
+            op_type: DrillingType::Dowel,
+            face: DrillingFace::LeftEdge,
+            x: 0.0,
+            y: 50.0,
+            x2: 0.0,
+            y2: 0.0,
+            diameter: 8.0,
+            width: 0.0,
+            depth: 24.0,
+            label: tr("Kavela Ø8 (Sol Kenar)", "Dowel Ø8 (Left Edge)").into(),
+        });
+        ops.push(DrillingOperation {
+            id: format!("{}_{}_hdr_0", cab.id, tag),
+            op_type: DrillingType::Dowel,
+            face: DrillingFace::RightEdge,
+            x: inner_w,
+            y: 50.0,
+            x2: 0.0,
+            y2: 0.0,
+            diameter: 8.0,
+            width: 0.0,
+            depth: 24.0,
+            label: tr("Kavela Ø8 (Sağ Kenar)", "Dowel Ø8 (Right Edge)").into(),
+        });
     }
     ops
 }
 
 fn hood_rail_ops(cab: &CabinetModule, rail_span: f32, rail_w: f32, tag: &str) -> Vec<DrillingOperation> {
     let mut ops = Vec::new();
+    let y_low = (rail_w * 0.25).clamp(18.0, (rail_w - 18.0).max(18.0));
+    let y_high = (rail_w * 0.75).clamp(y_low, (rail_w - 18.0).max(y_low));
     if cab.use_minifix {
         let x_left = 34.0_f32.min((rail_span * 0.25).max(16.0));
         let x_right = (rail_span - 34.0).max((rail_span * 0.75).min((rail_span - 16.0).max(x_left)));
-        let y_low = (rail_w * 0.25).clamp(18.0, (rail_w - 18.0).max(18.0));
-        let y_high = (rail_w * 0.75).clamp(y_low, (rail_w - 18.0).max(y_low));
-        for (i, dy) in [y_low, y_high].iter().enumerate() {
+        for (i, &dy) in [y_low, y_high].iter().enumerate() {
             ops.push(DrillingOperation {
                 id: format!("{}_{}_mc1_{}", cab.id, tag, i),
                 op_type: DrillingType::MinifixCam,
+                face: DrillingFace::Top,
                 x: x_left,
-                y: *dy,
+                y: dy,
                 x2: 0.0,
                 y2: 0.0,
                 diameter: 15.0,
@@ -494,8 +577,9 @@ fn hood_rail_ops(cab: &CabinetModule, rail_span: f32, rail_w: f32, tag: &str) ->
             ops.push(DrillingOperation {
                 id: format!("{}_{}_mc2_{}", cab.id, tag, i),
                 op_type: DrillingType::MinifixCam,
+                face: DrillingFace::Top,
                 x: x_right,
-                y: *dy,
+                y: dy,
                 x2: 0.0,
                 y2: 0.0,
                 diameter: 15.0,
@@ -503,7 +587,62 @@ fn hood_rail_ops(cab: &CabinetModule, rail_span: f32, rail_w: f32, tag: &str) ->
                 depth: 13.5,
                 label: "Minifix Ø15".into(),
             });
+            ops.push(DrillingOperation {
+                id: format!("{}_{}_hml_{}", cab.id, tag, i),
+                op_type: DrillingType::MinifixPin,
+                face: DrillingFace::LeftEdge,
+                x: 0.0,
+                y: dy,
+                x2: 0.0,
+                y2: 0.0,
+                diameter: 8.0,
+                width: 0.0,
+                depth: 34.0,
+                label: tr("Minifix Mil Ø8 (Sol Kenar)", "Minifix Bolt Ø8 (Left Edge)").into(),
+            });
+            ops.push(DrillingOperation {
+                id: format!("{}_{}_hmr_{}", cab.id, tag, i),
+                op_type: DrillingType::MinifixPin,
+                face: DrillingFace::RightEdge,
+                x: rail_span,
+                y: dy,
+                x2: 0.0,
+                y2: 0.0,
+                diameter: 8.0,
+                width: 0.0,
+                depth: 34.0,
+                label: tr("Minifix Mil Ø8 (Sağ Kenar)", "Minifix Bolt Ø8 (Right Edge)").into(),
+            });
         }
+    }
+    if cab.use_dowels {
+        let y_mid = (rail_w * 0.5).clamp(16.0, (rail_w - 16.0).max(16.0));
+        ops.push(DrillingOperation {
+            id: format!("{}_{}_hdl_0", cab.id, tag),
+            op_type: DrillingType::Dowel,
+            face: DrillingFace::LeftEdge,
+            x: 0.0,
+            y: y_mid,
+            x2: 0.0,
+            y2: 0.0,
+            diameter: 8.0,
+            width: 0.0,
+            depth: 24.0,
+            label: tr("Kavela Ø8 (Sol Kenar)", "Dowel Ø8 (Left Edge)").into(),
+        });
+        ops.push(DrillingOperation {
+            id: format!("{}_{}_hdr_0", cab.id, tag),
+            op_type: DrillingType::Dowel,
+            face: DrillingFace::RightEdge,
+            x: rail_span,
+            y: y_mid,
+            x2: 0.0,
+            y2: 0.0,
+            diameter: 8.0,
+            width: 0.0,
+            depth: 24.0,
+            label: tr("Kavela Ø8 (Sağ Kenar)", "Dowel Ø8 (Right Edge)").into(),
+        });
     }
     ops
 }
@@ -534,6 +673,7 @@ fn handle_only_ops(cab: &CabinetModule, dw: f32, dh: f32, tag: &str) -> Vec<Dril
             ops.push(DrillingOperation {
                 id: format!("{}_{}_hd1", cab.id, tag),
                 op_type: DrillingType::Handle,
+                face: DrillingFace::Top,
                 x: hx,
                 y: hy,
                 x2: 0.0,
@@ -548,6 +688,7 @@ fn handle_only_ops(cab: &CabinetModule, dw: f32, dh: f32, tag: &str) -> Vec<Dril
             ops.push(DrillingOperation {
                 id: format!("{}_{}_hd1", cab.id, tag),
                 op_type: DrillingType::Handle,
+                face: DrillingFace::Top,
                 x: hx,
                 y: (hy - half_span).max(20.0),
                 x2: 0.0,
@@ -560,6 +701,7 @@ fn handle_only_ops(cab: &CabinetModule, dw: f32, dh: f32, tag: &str) -> Vec<Dril
             ops.push(DrillingOperation {
                 id: format!("{}_{}_hd2", cab.id, tag),
                 op_type: DrillingType::Handle,
+                face: DrillingFace::Top,
                 x: hx,
                 y: (hy + half_span).min((dw - 20.0).max(20.0)),
                 x2: 0.0,
@@ -584,16 +726,16 @@ fn door_ops(cab: &CabinetModule, dw: f32, dh: f32, tag: &str) -> Vec<DrillingOpe
     let em = (dh * 0.18).clamp(55.0, 100.0);
     for i in 0..hinges {
         let hx = em + if hinges > 1 { i as f32 * (dh - 2.0 * em) / (hinges - 1) as f32 } else { 0.0 };
-        ops.push(DrillingOperation { id: format!("{}_{}_h{}", cab.id, tag, i), op_type: DrillingType::HingeCup, x: hx, y: 21.5, x2: 0.0, y2: 0.0, diameter: 35.0, width: 0.0, depth: 13.0, label: tr("Tas Menteşe Ø35", "Hinge Cup Ø35").into() });
-        ops.push(DrillingOperation { id: format!("{}_{}_hs1_{}", cab.id, tag, i), op_type: DrillingType::HingeScrew, x: (hx - 22.5).max(10.0), y: 31.0, x2: 0.0, y2: 0.0, diameter: 3.0, width: 0.0, depth: 10.0, label: tr("Vida Ø3", "Screw Ø3").into() });
-        ops.push(DrillingOperation { id: format!("{}_{}_hs2_{}", cab.id, tag, i), op_type: DrillingType::HingeScrew, x: (hx + 22.5).min((dh - 10.0).max(10.0)), y: 31.0, x2: 0.0, y2: 0.0, diameter: 3.0, width: 0.0, depth: 10.0, label: tr("Vida Ø3", "Screw Ø3").into() });
+        ops.push(DrillingOperation { id: format!("{}_{}_h{}", cab.id, tag, i), op_type: DrillingType::HingeCup, face: DrillingFace::Top, x: hx, y: 21.5, x2: 0.0, y2: 0.0, diameter: 35.0, width: 0.0, depth: 13.0, label: tr("Tas Menteşe Ø35", "Hinge Cup Ø35").into() });
+        ops.push(DrillingOperation { id: format!("{}_{}_hs1_{}", cab.id, tag, i), op_type: DrillingType::HingeScrew, face: DrillingFace::Top, x: (hx - 22.5).max(10.0), y: 31.0, x2: 0.0, y2: 0.0, diameter: 3.0, width: 0.0, depth: 10.0, label: tr("Vida Ø3", "Screw Ø3").into() });
+        ops.push(DrillingOperation { id: format!("{}_{}_hs2_{}", cab.id, tag, i), op_type: DrillingType::HingeScrew, face: DrillingFace::Top, x: (hx + 22.5).min((dh - 10.0).max(10.0)), y: 31.0, x2: 0.0, y2: 0.0, diameter: 3.0, width: 0.0, depth: 10.0, label: tr("Vida Ø3", "Screw Ø3").into() });
     }
     if cab.handle_style != HandleStyle::Gola && cab.door_profile != DoorProfile::Gola {
         let hx = if cab.category.is_wall_hung() || cab.category == CabinetCategory::TopBridgeCabinet { 80.0 } else { (dh - 220.0).max(80.0) };
         let hy = (dw - 45.0).max(40.0);
-        ops.push(DrillingOperation { id: format!("{}_{}_hd1", cab.id, tag), op_type: DrillingType::Handle, x: hx, y: hy, x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: cab.board_thickness, label: tr("Kulp Ø5", "Handle Ø5").into() });
+        ops.push(DrillingOperation { id: format!("{}_{}_hd1", cab.id, tag), op_type: DrillingType::Handle, face: DrillingFace::Top, x: hx, y: hy, x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: cab.board_thickness, label: tr("Kulp Ø5", "Handle Ø5").into() });
         if cab.handle_style != HandleStyle::Knob {
-            ops.push(DrillingOperation { id: format!("{}_{}_hd2", cab.id, tag), op_type: DrillingType::Handle, x: (hx + 160.0).min((dh - 40.0).max(40.0)), y: hy, x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: cab.board_thickness, label: tr("Kulp Ø5", "Handle Ø5").into() });
+            ops.push(DrillingOperation { id: format!("{}_{}_hd2", cab.id, tag), op_type: DrillingType::Handle, face: DrillingFace::Top, x: (hx + 160.0).min((dh - 40.0).max(40.0)), y: hy, x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: cab.board_thickness, label: tr("Kulp Ø5", "Handle Ø5").into() });
         }
     }
     ops
@@ -660,6 +802,22 @@ pub fn generate_cabinet_parts(
             pt.x = pt.x.clamp(0.0, cl);
             pt.y = pt.y.clamp(0.0, cw);
         }
+        // Tag matching door & drawer-front panels with a shared grain_group when front material has grain
+        let is_front_panel = fgrain != GrainDirection::None
+            && mid == fm_id
+            && grain == fgrain
+            && !name.contains("Raf")
+            && !name.contains("Shelf")
+            && (name.contains("Kapak")
+                || name.contains("Kapağı")
+                || name.contains("Door")
+                || name.contains("Çekmece Klapa")
+                || name.contains("Drawer Front"));
+        let grain_group = if is_front_panel {
+            Some(format!("{}_fronts", cab.id))
+        } else {
+            None
+        };
         parts.push(CutPart {
             id: format!("{}_{}", cab.id, code),
             code,
@@ -675,6 +833,7 @@ pub fn generate_cabinet_parts(
             cut_width: cw,
             quantity: qty,
             grain,
+            grain_group,
             edge_banding: band,
             edge_band_id: cab.edge_band_id.clone(),
             ops,
@@ -1450,6 +1609,7 @@ pub fn generate_cabinet_parts(
                 ops.push(DrillingOperation {
                     id: format!("{}_{}_fgrv", cab.id, tag),
                     op_type: DrillingType::Groove,
+                    face: DrillingFace::Top,
                     x: niche_h + t * 0.5,
                     y: vent_gap + 16.0,
                     x2: (side_h - t * 0.5).max(niche_h + t + 10.0),
@@ -1468,6 +1628,7 @@ pub fn generate_cabinet_parts(
                         ops.push(DrillingOperation {
                             id: format!("{}_{}_fm{}", cab.id, tag, idx),
                             op_type: DrillingType::MinifixPin,
+                            face: DrillingFace::Top,
                             x,
                             y,
                             x2: 0.0,
@@ -1484,6 +1645,7 @@ pub fn generate_cabinet_parts(
                         ops.push(DrillingOperation {
                             id: format!("{}_{}_fd{}", cab.id, tag, idx),
                             op_type: DrillingType::Dowel,
+                            face: DrillingFace::Top,
                             x,
                             y: dy.clamp(16.0, (body_d - 16.0).max(16.0)),
                             x2: 0.0,
@@ -1747,6 +1909,7 @@ pub fn generate_cabinet_parts(
                         ops.push(DrillingOperation {
                             id: format!("{}_{}_om{}", cab.id, tag, idx),
                             op_type: DrillingType::MinifixPin,
+                            face: DrillingFace::Top,
                             x,
                             y,
                             x2: 0.0,
@@ -1763,6 +1926,7 @@ pub fn generate_cabinet_parts(
                         ops.push(DrillingOperation {
                             id: format!("{}_{}_od{}", cab.id, tag, idx),
                             op_type: DrillingType::Dowel,
+                            face: DrillingFace::Top,
                             x,
                             y: dy.clamp(16.0, (body_d - 16.0).max(16.0)),
                             x2: 0.0,
@@ -3676,9 +3840,14 @@ mod tests {
         assert!((rail_cp.edge_banding.bottom - sink.body_band_thickness).abs() < 0.01);
         assert_eq!(rail_cp.edge_banding.left, 0.0);
         assert_eq!(rail_cp.edge_banding.right, 0.0);
-        assert_eq!(rail_cp.ops.len(), 4);
-        for op in &rail_cp.ops {
+        let top_ops: Vec<&DrillingOperation> = rail_cp.ops.iter().filter(|o| o.face == DrillingFace::Top).collect();
+        let edge_ops: Vec<&DrillingOperation> = rail_cp.ops.iter().filter(|o| o.face != DrillingFace::Top).collect();
+        assert_eq!(top_ops.len(), 4);
+        assert!(edge_ops.len() >= 4, "sink vertical rail must emit 5-face horizontal edge ops");
+        for op in &top_ops {
             assert_eq!(op.op_type, DrillingType::MinifixCam);
+        }
+        for op in &rail_cp.ops {
             assert!(op.x >= 0.0 && op.x <= rail_cp.cut_length);
             assert!(op.y >= 0.0 && op.y <= rail_cp.cut_width);
         }
@@ -3927,11 +4096,16 @@ mod tests {
         assert!((bot_rail_cp.net_width - 100.0).abs() < 0.1);
         assert!((fascia_cp.net_length - hood.width).abs() < 0.1 && (fascia_cp.net_width - 220.0).abs() < 0.1);
         assert!(fascia_cp.edge_banding.top > 0.0 && fascia_cp.edge_banding.bottom > 0.0 && fascia_cp.edge_banding.left > 0.0 && fascia_cp.edge_banding.right > 0.0);
-        // Verify valid Minifix CNC ops inside bounds on both connecting rails
+        // Verify valid Minifix + 5-face edge CNC ops inside bounds on both connecting rails
         for rail_cp in [top_rail_cp, bot_rail_cp] {
-            assert_eq!(rail_cp.ops.len(), 4);
-            for op in &rail_cp.ops {
+            let top_ops: Vec<&DrillingOperation> = rail_cp.ops.iter().filter(|o| o.face == DrillingFace::Top).collect();
+            let edge_ops: Vec<&DrillingOperation> = rail_cp.ops.iter().filter(|o| o.face != DrillingFace::Top).collect();
+            assert_eq!(top_ops.len(), 4);
+            assert!(edge_ops.len() >= 4, "hood rail must emit 5-face horizontal edge ops");
+            for op in &top_ops {
                 assert_eq!(op.op_type, DrillingType::MinifixCam);
+            }
+            for op in &rail_cp.ops {
                 assert!(op.x >= 0.0 && op.x <= rail_cp.cut_length && op.y >= 0.0 && op.y <= rail_cp.cut_width);
             }
         }
@@ -4307,5 +4481,82 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn test_5face_horizontal_edge_drilling_and_grain_group_fronts() {
+        let mut mats = test_materials(false);
+        // Enable wood grain on front material
+        mats[1].has_grain = true;
+
+        // 1. Base cabinet with Minifix + Dowels -> bottom panel & top stretchers emit LeftEdge + RightEdge ops,
+        //    and doors carry grain_group = Some("cab_g1_fronts")
+        let base = create_cabinet_from_preset(
+            "cab_g1",
+            CabinetCategory::Base,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        let (parts, _, _, _) = generate_cabinet_parts(&base, &mats, &[], 0, None);
+
+        let bot = parts.iter().find(|p| p.name == "Alt Tabla").expect("bottom panel");
+        let left_edge_ops: Vec<&DrillingOperation> = bot.ops.iter().filter(|o| o.face == DrillingFace::LeftEdge).collect();
+        let right_edge_ops: Vec<&DrillingOperation> = bot.ops.iter().filter(|o| o.face == DrillingFace::RightEdge).collect();
+        assert!(left_edge_ops.len() >= 4, "bottom panel must have LeftEdge Minifix + Dowel ops");
+        assert!(right_edge_ops.len() >= 4, "bottom panel must have RightEdge Minifix + Dowel ops");
+        assert!(left_edge_ops.iter().all(|o| o.x.abs() < 0.01 && (o.diameter - 8.0).abs() < 0.01));
+        assert!(right_edge_ops.iter().all(|o| (o.x - bot.cut_length).abs() < 0.05 && (o.diameter - 8.0).abs() < 0.01));
+        assert!(left_edge_ops.iter().any(|o| o.op_type == DrillingType::Dowel));
+        assert!(left_edge_ops.iter().any(|o| o.op_type == DrillingType::MinifixPin));
+
+        let stretcher = parts.iter().find(|p| p.name == "Üst Kayıt (Ön + Arka)").expect("top stretcher");
+        assert!(stretcher.ops.iter().any(|o| o.face == DrillingFace::LeftEdge));
+        assert!(stretcher.ops.iter().any(|o| o.face == DrillingFace::RightEdge));
+
+        let door = parts.iter().find(|p| p.name == "Kapak").expect("door");
+        assert_eq!(door.grain_group.as_deref(), Some("cab_g1_fronts"));
+        // Body panels must NOT have front grain_group
+        assert!(bot.grain_group.is_none());
+
+        // 2. Drawer cabinet with grained front -> drawer fronts also carry grain_group
+        let drw = create_cabinet_from_preset(
+            "cab_d1",
+            CabinetCategory::Drawer,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        let (dparts, _, _, _) = generate_cabinet_parts(&drw, &mats, &[], 1, None);
+        let drw_front = dparts.iter().find(|p| p.name == "Çekmece Klapa").expect("drawer front");
+        assert_eq!(drw_front.grain_group.as_deref(), Some("cab_d1_fronts"));
+
+        // 3. Wall cabinet (solid top panel) -> Top panel also emits LeftEdge + RightEdge ops
+        let wall = create_cabinet_from_preset(
+            "cab_w1",
+            CabinetCategory::Wall,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        let (wparts, _, _, _) = generate_cabinet_parts(&wall, &mats, &[], 2, None);
+        let top = wparts.iter().find(|p| p.name == "Üst Tabla").expect("wall top panel");
+        assert!(top.ops.iter().any(|o| o.face == DrillingFace::LeftEdge));
+        assert!(top.ops.iter().any(|o| o.face == DrillingFace::RightEdge));
+
+        // 4. Non-grained front material -> grain_group must remain None
+        mats[1].has_grain = false;
+        let (nograin_parts, _, _, _) = generate_cabinet_parts(&base, &mats, &[], 0, None);
+        let ng_door = nograin_parts.iter().find(|p| p.name == "Kapak").unwrap();
+        assert!(ng_door.grain_group.is_none());
     }
 }

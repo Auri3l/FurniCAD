@@ -1,6 +1,6 @@
 use super::cabinet_engine::generate_cabinet_parts;
 use super::i18n::{is_en, tr};
-use super::room_engine::corner_local_geometry;
+use super::room_engine::{cabinet_world_aabb, corner_local_geometry, wall_geom_info, wall_length};
 use super::types::*;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -4321,6 +4321,551 @@ pub fn export_module_drawing_dxf(spec: &ModuleDrawingSpec) -> String {
 }
 
 // ============================================================
+// Site Plumbing / Electrical / Gas / Hood Rough-In Blueprint
+// (Tesisat Ön Hazırlık Paftası)
+// ============================================================
+
+#[derive(Clone, Debug)]
+pub struct RoughInPoint {
+    pub wall_id: String,
+    pub kind_label: String,
+    pub x_from_left_mm: f32,
+    pub y_from_floor_mm: f32,
+    pub note: String,
+}
+
+fn project_cabinet_to_wall(cab: &CabinetModule, design: &RoomDesign) -> (String, f32, f32) {
+    if design.walls.is_empty() {
+        let len = design.width.max(3000.0);
+        let x = (cab.x + cab.width * 0.5).clamp(0.0, len).round();
+        return ("w1".to_string(), x, len);
+    }
+    let bb = cabinet_world_aabb(cab);
+    let cx = (bb.min_x + bb.max_x) * 0.5;
+    let cz = (bb.min_z + bb.max_z) * 0.5;
+    let rcx = design.width * 0.5;
+    let rcz = design.depth * 0.5;
+
+    let mut best: Option<(f32, String, f32, f32)> = None;
+    for w in &design.walls {
+        let info = wall_geom_info(w, rcx, rcz);
+        let t = (cx - info.cab_origin_x) * info.cab_tx + (cz - info.cab_origin_y) * info.cab_ty;
+        let normal_dist = ((cx - info.cab_origin_x) * info.nx + (cz - info.cab_origin_y) * info.ny).abs();
+        let outside = if t < 0.0 {
+            -t
+        } else if t > info.length {
+            t - info.length
+        } else {
+            0.0
+        };
+        let mut ang_diff = (cab.rotation_y - info.rotation_y_deg).rem_euclid(360.0);
+        if ang_diff > 180.0 {
+            ang_diff = 360.0 - ang_diff;
+        }
+        let score = normal_dist + outside * 2.5 + ang_diff * 4.0;
+        if best.as_ref().map(|b| score < b.0).unwrap_or(true) {
+            best = Some((score, w.id.clone(), t.clamp(0.0, info.length).round(), info.length));
+        }
+    }
+    let (_, wid, x, wlen) = best.unwrap();
+    (wid, x, wlen)
+}
+
+/// Automatically collects all wall utility fixtures (Water, Gas, Outlet, Combi)
+/// PLUS inferred appliance hookups from placed cabinets (Sink, Dishwasher, Hob, Hood, OvenTall, Fridge).
+pub fn collect_roughin_points(design: &RoomDesign) -> Vec<RoughInPoint> {
+    let en = is_en();
+    let mut pts: Vec<RoughInPoint> = Vec::new();
+
+    // 1. Explicit wall utility fixtures
+    for fx in &design.fixtures {
+        if !fx.kind.is_utility() {
+            continue;
+        }
+        let x_mid = (fx.offset_mm + fx.width_mm * 0.5).max(0.0).round();
+        let y_elev = fx.elevation_mm.max(0.0).round();
+        let riser = if fx.has_vertical_riser {
+            if en {
+                " | Vertical riser pipe"
+            } else {
+                " | Dikey kolon / yükselen boru"
+            }
+        } else {
+            ""
+        };
+        pts.push(RoughInPoint {
+            wall_id: fx.wall_id.clone(),
+            kind_label: fx.kind.label().to_string(),
+            x_from_left_mm: x_mid,
+            y_from_floor_mm: y_elev,
+            note: format!(
+                "{} ({:.0}×{:.0} mm){}",
+                fx.name, fx.width_mm, fx.height_mm, riser
+            ),
+        });
+    }
+
+    // 2. Inferred appliance hookups from placed cabinets
+    for cab in &design.cabinets {
+        let (wall_id, x_c, wall_len) = project_cabinet_to_wall(cab, design);
+        match cab.category {
+            CabinetCategory::Sink => {
+                pts.push(RoughInPoint {
+                    wall_id: wall_id.clone(),
+                    kind_label: tr(
+                        "Evye Soğuk/Sıcak Su + Ø50 Gider",
+                        "Sink Cold/Hot Water + Ø50 Drain",
+                    )
+                    .to_string(),
+                    x_from_left_mm: x_c,
+                    y_from_floor_mm: 500.0,
+                    note: if en {
+                        format!(
+                            "{}: Cold/Hot 1/2\" angle valves (150mm spacing) + Ø50 PVC drain at Y=500mm",
+                            cab.name
+                        )
+                    } else {
+                        format!(
+                            "{}: Soğuk/Sıcak 1/2\" taharet musluğu (150mm aks) + Ø50 PVC pis su gideri (Y=500mm)",
+                            cab.name
+                        )
+                    },
+                });
+            }
+            CabinetCategory::Dishwasher => {
+                pts.push(RoughInPoint {
+                    wall_id: wall_id.clone(),
+                    kind_label: tr(
+                        "Bulaşık Mak. Soğuk Su + Gider",
+                        "Dishwasher Cold Water + Drain",
+                    )
+                    .to_string(),
+                    x_from_left_mm: x_c,
+                    y_from_floor_mm: 500.0,
+                    note: if en {
+                        format!(
+                            "{}: 3/4\" cold supply tap + Ø50 drain (route to adjacent sink cabinet)",
+                            cab.name
+                        )
+                    } else {
+                        format!(
+                            "{}: 3/4\" soğuk su musluğu + Ø50 gider (yan evye dolabından erişim)",
+                            cab.name
+                        )
+                    },
+                });
+                pts.push(RoughInPoint {
+                    wall_id: wall_id.clone(),
+                    kind_label: tr(
+                        "16A Topraklı Priz (Bulaşık Mak.)",
+                        "16A Grounded Socket (Dishwasher)",
+                    )
+                    .to_string(),
+                    x_from_left_mm: (x_c + 120.0).min(wall_len).round(),
+                    y_from_floor_mm: 500.0,
+                    note: if en {
+                        format!("{}: Dedicated 16A / 2.5mm² grounded socket", cab.name)
+                    } else {
+                        format!("{}: Bağımsız 16A / 2.5mm² topraklı priz hattı", cab.name)
+                    },
+                });
+            }
+            CabinetCategory::Hob => {
+                pts.push(RoughInPoint {
+                    wall_id: wall_id.clone(),
+                    kind_label: tr(
+                        "Ocak Gaz / 3-Faz Elektrik",
+                        "Hob Gas / 3-Phase Electric",
+                    )
+                    .to_string(),
+                    x_from_left_mm: x_c,
+                    y_from_floor_mm: 650.0,
+                    note: if en {
+                        format!(
+                            "{}: Gas shutoff valve + 3-phase / 16A induction supply below countertop (Y=650mm)",
+                            cab.name
+                        )
+                    } else {
+                        format!(
+                            "{}: Doğalgaz vanası + 3-faz / 16A indüksiyon elektrik çıkışı (Y=650mm)",
+                            cab.name
+                        )
+                    },
+                });
+            }
+            CabinetCategory::Hood => {
+                let hood_y = (cab.y + cab.height + 120.0).round();
+                let duct = if cab.hood_config.duct_diameter_mm > 50.0 {
+                    cab.hood_config.duct_diameter_mm
+                } else {
+                    150.0
+                };
+                pts.push(RoughInPoint {
+                    wall_id: wall_id.clone(),
+                    kind_label: tr(
+                        "Davlumbaz Baca (Ø150) + Priz",
+                        "Hood Exhaust Duct (Ø150) + Socket",
+                    )
+                    .to_string(),
+                    x_from_left_mm: x_c,
+                    y_from_floor_mm: hood_y,
+                    note: if en {
+                        format!(
+                            "{}: Ø{:.0}mm exhaust duct opening + 16A hood power socket at Y={:.0}mm",
+                            cab.name, duct, hood_y
+                        )
+                    } else {
+                        format!(
+                            "{}: Ø{:.0}mm baca deliği + 16A davlumbaz elektrik prizi (Y={:.0}mm)",
+                            cab.name, duct, hood_y
+                        )
+                    },
+                });
+            }
+            CabinetCategory::OvenTall => {
+                let oven_y = (cab.oven_base_height_mm.clamp(450.0, 900.0) + 150.0).round();
+                pts.push(RoughInPoint {
+                    wall_id: wall_id.clone(),
+                    kind_label: tr("16A Ankastre Fırın Prizi", "16A Built-in Oven Socket")
+                        .to_string(),
+                    x_from_left_mm: x_c,
+                    y_from_floor_mm: oven_y,
+                    note: if en {
+                        format!("{}: Dedicated 16A oven power line (3x2.5mm²)", cab.name)
+                    } else {
+                        format!("{}: Bağımsız 16A fırın sigorta hattı (3x2.5mm²)", cab.name)
+                    },
+                });
+                if cab.has_microwave_niche {
+                    let mw_y = (cab.oven_base_height_mm.clamp(450.0, 900.0) + 595.0 + 180.0).round();
+                    pts.push(RoughInPoint {
+                        wall_id: wall_id.clone(),
+                        kind_label: tr("16A Mikrodalga Prizi", "16A Microwave Socket").to_string(),
+                        x_from_left_mm: x_c,
+                        y_from_floor_mm: mw_y,
+                        note: if en {
+                            format!("{}: 16A grounded socket behind microwave niche", cab.name)
+                        } else {
+                            format!("{}: Mikrodalga nişi arkası 16A topraklı priz", cab.name)
+                        },
+                    });
+                }
+            }
+            CabinetCategory::Fridge => {
+                pts.push(RoughInPoint {
+                    wall_id: wall_id.clone(),
+                    kind_label: tr("16A Buzdolabı Prizi", "16A Fridge Socket").to_string(),
+                    x_from_left_mm: x_c,
+                    y_from_floor_mm: 450.0,
+                    note: if en {
+                        format!("{}: Dedicated 16A socket (continuous power, Y=450mm)", cab.name)
+                    } else {
+                        format!("{}: Sürekli enerjili 16A buzdolabı prizi (Y=450mm)", cab.name)
+                    },
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pts.sort_by(|a, b| {
+        a.wall_id
+            .cmp(&b.wall_id)
+            .then_with(|| a.x_from_left_mm.total_cmp(&b.x_from_left_mm))
+            .then_with(|| a.y_from_floor_mm.total_cmp(&b.y_from_floor_mm))
+    });
+    pts
+}
+
+fn roughin_color_hex(kind_label: &str) -> &'static str {
+    let low = kind_label.to_lowercase();
+    if low.contains("su") || low.contains("water") || low.contains("gider") || low.contains("drain") {
+        "#0284c7"
+    } else if low.contains("gaz") || low.contains("gas") || low.contains("kombi") || low.contains("combi") {
+        "#d97706"
+    } else if low.contains("baca") || low.contains("duct") || low.contains("hood") || low.contains("davlumbaz") {
+        "#7c3aed"
+    } else {
+        "#dc2626"
+    }
+}
+
+/// Exports a printable contractor Site Plumbing/Electrical/Gas/Hood Rough-In Sheet (HTML + per-wall SVG elevations + Coordinate Table).
+pub fn export_roughin_html(
+    design: &RoomDesign,
+    project_name: &str,
+    customer_name: &str,
+) -> String {
+    let en = is_en();
+    let points = collect_roughin_points(design);
+    let numbered: Vec<(usize, &RoughInPoint)> = points.iter().enumerate().map(|(i, p)| (i + 1, p)).collect();
+
+    let mut wall_ids: Vec<String> = Vec::new();
+    for w in &design.walls {
+        if !wall_ids.contains(&w.id) {
+            wall_ids.push(w.id.clone());
+        }
+    }
+    for pt in &points {
+        if !wall_ids.contains(&pt.wall_id) {
+            wall_ids.push(pt.wall_id.clone());
+        }
+    }
+    if wall_ids.is_empty() {
+        wall_ids.push("w1".to_string());
+    }
+
+    let mut h = String::with_capacity(16384);
+    let _ = write!(
+        h,
+        "<!DOCTYPE html><html lang=\"{}\"><head><meta charset=\"utf-8\">\
+<title>{} — {}</title>\
+<style>\
+@page {{ size: A4 landscape; margin: 10mm; }}\
+* {{ box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }}\
+body {{ margin: 0; padding: 14px; color: #0f172a; background: #fff; font-size: 11px; }}\
+.hdr {{ background: #0f172a; color: #fff; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #f59e0b; }}\
+.hdr h1 {{ margin: 0; font-size: 15px; letter-spacing: 0.4px; }}\
+.meta {{ font-size: 11px; color: #fde68a; text-align: right; }}\
+.legend {{ display: flex; gap: 18px; padding: 6px 12px; background: #f1f5f9; border: 1px solid #cbd5e1; margin: 8px 0 10px 0; font-weight: 600; }}\
+.dot {{ display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }}\
+.walls {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 10px; margin-bottom: 12px; }}\
+.wall-card {{ border: 1px solid #94a3b8; border-radius: 3px; padding: 6px; page-break-inside: avoid; }}\
+.wall-card h3 {{ margin: 0 0 6px 0; font-size: 12px; color: #0f172a; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px; }}\
+table {{ width: 100%; border-collapse: collapse; margin-top: 6px; }}\
+th {{ background: #1e293b; color: #fff; padding: 5px 7px; text-align: left; font-size: 10.5px; }}\
+td {{ border-bottom: 1px solid #e2e8f0; padding: 4px 7px; font-size: 10.5px; }}\
+tr:nth-child(even) td {{ background: #f8fafc; }}\
+.coord {{ font-family: Consolas, monospace; font-weight: 700; color: #0369a1; }}\
+.badge {{ display: inline-block; padding: 1px 6px; border-radius: 9px; color: #fff; font-weight: 700; font-size: 10px; }}\
+.note-box {{ margin-top: 10px; padding: 7px 10px; background: #fffbeb; border-left: 3px solid #d97706; font-size: 10.5px; }}\
+</style></head><body>",
+        if en { "en" } else { "tr" },
+        tr("Tesisat Ön Hazırlık Paftası", "Site Rough-In Blueprint"),
+        esc_xml(project_name)
+    );
+
+    let _ = write!(
+        h,
+        "<div class=\"hdr\"><div><h1>{}</h1></div>\
+<div class=\"meta\"><strong>{}</strong><br>{}: {} | {}</div></div>",
+        tr(
+            "TESİSAT ÖN HAZIRLIK PAFTASI (SU / ELEKTRİK / GAZ / BACA)",
+            "SITE ROUGH-IN BLUEPRINT (PLUMBING / ELECTRICAL / GAS / DUCT)"
+        ),
+        esc_xml(project_name),
+        tr("Müşteri", "Customer"),
+        esc_xml(customer_name),
+        today_iso()
+    );
+
+    let _ = write!(
+        h,
+        "<div class=\"legend\">\
+<span><i class=\"dot\" style=\"background:#0284c7\"></i>{}</span>\
+<span><i class=\"dot\" style=\"background:#dc2626\"></i>{}</span>\
+<span><i class=\"dot\" style=\"background:#d97706\"></i>{}</span>\
+<span><i class=\"dot\" style=\"background:#7c3aed\"></i>{}</span>\
+</div><div class=\"walls\">",
+        tr("Su &amp; Pis Su Gideri", "Water &amp; Drain"),
+        tr("Elektrik Prizi (16A / 3-Faz)", "Electrical Socket (16A / 3-Ph)"),
+        tr("Doğalgaz &amp; Kombi", "Gas &amp; Combi Boiler"),
+        tr("Davlumbaz Bacası (Ø150)", "Hood Exhaust Duct (Ø150)")
+    );
+
+    // Per-wall SVG Elevation Diagrams
+    for wid in &wall_ids {
+        let wall_ref = design.walls.iter().find(|w| &w.id == wid);
+        let wlen = wall_ref.map(wall_length).unwrap_or_else(|| design.width.max(3000.0));
+        let wh = wall_ref.map(|w| w.height).unwrap_or_else(|| design.height.max(2600.0));
+        let w_pts: Vec<(usize, &RoughInPoint)> = numbered
+            .iter()
+            .copied()
+            .filter(|(_, p)| p.wall_id == *wid)
+            .collect();
+
+        let svg_w = 540.0_f32;
+        let svg_h = 260.0_f32;
+        let pad_l = 48.0_f32;
+        let pad_r = 18.0_f32;
+        let pad_t = 18.0_f32;
+        let pad_b = 34.0_f32;
+        let iw = svg_w - pad_l - pad_r;
+        let ih = svg_h - pad_t - pad_b;
+        let sc = (iw / wlen.max(500.0)).min(ih / wh.max(1800.0));
+        let ox = pad_l + (iw - wlen * sc) * 0.5;
+        let oy_bot = pad_t + ih - (ih - wh * sc) * 0.5;
+        let sx = |mm: f32| ox + mm * sc;
+        let sy = |mm: f32| oy_bot - mm * sc;
+
+        let _ = write!(
+            h,
+            "<div class=\"wall-card\"><h3>{}: {} ({:.0} × {:.0} mm) — {} {}</h3>\
+<svg viewBox=\"0 0 {:.0} {:.0}\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\">\
+<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"#f8fafc\" stroke=\"#0f172a\" stroke-width=\"1.6\"/>",
+            tr("DUVAR", "WALL"),
+            esc_xml(wid),
+            wlen,
+            wh,
+            w_pts.len(),
+            tr("nokta", "points"),
+            svg_w,
+            svg_h,
+            sx(0.0),
+            sy(wh),
+            wlen * sc,
+            wh * sc
+        );
+
+        // Horizontal reference elevation lines
+        for (elev, lbl) in [(860.0_f32, "860mm"), (1450.0_f32, "1450mm")] {
+            if elev < wh {
+                let _ = write!(
+                    h,
+                    "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#94a3b8\" stroke-width=\"0.8\" stroke-dasharray=\"5,4\"/>\
+<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" font-size=\"8.5\" fill=\"#64748b\">{}</text>",
+                    sx(0.0),
+                    sy(elev),
+                    sx(wlen),
+                    sy(elev),
+                    sx(0.0) - 5.0,
+                    sy(elev) + 3.0,
+                    lbl
+                );
+            }
+        }
+        // Y=0 and Y=wall_h labels
+        let _ = write!(
+            h,
+            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" font-size=\"9\" font-weight=\"700\" fill=\"#0f172a\">0</text>\
+<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" font-size=\"9\" font-weight=\"700\" fill=\"#0f172a\">{:.0}</text>",
+            sx(0.0) - 5.0,
+            sy(0.0) + 3.0,
+            sx(0.0) - 5.0,
+            sy(wh) + 3.0,
+            wh
+        );
+
+        // X-axis mm ticks every 500mm
+        let mut xtick = 0.0_f32;
+        while xtick <= wlen + 1.0 {
+            let xval = xtick.min(wlen);
+            let px = sx(xval);
+            let _ = write!(
+                h,
+                "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#475569\" stroke-width=\"0.9\"/>\
+<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"8.5\" fill=\"#475569\">{:.0}</text>",
+                px,
+                sy(0.0),
+                px,
+                sy(0.0) + 5.0,
+                px,
+                sy(0.0) + 16.0,
+                xval
+            );
+            xtick += 500.0;
+        }
+        let _ = write!(
+            h,
+            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"8.5\" fill=\"#0369a1\" font-weight=\"700\">{}</text>",
+            sx(wlen * 0.5),
+            svg_h - 4.0,
+            tr("Soldan Mesafe X (mm)", "Distance from Left X (mm)")
+        );
+
+        // Ghost cabinet boxes on this wall
+        if let Some(w_ref) = wall_ref {
+            let info = wall_geom_info(w_ref, design.width * 0.5, design.depth * 0.5);
+            for cab in &design.cabinets {
+                let bb = cabinet_world_aabb(cab);
+                let cx_w = (bb.min_x + bb.max_x) * 0.5;
+                let cz_w = (bb.min_z + bb.max_z) * 0.5;
+                let dist = ((cx_w - info.cab_origin_x) * info.nx + (cz_w - info.cab_origin_y) * info.ny).abs();
+                let t = (cx_w - info.cab_origin_x) * info.cab_tx + (cz_w - info.cab_origin_y) * info.cab_ty;
+                if dist <= cab.depth + 220.0 && t >= -100.0 && t <= wlen + 100.0 {
+                    let left = (t - cab.width * 0.5).clamp(0.0, wlen);
+                    let right = (t + cab.width * 0.5).clamp(0.0, wlen);
+                    if right > left + 10.0 {
+                        let rx = sx(left);
+                        let ry = sy((cab.y + cab.height).min(wh));
+                        let rw = (right - left) * sc;
+                        let rh = (cab.height.min(wh - cab.y)).max(0.0) * sc;
+                        let _ = write!(
+                            h,
+                            "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"1\" stroke-dasharray=\"3,2\"/>",
+                            rx, ry, rw, rh
+                        );
+                    }
+                }
+            }
+        }
+
+        // Rough-in point markers + crosshairs
+        for &(num, pt) in &w_pts {
+            let px = sx(pt.x_from_left_mm.clamp(0.0, wlen));
+            let py = sy(pt.y_from_floor_mm.clamp(0.0, wh));
+            let col = roughin_color_hex(&pt.kind_label);
+            let _ = write!(
+                h,
+                "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"0.7\" stroke-dasharray=\"2,2\" opacity=\"0.7\"/>\
+<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"0.7\" stroke-dasharray=\"2,2\" opacity=\"0.7\"/>\
+<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"8.5\" fill=\"#fff\" stroke=\"{}\" stroke-width=\"1.8\"/>\
+<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"8.5\" font-weight=\"700\" fill=\"{}\">{}</text>\
+<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"7.5\" fill=\"#1e293b\">({:.0},{:.0})</text>",
+                px, py, px, sy(0.0), col,
+                sx(0.0), py, px, py, col,
+                px, py, col,
+                px, py + 3.0, col, num,
+                px, py - 11.0, pt.x_from_left_mm, pt.y_from_floor_mm
+            );
+        }
+
+        h.push_str("</svg></div>");
+    }
+
+    h.push_str("</div>");
+
+    // Complete Rough-In Coordinate Table
+    let _ = write!(
+        h,
+        "<table><thead><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+        tr("Duvar", "Wall"),
+        tr("Tesisat Tipi / Nokta", "Rough-In Point Type"),
+        tr("Soldan X (mm)", "X from Left (mm)"),
+        tr("Yerden Y (mm)", "Y from Floor (mm)"),
+        tr("Usta / Şantiye Açıklaması", "Contractor / Site Note")
+    );
+    for &(num, pt) in &numbered {
+        let col = roughin_color_hex(&pt.kind_label);
+        let _ = write!(
+            h,
+            "<tr><td><span class=\"badge\" style=\"background:{}\">#{}</span></td>\
+<td><strong>{}</strong></td><td>{}</td>\
+<td class=\"coord\">{:.0} mm</td><td class=\"coord\">{:.0} mm</td><td>{}</td></tr>",
+            col,
+            num,
+            esc_xml(&pt.wall_id),
+            esc_xml(&pt.kind_label),
+            pt.x_from_left_mm,
+            pt.y_from_floor_mm,
+            esc_xml(&pt.note)
+        );
+    }
+    let _ = write!(
+        h,
+        "</tbody></table>\
+<div class=\"note-box\"><strong>{}:</strong> {}</div>\
+</body></html>",
+        tr("Şantiye Kontrol Notu", "Site Verification Note"),
+        tr(
+            "Tüm ölçüler bitmiş şap/seramik zemin kotundan (+0.00) ve duvar sol iç köşesinden milimetre (mm) olarak verilmiştir. Montaj öncesi lazer metre ile doğrulayınız.",
+            "All coordinates are given in millimeters (mm) from finished floor level (+0.00) and inner left wall corner. Verify on-site with a laser distance meter prior to rough-in."
+        )
+    );
+    h
+}
+
+// ============================================================
 // Unit Tests
 // ============================================================
 
@@ -4538,5 +5083,59 @@ mod tests {
         assert!(spec120d.assembly_notes.iter().any(|n| n.contains("Çapraz Ön Kapak")));
         let dxf = export_module_drawing_dxf(&spec120d);
         assert!(dxf.contains("ENTITIES") && dxf.contains("EOF"));
+    }
+
+    #[test]
+    fn test_collect_roughin_points_and_export_roughin_html() {
+        let mut design = RoomDesign::default();
+        crate::core::room_engine::create_room_template(
+            &mut design,
+            crate::core::room_engine::RoomShape::L,
+            3800.0,
+            3000.0,
+            2600.0,
+        );
+        design.cabinets.push(make_cab("c_sink", CabinetCategory::Sink));
+        design.cabinets.push(make_cab("c_dw", CabinetCategory::Dishwasher));
+        design.cabinets.push(make_cab("c_hob", CabinetCategory::Hob));
+        design.cabinets.push(make_cab("c_hood", CabinetCategory::Hood));
+        let mut oven = make_cab("c_oven", CabinetCategory::OvenTall);
+        oven.has_microwave_niche = true;
+        design.cabinets.push(oven);
+        design.cabinets.push(make_cab("c_fridge", CabinetCategory::Fridge));
+
+        let pts = collect_roughin_points(&design);
+        assert!(pts.len() >= 10, "Expected wall fixtures + inferred appliance hookups, got {}", pts.len());
+        assert!(pts.iter().any(|p| p.y_from_floor_mm == 500.0 && (p.kind_label.contains("Ø50") || p.kind_label.contains("Drain"))));
+        assert!(pts.iter().any(|p| p.y_from_floor_mm == 650.0));
+        assert!(pts.iter().any(|p| p.kind_label.contains("Ø150")));
+        assert!(pts.iter().any(|p| p.kind_label.contains("16A")));
+
+        let html = export_roughin_html(&design, "PRJ-001 Test Mutfak", "Ahmet Yılmaz");
+        assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(html.contains("<svg "));
+        assert!(html.contains("500 mm") && html.contains("650 mm"));
+        assert!(html.contains("PRJ-001 Test Mutfak"));
+    }
+
+    #[test]
+    fn test_roughin_english_and_empty_walls_fallback() {
+        let _guard = crate::core::i18n::LangGuard::new(crate::core::i18n::AppLang::En);
+        let mut design = RoomDesign::default();
+        design.width = 3200.0;
+        design.height = 2500.0;
+        design.cabinets.push(make_cab("c_sink", CabinetCategory::Sink));
+        design.cabinets.push(make_cab("c_hood", CabinetCategory::Hood));
+
+        let pts = collect_roughin_points(&design);
+        assert_eq!(pts.len(), 2);
+        assert!(pts.iter().all(|p| p.wall_id == "w1"));
+        assert!(pts.iter().any(|p| p.kind_label.contains("Sink Cold/Hot Water")));
+        assert!(pts.iter().any(|p| p.kind_label.contains("Hood Exhaust Duct")));
+
+        let html = export_roughin_html(&design, "EN Kitchen", "John Doe");
+        assert!(html.contains("lang=\"en\""));
+        assert!(html.contains("SITE ROUGH-IN BLUEPRINT"));
+        assert!(html.contains("Distance from Left X (mm)"));
     }
 }

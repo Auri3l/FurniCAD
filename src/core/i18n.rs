@@ -287,15 +287,16 @@ mod tests {
             assert!(csv.contains("Code;Module;Part;Material;Thickness"));
         }
 
-        // 8. MCP Server: 13 tools, `set_language` persistence, and per-call `lang` override
-        assert_eq!(tool_catalog_summary().len(), 13);
+        // 8. MCP Server: 14 tools, `set_language` persistence, and per-call `lang` override
+        assert_eq!(tool_catalog_summary().len(), 14);
         let mut srv = McpServer::open(&tmp_db.to_string_lossy()).expect("open mcp server");
         let list_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
             .expect("tools/list");
         let tools = list_resp["result"]["tools"].as_array().expect("tools");
-        assert_eq!(tools.len(), 13);
+        assert_eq!(tools.len(), 14);
         assert!(tools.iter().any(|t| t["name"] == "set_language"));
+        assert!(tools.iter().any(|t| t["name"] == "export_roughin_blueprint"));
 
         // Switch via MCP `set_language` -> English
         let set_en_resp = srv

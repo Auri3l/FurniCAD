@@ -1,5 +1,8 @@
 use super::app_state::{AppState, AppTab};
-use crate::core::cam_export::{export_cutlist_csv, export_sheet_dxf, export_sheet_gcode};
+use crate::core::cam_export::{
+    export_cutlist_csv, export_sheet_dxf, export_sheet_gcode, export_sheet_industrial_program,
+    import_cutlist_csv,
+};
 use crate::core::i18n::{is_en, tr};
 use crate::core::material_resolver::MaterialStatus;
 use crate::core::module_drawing::{
@@ -7,9 +10,10 @@ use crate::core::module_drawing::{
     export_module_drawing_svg, DrawingLineStyle, DrawingView2D, ModuleDrawingSpec,
 };
 use crate::core::report_export::{
-    build_labels_html, build_quote_html, export_html_to_pdf, export_workshop_pack,
+    build_labels_html, export_html_to_pdf, export_workshop_pack,
 };
 use crate::core::types::*;
+use crate::core::vector_pdf::{export_module_drawings_pdf, export_quote_pdf, export_roughin_pdf};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use std::collections::BTreeMap;
 
@@ -635,7 +639,11 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         inspect.selected_part_idx = None;
     }
 
-    // Global metrics bar + Labels PDF button
+    // Global metrics bar + Offcut Stock toggle/harvest + Labels buttons
+    let mut offcut_toggle_changed = false;
+    let mut save_offcuts_clicked = false;
+    let harvested_cnt = st.bundle.nesting.harvested_offcuts.len();
+    let avail_stock_offcuts = st.db.offcuts.iter().filter(|o| !o.used).count();
     ui.horizontal_wrapped(|ui| {
         let global_stats = if is_en() {
             format!(
@@ -655,6 +663,30 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             )
         };
         ui.label(global_stats);
+        ui.separator();
+        let offcut_chk_lbl = if is_en() {
+            format!("Use Offcut Stock First ({})", avail_stock_offcuts)
+        } else {
+            format!("Önce Fire Stoğunu Kullan ({})", avail_stock_offcuts)
+        };
+        if ui
+            .checkbox(&mut st.use_offcuts_in_nesting, offcut_chk_lbl)
+            .changed()
+        {
+            offcut_toggle_changed = true;
+        }
+        ui.separator();
+        let harv_lbl = if is_en() {
+            format!("Save Offcuts to Stock ({} >= 400×600mm)", harvested_cnt)
+        } else {
+            format!("Fireleri Stoğa Kaydet ({} adet >= 400×600mm)", harvested_cnt)
+        };
+        if ui
+            .add_enabled(harvested_cnt > 0, egui::Button::new(harv_lbl))
+            .clicked()
+        {
+            save_offcuts_clicked = true;
+        }
         ui.separator();
         if ui.button(tr("Etiket PDF", "Labels PDF")).clicked() {
             if let (Some(prj), Some(path)) = (
@@ -680,19 +712,57 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             }
         }
     });
+    if offcut_toggle_changed {
+        st.recompute_all();
+        st.notify(
+            tr(
+                "Fire stoğu tercihiyle yerleşim güncellendi.",
+                "Nesting updated with offcut stock preference.",
+            ),
+            now,
+        );
+    }
+    if save_offcuts_clicked {
+        let proj_code = st
+            .active_project()
+            .map(|p| p.code.clone())
+            .unwrap_or_else(|| "PRJ".to_string());
+        let items = st.bundle.nesting.collect_offcut_items(&proj_code);
+        let cnt = items.len();
+        for it in &items {
+            st.db.upsert_offcut(it);
+        }
+        let msg = if is_en() {
+            format!("Saved {} usable offcut(s) to inventory.", cnt)
+        } else {
+            format!("{} adet kullanılabilir fire parça stoğa kaydedildi.", cnt)
+        };
+        st.notify(msg, now);
+    }
+    if st.bundle.nesting.sheets.is_empty() {
+        return;
+    }
+    if st.selected_sheet_idx >= st.bundle.nesting.sheets.len() {
+        st.selected_sheet_idx = 0;
+    }
 
     // Sheet selector pills
     ui.horizontal_wrapped(|ui| {
         for (i, sh) in st.bundle.nesting.sheets.iter().enumerate() {
+            let off_tag = if sh.is_offcut_sheet {
+                tr("[FİRE] ", "[OFFCUT] ")
+            } else {
+                ""
+            };
             let lbl = if is_en() {
                 format!(
-                    "#{} {} ({:.0}mm · {:.0}%)",
-                    sh.sheet_index, sh.material_name, sh.thickness, sh.utilization_pct
+                    "{}#{} {} ({:.0}mm · {:.0}%)",
+                    off_tag, sh.sheet_index, sh.material_name, sh.thickness, sh.utilization_pct
                 )
             } else {
                 format!(
-                    "#{} {} ({:.0}mm · %{:.0})",
-                    sh.sheet_index, sh.material_name, sh.thickness, sh.utilization_pct
+                    "{}#{} {} ({:.0}mm · %{:.0})",
+                    off_tag, sh.sheet_index, sh.material_name, sh.thickness, sh.utilization_pct
                 )
             };
             if ui
@@ -869,6 +939,37 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
     ui.add_space(4.0_f32);
 
+    // Collapsible Panel-Saw Cut Sequence (Ebatlama Kesim Sırası)
+    if !sh.cut_sequence.is_empty() {
+        let seq_hdr = if is_en() {
+            format!(
+                "Panel-Saw Cut Sequence ({} steps · {} usable offcut(s))",
+                sh.cut_sequence.len(),
+                sh.usable_offcuts.len()
+            )
+        } else {
+            format!(
+                "Ebatlama Kesim Sırası ({} adım · {} adet kullanılabilir fire)",
+                sh.cut_sequence.len(),
+                sh.usable_offcuts.len()
+            )
+        };
+        egui::CollapsingHeader::new(egui::RichText::new(seq_hdr).strong().small())
+            .id_salt(("panel_saw_seq", sh.sheet_index))
+            .default_open(false)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("panel_saw_seq_scroll")
+                    .max_height(110.0_f32)
+                    .show(ui, |ui| {
+                        for step in &sh.cut_sequence {
+                            ui.small(step);
+                        }
+                    });
+            });
+        ui.add_space(2.0_f32);
+    }
+
     let total_w = ui.available_width().max(320.0_f32);
     let total_h = (ui.available_height() - 8.0_f32).max(260.0_f32);
     let inspector_w = if total_w >= 760.0 { 290.0_f32 } else { 220.0_f32 };
@@ -945,6 +1046,40 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         };
         let mut clicked_hit: Option<usize> = None;
         let mut hovered_hit: Option<usize> = None;
+
+        // Usable harvested offcut remnants overlay (>= 400x600mm)
+        let offcut_fill = if dark {
+            Color32::from_rgba_unmultiplied(16, 185, 129, 36)
+        } else {
+            Color32::from_rgba_unmultiplied(16, 185, 129, 45)
+        };
+        let offcut_brd = if dark {
+            Color32::from_rgb(52, 211, 153)
+        } else {
+            Color32::from_rgb(5, 150, 105)
+        };
+        for oc in &sh.usable_offcuts {
+            let or = Rect::from_min_size(
+                Pos2::new(ox + oc.x * sc, oy + oc.y * sc),
+                Vec2::new(oc.length_mm * sc, oc.width_mm * sc),
+            );
+            painter.rect_filled(or, 1.0_f32, offcut_fill);
+            painter.rect_stroke(or, 1.0_f32, Stroke::new(1.0_f32, offcut_brd), StrokeKind::Inside);
+            if or.width() > 48.0 && or.height() > 22.0 {
+                painter.text(
+                    or.center(),
+                    Align2::CENTER_CENTER,
+                    format!(
+                        "{}\n{:.0}×{:.0}",
+                        tr("FİRE", "OFFCUT"),
+                        oc.length_mm,
+                        oc.width_mm
+                    ),
+                    FontId::proportional(8.8_f32),
+                    offcut_brd,
+                );
+            }
+        }
 
         for (idx, p) in sh.placements.iter().enumerate() {
             let pr = Rect::from_min_size(
@@ -1417,9 +1552,11 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         .map(|p| (p.cut_length * p.cut_width * p.quantity as f32) / 1_000_000.0_f32)
         .sum();
 
-    let mut csv_toast: Option<&'static str> = None;
+    let mut csv_toast: Option<String> = None;
+    let mut import_csv_clicked = false;
+    let mut clear_imported_clicked = false;
 
-    // Row 1: Summary & export actions
+    // Row 1: Summary & export/import actions
     ui.horizontal_wrapped(|ui| {
         let sum_txt = if is_en() {
             format!(
@@ -1452,11 +1589,56 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             {
                 let csv = export_cutlist_csv(&st.bundle.parts);
                 let ok = std::fs::write(path, csv).is_ok();
-                csv_toast = Some(if ok {
-                    tr("Kesim listesi CSV kaydedildi.", "Cutlist CSV saved.")
-                } else {
-                    tr("CSV yazılamadı.", "Failed to write CSV.")
-                });
+                csv_toast = Some(
+                    if ok {
+                        tr("Kesim listesi CSV kaydedildi.", "Cutlist CSV saved.")
+                    } else {
+                        tr("CSV yazılamadı.", "Failed to write CSV.")
+                    }
+                    .to_string(),
+                );
+            }
+        }
+        if ui
+            .button(tr("CSV İçe Aktar (Optimik)", "Import CSV (Optimik)"))
+            .clicked()
+        {
+            import_csv_clicked = true;
+        }
+        if !st.imported_cutlist_parts.is_empty() {
+            let clr_lbl = if is_en() {
+                format!("Clear Imported ({})", st.imported_cutlist_parts.len())
+            } else {
+                format!("İçe Aktarılanı Temizle ({})", st.imported_cutlist_parts.len())
+            };
+            if ui.button(clr_lbl).clicked() {
+                clear_imported_clicked = true;
+            }
+        }
+        if ui
+            .button(tr("QR/Barkod Etiketler (HTML)", "QR/Barcode Labels (HTML)"))
+            .clicked()
+        {
+            if let (Some(prj), Some(path)) = (
+                st.active_project(),
+                rfd::FileDialog::new()
+                    .set_file_name(tr("qr_barkod_etiketler.html", "qr_barcode_labels.html"))
+                    .add_filter("HTML", &["html"])
+                    .save_file(),
+            ) {
+                let html = build_labels_html(prj, &st.bundle.parts);
+                let ok = std::fs::write(&path, html).is_ok();
+                csv_toast = Some(
+                    if ok {
+                        tr(
+                            "QR/Barkod etiketler (HTML) kaydedildi.",
+                            "QR/Barcode labels (HTML) saved.",
+                        )
+                    } else {
+                        tr("Etiket HTML yazılamadı.", "Failed to write labels HTML.")
+                    }
+                    .to_string(),
+                );
             }
         }
     });
@@ -1639,6 +1821,57 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             });
     }
 
+    if import_csv_clicked {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("CSV / Optimik", &["csv", "txt"])
+            .pick_file()
+        {
+            match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    let (def_id, def_name) = st
+                        .db
+                        .materials
+                        .first()
+                        .map(|m| (m.id.clone(), m.name.clone()))
+                        .unwrap_or_else(|| ("mat_beyaz_sunta".into(), "18mm Beyaz Suntalam".into()));
+                    let parsed = import_cutlist_csv(&text, &def_id, &def_name);
+                    if parsed.is_empty() {
+                        csv_toast = Some(
+                            tr(
+                                "CSV içinde geçerli parça satırı bulunamadı.",
+                                "No valid cutlist rows found in CSV.",
+                            )
+                            .to_string(),
+                        );
+                    } else {
+                        let cnt = parsed.len();
+                        st.imported_cutlist_parts.extend(parsed);
+                        st.recompute_all();
+                        csv_toast = Some(if is_en() {
+                            format!("Imported {} cutlist part(s) from CSV into nesting.", cnt)
+                        } else {
+                            format!("CSV'den {} parça kesim listesine ve nesting'e eklendi.", cnt)
+                        });
+                    }
+                }
+                Err(e) => {
+                    csv_toast = Some(format!("{}: {}", tr("CSV okunamadı", "Failed to read CSV"), e));
+                }
+            }
+        }
+    }
+    if clear_imported_clicked {
+        st.imported_cutlist_parts.clear();
+        st.recompute_all();
+        csv_toast = Some(
+            tr(
+                "İçe aktarılan CSV parçaları temizlendi.",
+                "Cleared imported CSV parts.",
+            )
+            .to_string(),
+        );
+    }
+
     if let Some((mid, pname)) = row_io.goto_3d {
         st.select_single_cabinet(mid.clone());
         st.highlight_part_module_id = Some(mid);
@@ -1670,12 +1903,19 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
 fn render_cnc_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     let sh = st.bundle.nesting.sheets[st.selected_sheet_idx].clone();
-    let mut toast_msg: Option<&'static str> = None;
+    let mut toast_msg: Option<String> = None;
     ui.horizontal_wrapped(|ui| {
         ui.label("Post-Processor:");
-        ui.selectable_value(&mut st.cnc_settings.post_processor, 0, "GRBL");
-        ui.selectable_value(&mut st.cnc_settings.post_processor, 1, "Mach3");
-        ui.checkbox(&mut st.cnc_settings.use_tabs, "Holding Tab");
+        ui.selectable_value(&mut st.cnc_settings.post_processor, 0, "GRBL (.nc)");
+        ui.selectable_value(&mut st.cnc_settings.post_processor, 1, "Mach3 (.nc)");
+        ui.selectable_value(&mut st.cnc_settings.post_processor, 2, "Homag (.mpr)");
+        ui.selectable_value(&mut st.cnc_settings.post_processor, 3, "Biesse (.cix)");
+        ui.selectable_value(&mut st.cnc_settings.post_processor, 4, "SCM (.xxl)");
+        ui.selectable_value(&mut st.cnc_settings.post_processor, 5, "Felder (.tcn)");
+        if st.cnc_settings.post_processor < 2 {
+            ui.checkbox(&mut st.cnc_settings.use_tabs, "Holding Tab");
+        }
+        ui.separator();
         if ui.button(tr("DXF Kaydet", "Save DXF")).clicked() {
             if let Some(path) = rfd::FileDialog::new()
                 .set_file_name(format!("{}_{}.dxf", tr("plaka", "sheet"), sh.sheet_index))
@@ -1683,28 +1923,50 @@ fn render_cnc_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                 .save_file()
             {
                 let ok = std::fs::write(path, export_sheet_dxf(&sh)).is_ok();
-                toast_msg = Some(if ok {
-                    tr("DXF kaydedildi.", "DXF saved.")
-                } else {
-                    tr("DXF yazılamadı.", "Failed to write DXF.")
-                });
+                toast_msg = Some(
+                    if ok {
+                        tr("DXF kaydedildi.", "DXF saved.")
+                    } else {
+                        tr("DXF yazılamadı.", "Failed to write DXF.")
+                    }
+                    .to_string(),
+                );
             }
         }
-        if ui
-            .button(tr("G-Kodu Kaydet (.nc)", "Save G-Code (.nc)"))
-            .clicked()
-        {
+
+        let (save_btn_lbl, save_ext, filter_name) = match st.cnc_settings.post_processor {
+            2 => (tr("Homag Kaydet (.mpr)", "Save Homag (.mpr)"), "mpr", "Homag WoodWOP"),
+            3 => (tr("Biesse Kaydet (.cix)", "Save Biesse (.cix)"), "cix", "Biesse bSolid"),
+            4 => (tr("SCM Kaydet (.xxl)", "Save SCM (.xxl)"), "xxl", "SCM Xilog"),
+            5 => (tr("Felder Kaydet (.tcn)", "Save Felder (.tcn)"), "tcn", "Felder Format4"),
+            _ => (tr("G-Kodu Kaydet (.nc)", "Save G-Code (.nc)"), "nc", "G-Code"),
+        };
+
+        if ui.button(save_btn_lbl).clicked() {
             if let Some(path) = rfd::FileDialog::new()
-                .set_file_name(format!("{}_{}.nc", tr("plaka", "sheet"), sh.sheet_index))
-                .add_filter("G-Code", &["nc", "gcode"])
+                .set_file_name(format!(
+                    "{}_{}.{}",
+                    tr("plaka", "sheet"),
+                    sh.sheet_index,
+                    save_ext
+                ))
+                .add_filter(filter_name, &[save_ext])
                 .save_file()
             {
-                let (gc, _, _) = export_sheet_gcode(&sh, &st.db.tools, &st.cnc_settings);
-                let ok = std::fs::write(path, gc).is_ok();
-                toast_msg = Some(if ok {
-                    tr("G-Kodu (.nc) kaydedildi.", "G-Code (.nc) saved.")
+                let code_str = if st.cnc_settings.post_processor >= 2 {
+                    export_sheet_industrial_program(&sh, st.cnc_settings.post_processor as usize).0
                 } else {
-                    tr("G-Kodu yazılamadı.", "Failed to write G-Code.")
+                    export_sheet_gcode(&sh, &st.db.tools, &st.cnc_settings).0
+                };
+                let ok = std::fs::write(path, code_str).is_ok();
+                toast_msg = Some(if ok {
+                    if is_en() {
+                        format!("Saved {} (.{}).", filter_name, save_ext)
+                    } else {
+                        format!("{} (.{}) kaydedildi.", filter_name, save_ext)
+                    }
+                } else {
+                    tr("CNC dosyası yazılamadı.", "Failed to write CNC file.").to_string()
                 });
             }
         }
@@ -1712,22 +1974,56 @@ fn render_cnc_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     if let Some(m) = toast_msg {
         st.notify(m, now);
     }
-    let (gc, est_min, tot_mm) = export_sheet_gcode(&sh, &st.db.tools, &st.cnc_settings);
-    let cnc_stats = if is_en() {
-        format!(
-            "Est. Cycle Time: {:.1} min | Total Toolpath: {:.1} m",
-            est_min,
-            tot_mm * 0.001_f32
-        )
+
+    let (code_out, stats_line) = if st.cnc_settings.post_processor >= 2 {
+        let (prog, ext) =
+            export_sheet_industrial_program(&sh, st.cnc_settings.post_processor as usize);
+        let edge_ops: usize = sh
+            .placements
+            .iter()
+            .flat_map(|p| p.ops.iter())
+            .filter(|o| o.face != DrillingFace::Top)
+            .count();
+        let total_ops: usize = sh.placements.iter().map(|p| p.ops.len()).sum();
+        let info = if is_en() {
+            format!(
+                "Industrial 5-Face CNC ({}) | Parts: {} | Total Ops: {} ({} horizontal edge drills) | Lines: {}",
+                ext,
+                sh.placements.len(),
+                total_ops,
+                edge_ops,
+                prog.lines().count()
+            )
+        } else {
+            format!(
+                "Endüstriyel 5-Yüzey CNC ({}) | Parça: {} | Toplam İşlem: {} ({} yatay kenar delik) | Satır: {}",
+                ext,
+                sh.placements.len(),
+                total_ops,
+                edge_ops,
+                prog.lines().count()
+            )
+        };
+        (prog, info)
     } else {
-        format!(
-            "Tahmini İşlem Süresi: {:.1} dk | Toplam Takım Yolu: {:.1} m",
-            est_min,
-            tot_mm * 0.001_f32
-        )
+        let (gc, est_min, tot_mm) = export_sheet_gcode(&sh, &st.db.tools, &st.cnc_settings);
+        let info = if is_en() {
+            format!(
+                "Est. Cycle Time: {:.1} min | Total Toolpath: {:.1} m",
+                est_min,
+                tot_mm * 0.001_f32
+            )
+        } else {
+            format!(
+                "Tahmini İşlem Süresi: {:.1} dk | Toplam Takım Yolu: {:.1} m",
+                est_min,
+                tot_mm * 0.001_f32
+            )
+        };
+        (gc, info)
     };
-    ui.label(cnc_stats);
-    let mut preview = gc.lines().take(120).collect::<Vec<_>>().join("\n");
+    ui.label(stats_line);
+    let mut preview = code_out.lines().take(140).collect::<Vec<_>>().join("\n");
     egui::ScrollArea::vertical()
         .id_salt("gcode_prev")
         .show(ui, |ui| {
@@ -2398,7 +2694,7 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                     ui.add_space(6.0_f32);
 
                     // Scrollable Module List
-                    let list_h = (total_h - 305.0_f32).clamp(130.0_f32, 460.0_f32);
+                    let list_h = (total_h - 368.0_f32).clamp(110.0_f32, 410.0_f32);
                     egui::ScrollArea::vertical()
                         .id_salt("module_drawing_selector_list")
                         .max_height(list_h)
@@ -2684,6 +2980,118 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
                                     } else {
                                         format!("HTML kitapçığı yazılamadı: {}", e)
                                     });
+                                }
+                            }
+                        }
+                    }
+
+                    let pdf_btn_bg = if dark {
+                        Color32::from_rgb(16, 124, 65)
+                    } else {
+                        Color32::from_rgb(15, 118, 60)
+                    };
+                    if ui
+                        .add_sized(
+                            [full_btn_w, 28.0_f32],
+                            egui::Button::new(
+                                egui::RichText::new(tr(
+                                    "Tüm Modüller PDF (Saf Rust)",
+                                    "All Modules PDF (Pure Rust)",
+                                ))
+                                .size(11.0_f32)
+                                .strong()
+                                .color(Color32::WHITE),
+                            )
+                            .fill(pdf_btn_bg),
+                        )
+                        .clicked()
+                    {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_file_name(tr("imalat_paftalari.pdf", "module_blueprints_all.pdf"))
+                            .add_filter("PDF", &["pdf"])
+                            .save_file()
+                        {
+                            let pdf_bytes = export_module_drawings_pdf(
+                                &prj.design,
+                                &st.db.materials,
+                                &project_name,
+                                &customer_name,
+                            );
+                            match std::fs::write(&path, pdf_bytes) {
+                                Ok(_) => {
+                                    toast_msg = Some(if is_en() {
+                                        format!(
+                                            "All modules ({}) native PDF saved -> {}",
+                                            cab_count,
+                                            path.display()
+                                        )
+                                    } else {
+                                        format!(
+                                            "Tüm modüller ({} adet) saf Rust PDF kaydedildi -> {}",
+                                            cab_count,
+                                            path.display()
+                                        )
+                                    });
+                                }
+                                Err(e) => {
+                                    toast_msg = Some(format!(
+                                        "{}: {}",
+                                        tr("PDF yazılamadı", "Failed to write PDF"),
+                                        e
+                                    ));
+                                }
+                            }
+                        }
+                    }
+
+                    let roughin_btn_bg = if dark {
+                        Color32::from_rgb(180, 83, 9)
+                    } else {
+                        Color32::from_rgb(217, 119, 6)
+                    };
+                    if ui
+                        .add_sized(
+                            [full_btn_w, 28.0_f32],
+                            egui::Button::new(
+                                egui::RichText::new(tr(
+                                    "Tesisat Ön Hazırlık Paftası (PDF)",
+                                    "Site Rough-In Sheet (PDF)",
+                                ))
+                                .size(10.8_f32)
+                                .strong()
+                                .color(Color32::WHITE),
+                            )
+                            .fill(roughin_btn_bg),
+                        )
+                        .clicked()
+                    {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_file_name(tr(
+                                "tesisat_on_hazirlik.pdf",
+                                "site_roughin_blueprint.pdf",
+                            ))
+                            .add_filter("PDF", &["pdf"])
+                            .save_file()
+                        {
+                            let pdf_bytes =
+                                export_roughin_pdf(&prj.design, &project_name, &customer_name);
+                            match std::fs::write(&path, pdf_bytes) {
+                                Ok(_) => {
+                                    toast_msg = Some(if is_en() {
+                                        format!("Site Rough-In PDF saved -> {}", path.display())
+                                    } else {
+                                        format!(
+                                            "Tesisat Ön Hazırlık Paftası PDF kaydedildi -> {}",
+                                            path.display()
+                                        )
+                                    });
+                                }
+                                Err(e) => {
+                                    toast_msg = Some(format!(
+                                        "{}: {}",
+                                        tr("Tesisat PDF yazılamadı", "Failed to write Rough-In PDF"),
+                                        e
+                                    ));
                                 }
                             }
                         }
@@ -3350,19 +3758,21 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     }
     if export_pdf_req {
         if let Some(p) = st.active_project() {
-            let acc = st.db.accounts.iter().find(|a| a.id == p.account_id);
             if let Some(path) = rfd::FileDialog::new()
                 .set_file_name(format!("{}_Rev{}.pdf", p.code, p.revision))
                 .add_filter("PDF", &["pdf"])
                 .save_file()
             {
-                let html = build_quote_html(p, acc, &st.bundle, &st.db.settings);
-                let ok = export_html_to_pdf(&html, &path);
+                let pdf_bytes = export_quote_pdf(p, &st.bundle, &st.db.settings);
+                let ok = std::fs::write(&path, pdf_bytes).is_ok();
                 st.notify(
                     if ok {
-                        tr("Teklif PDF kaydedildi.", "Quote PDF saved.")
+                        tr(
+                            "Teklif PDF (Saf Rust) kaydedildi.",
+                            "Quote PDF (Pure Rust) saved.",
+                        )
                     } else {
-                        tr("PDF oluşturulamadı.", "Failed to generate PDF.")
+                        tr("PDF yazılamadı.", "Failed to write PDF.")
                     },
                     now,
                 );

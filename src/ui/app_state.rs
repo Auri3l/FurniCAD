@@ -5,6 +5,7 @@ use crate::core::kitchen_generator::{KitchenGeneratorConfig, WardrobeGeneratorCo
 use crate::core::material_resolver::{
     diagnose_project_materials, refresh_material_snapshots, MaterialDiagnostic, StyleTier,
 };
+use crate::core::nesting::nest_parts_with_offcuts;
 use crate::core::types::*;
 use crate::db::database::AppDatabase;
 
@@ -148,6 +149,8 @@ pub struct AppState {
     pub hovered: Selection,
     pub selected_solid_idx: usize,
     pub nesting_mode: NestingMode,
+    pub use_offcuts_in_nesting: bool,
+    pub imported_cutlist_parts: Vec<CutPart>,
     pub cnc_settings: CncSettings,
     pub view_mode: usize, // 0=3D, 1=3D+2D, 2=2D Plan, 3=2D Elevation
     pub plan_tool: usize, // 0=Select, 1=Wall, 2=Window, 3=Door, 4=Gas, 5=Water, 6=Outlet, 7=Combi, 8=Column, 9=Ruler
@@ -219,6 +222,8 @@ impl AppState {
             hovered: Selection::None,
             selected_solid_idx: 0,
             nesting_mode: NestingMode::MaxRects,
+            use_offcuts_in_nesting: true,
+            imported_cutlist_parts: Vec::new(),
             cnc_settings: CncSettings::default(),
             view_mode: 1,
             plan_tool: 0,
@@ -455,8 +460,10 @@ impl AppState {
 
         if let Some(resp) = self.solver.try_recv_latest() {
             if resp.rev == self.solver_rev {
-                let gt = resp.bundle.cost.grand_total;
-                self.bundle = resp.bundle;
+                let mut bundle = resp.bundle;
+                self.apply_offcuts_and_imports(&mut bundle);
+                let gt = bundle.cost.grand_total;
+                self.bundle = bundle;
                 self.material_diagnostics = resp.diagnostics;
                 if let Some(pm) = self.active_project_mut() {
                     pm.grand_total = gt;
@@ -469,6 +476,32 @@ impl AppState {
         false
     }
 
+    fn apply_offcuts_and_imports(&self, bundle: &mut ManufacturingBundle) {
+        if !self.imported_cutlist_parts.is_empty() {
+            bundle.parts.extend(self.imported_cutlist_parts.iter().cloned());
+            bundle.cost.total_parts_count = bundle.parts.iter().map(|p| p.quantity).sum();
+        }
+        let kerf = match self.nesting_mode {
+            NestingMode::Guillotine => self.db.settings.default_saw_kerf,
+            NestingMode::MaxRects => self.db.settings.default_cnc_bit_dia,
+        }
+        .max(2.0);
+        let offcuts_slice: &[OffcutItem] = if self.use_offcuts_in_nesting {
+            &self.db.offcuts
+        } else {
+            &[]
+        };
+        bundle.nesting = nest_parts_with_offcuts(
+            &bundle.parts,
+            &self.db.materials,
+            kerf,
+            self.db.settings.default_trim_margin,
+            self.nesting_mode,
+            offcuts_slice,
+        );
+        bundle.cost.total_sheets = bundle.nesting.sheets.len();
+    }
+
     pub fn ensure_bundle(&mut self) {
         if !self.bundle_dirty {
             return;
@@ -477,7 +510,7 @@ impl AppState {
         self.pending_solve_at = None;
         self.solver_busy = false;
         if let Some(p) = self.active_project() {
-            let bundle = build_manufacturing_bundle(
+            let mut bundle = build_manufacturing_bundle(
                 p,
                 &self.db.materials,
                 &self.db.bands,
@@ -485,6 +518,7 @@ impl AppState {
                 &self.db.settings,
                 self.nesting_mode,
             );
+            self.apply_offcuts_and_imports(&mut bundle);
             let diags = diagnose_project_materials(&p.design, &bundle, &self.db.materials);
             let gt = bundle.cost.grand_total;
             self.bundle = bundle;

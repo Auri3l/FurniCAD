@@ -1,7 +1,16 @@
+use super::i18n::is_en;
 use super::types::*;
 
+const MIN_OFFCUT_SHORT_MM: f32 = 400.0;
+const MIN_OFFCUT_LONG_MM: f32 = 600.0;
+
 #[derive(Clone, Copy)]
-struct Rect { x: f32, y: f32, w: f32, h: f32 }
+struct Rect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
 
 impl Rect {
     fn intersects(&self, o: &Rect) -> bool {
@@ -9,6 +18,9 @@ impl Rect {
     }
     fn contains(&self, o: &Rect) -> bool {
         o.x >= self.x && o.y >= self.y && o.x + o.w <= self.x + self.w && o.y + o.h <= self.y + self.h
+    }
+    fn is_usable_offcut(&self) -> bool {
+        self.w.min(self.h) >= MIN_OFFCUT_SHORT_MM && self.w.max(self.h) >= MIN_OFFCUT_LONG_MM
     }
 }
 
@@ -25,8 +37,12 @@ impl<'a> Bin<'a> {
             part_name: part.name.clone(),
             x: (x * 10.0).round() / 10.0,
             y: (y * 10.0).round() / 10.0,
-            width: w, height: h, rotated, thickness: part.thickness,
-            ops: part.ops.clone(), contour: part.contour.clone(),
+            width: w,
+            height: h,
+            rotated,
+            thickness: part.thickness,
+            ops: part.ops.clone(),
+            contour: part.contour.clone(),
         });
         self.sheet.used_area_mm2 += w * h;
     }
@@ -36,11 +52,15 @@ impl<'a> Bin<'a> {
         for (i, r) in self.free.iter().enumerate() {
             if iw <= r.w && ih <= r.h {
                 let sc = (r.w - iw).min(r.h - ih);
-                if best.map(|b| sc < b.2).unwrap_or(true) { best = Some((i, false, sc)); }
+                if best.map(|b| sc < b.2).unwrap_or(true) {
+                    best = Some((i, false, sc));
+                }
             }
             if can_rot && ih <= r.w && iw <= r.h {
                 let sc = (r.w - ih).min(r.h - iw);
-                if best.map(|b| sc < b.2).unwrap_or(true) { best = Some((i, true, sc)); }
+                if best.map(|b| sc < b.2).unwrap_or(true) {
+                    best = Some((i, true, sc));
+                }
             }
         }
         let Some((idx, rot, _)) = best else { return false };
@@ -50,11 +70,19 @@ impl<'a> Bin<'a> {
         let rw = ch.w - pw - self.kerf;
         let rh = ch.h - ph - self.kerf;
         if rw <= rh {
-            if rw > 10.0 { self.free.push(Rect { x: ch.x + pw + self.kerf, y: ch.y, w: rw, h: ph }); }
-            if rh > 10.0 { self.free.push(Rect { x: ch.x, y: ch.y + ph + self.kerf, w: ch.w, h: rh }); }
+            if rw > 10.0 {
+                self.free.push(Rect { x: ch.x + pw + self.kerf, y: ch.y, w: rw, h: ph });
+            }
+            if rh > 10.0 {
+                self.free.push(Rect { x: ch.x, y: ch.y + ph + self.kerf, w: ch.w, h: rh });
+            }
         } else {
-            if rh > 10.0 { self.free.push(Rect { x: ch.x, y: ch.y + ph + self.kerf, w: pw, h: rh }); }
-            if rw > 10.0 { self.free.push(Rect { x: ch.x + pw + self.kerf, y: ch.y, w: rw, h: ch.h }); }
+            if rh > 10.0 {
+                self.free.push(Rect { x: ch.x, y: ch.y + ph + self.kerf, w: pw, h: rh });
+            }
+            if rw > 10.0 {
+                self.free.push(Rect { x: ch.x + pw + self.kerf, y: ch.y, w: rw, h: ch.h });
+            }
         }
         true
     }
@@ -82,11 +110,22 @@ impl<'a> Bin<'a> {
         let pad = Rect { x: br.x, y: br.y, w: br.w + self.kerf, h: br.h + self.kerf };
         let mut next = Vec::with_capacity(self.free.len() + 4);
         for f in &self.free {
-            if !f.intersects(&pad) { next.push(*f); continue; }
-            if pad.x > f.x && pad.x < f.x + f.w { next.push(Rect { x: f.x, y: f.y, w: pad.x - f.x, h: f.h }); }
-            if pad.x + pad.w < f.x + f.w { next.push(Rect { x: pad.x + pad.w, y: f.y, w: f.x + f.w - (pad.x + pad.w), h: f.h }); }
-            if pad.y > f.y && pad.y < f.y + f.h { next.push(Rect { x: f.x, y: f.y, w: f.w, h: pad.y - f.y }); }
-            if pad.y + pad.h < f.y + f.h { next.push(Rect { x: f.x, y: pad.y + pad.h, w: f.w, h: f.y + f.h - (pad.y + pad.h) }); }
+            if !f.intersects(&pad) {
+                next.push(*f);
+                continue;
+            }
+            if pad.x > f.x && pad.x < f.x + f.w {
+                next.push(Rect { x: f.x, y: f.y, w: pad.x - f.x, h: f.h });
+            }
+            if pad.x + pad.w < f.x + f.w {
+                next.push(Rect { x: pad.x + pad.w, y: f.y, w: f.x + f.w - (pad.x + pad.w), h: f.h });
+            }
+            if pad.y > f.y && pad.y < f.y + f.h {
+                next.push(Rect { x: f.x, y: f.y, w: f.w, h: pad.y - f.y });
+            }
+            if pad.y + pad.h < f.y + f.h {
+                next.push(Rect { x: f.x, y: pad.y + pad.h, w: f.w, h: f.y + f.h - (pad.y + pad.h) });
+            }
         }
         next.retain(|r| r.w >= 15.0 && r.h >= 15.0);
         let mut pruned = Vec::with_capacity(next.len());
@@ -98,9 +137,159 @@ impl<'a> Bin<'a> {
         self.free = pruned;
         true
     }
+
+    fn insert(&mut self, mode: NestingMode, part: &CutPart, code: String, iw: f32, ih: f32, can_rot: bool, base_rot: bool) -> bool {
+        match mode {
+            NestingMode::Guillotine => self.insert_guillotine(part, code, iw, ih, can_rot, base_rot),
+            NestingMode::MaxRects => self.insert_maxrects(part, code, iw, ih, can_rot, base_rot),
+        }
+    }
 }
 
+/// Extracts non-overlapping usable offcut rectangles (`>= 400 × 600 mm`) from remaining free rects.
+fn extract_usable_offcuts(free: &[Rect]) -> Vec<OffcutRect> {
+    let mut cands: Vec<Rect> = free.iter().copied().filter(|r| r.is_usable_offcut()).collect();
+    cands.sort_by(|a, b| (b.w * b.h).total_cmp(&(a.w * a.h)));
+    let mut chosen: Vec<Rect> = Vec::new();
+    for r in cands {
+        if !chosen.iter().any(|c| c.intersects(&r)) {
+            chosen.push(r);
+        }
+    }
+    chosen
+        .into_iter()
+        .map(|r| OffcutRect {
+            x: (r.x * 10.0).round() / 10.0,
+            y: (r.y * 10.0).round() / 10.0,
+            length_mm: (r.w * 10.0).round() / 10.0,
+            width_mm: (r.h * 10.0).round() / 10.0,
+        })
+        .collect()
+}
+
+/// Builds a staged, human-readable bilingual panel-saw cut sequence (Trim -> Rip Strips -> Crosscuts -> Remnants).
+fn build_panel_saw_sequence(sheet: &NestedSheet) -> Vec<String> {
+    let en = is_en();
+    let mut seq = Vec::new();
+    if sheet.placements.is_empty() {
+        return seq;
+    }
+
+    if sheet.trim_margin > 0.0 {
+        let uw = (sheet.sheet_width - 2.0 * sheet.trim_margin).max(0.0);
+        let uh = (sheet.sheet_height - 2.0 * sheet.trim_margin).max(0.0);
+        if en {
+            seq.push(format!(
+                "1. Squaring Trim: trim {:.0} mm off 4 edges (usable {:.0}x{:.0} mm, kerf {:.1} mm)",
+                sheet.trim_margin, uw, uh, sheet.kerf
+            ));
+        } else {
+            seq.push(format!(
+                "1. Gönye Temizleme: 4 kenardan {:.0} mm temizlik kesimi (net {:.0}x{:.0} mm, testere {:.1} mm)",
+                sheet.trim_margin, uw, uh, sheet.kerf
+            ));
+        }
+    }
+
+    // Group placements into horizontal rip strips (by quantized Y coordinate)
+    let mut strips: Vec<(f32, f32, Vec<&PlacedPart>)> = Vec::new();
+    let mut sorted_parts: Vec<&PlacedPart> = sheet.placements.iter().collect();
+    sorted_parts.sort_by(|a, b| a.y.total_cmp(&b.y).then_with(|| a.x.total_cmp(&b.x)));
+
+    for p in sorted_parts {
+        if let Some(last) = strips.last_mut() {
+            if (p.y - last.0).abs() <= 1.0 {
+                last.1 = last.1.max(p.y + p.height);
+                last.2.push(p);
+                continue;
+            }
+        }
+        strips.push((p.y, p.y + p.height, vec![p]));
+    }
+
+    for (si, (y0, y1, mut strip_parts)) in strips.into_iter().enumerate() {
+        strip_parts.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let strip_h = (y1 - y0).max(0.0);
+        if en {
+            seq.push(format!(
+                "Rip Strip #{}: Y={:.1}..{:.1} mm (strip width {:.1} mm, {} parts)",
+                si + 1,
+                y0,
+                y1,
+                strip_h,
+                strip_parts.len()
+            ));
+        } else {
+            seq.push(format!(
+                "Boy Kesim Şeridi #{}: Y={:.1}..{:.1} mm (şerit eni {:.1} mm, {} parça)",
+                si + 1,
+                y0,
+                y1,
+                strip_h,
+                strip_parts.len()
+            ));
+        }
+        for p in strip_parts {
+            if en {
+                seq.push(format!(
+                    "  -> Crosscut: {} ({}) {:.1}x{:.1} mm @ X={:.1} mm",
+                    p.part_code, p.part_name, p.width, p.height, p.x
+                ));
+            } else {
+                seq.push(format!(
+                    "  -> Enine Kesim: {} ({}) {:.1}x{:.1} mm @ X={:.1} mm",
+                    p.part_code, p.part_name, p.width, p.height, p.x
+                ));
+            }
+        }
+    }
+
+    if !sheet.usable_offcuts.is_empty() {
+        if en {
+            seq.push(format!(
+                "Remnant Recovery: {} usable offcut(s) >= {:.0}x{:.0} mm harvested",
+                sheet.usable_offcuts.len(),
+                MIN_OFFCUT_SHORT_MM,
+                MIN_OFFCUT_LONG_MM
+            ));
+        } else {
+            seq.push(format!(
+                "Fire Kurtarma: {} adet kullanılabilir parça (>= {:.0}x{:.0} mm) ayrıldı",
+                sheet.usable_offcuts.len(),
+                MIN_OFFCUT_SHORT_MM,
+                MIN_OFFCUT_LONG_MM
+            ));
+        }
+    }
+
+    seq
+}
+
+/// Backward-compatible nesting entry point (delegates to `nest_parts_with_offcuts` with no offcuts).
 pub fn run_nesting(parts: &[CutPart], mats: &[MaterialItem], mode: NestingMode, kerf: f32, trim: f32) -> NestingResult {
+    nest_parts_with_offcuts(parts, mats, kerf, trim, mode, &[])
+}
+
+/// Alias matching v3.3 signature order `(parts, materials, kerf, trim, mode)`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn nest_parts(parts: &[CutPart], materials: &[MaterialItem], kerf: f32, trim: f32, mode: NestingMode) -> NestingResult {
+    nest_parts_with_offcuts(parts, materials, kerf, trim, mode, &[])
+}
+
+/// Full v3.3 nesting engine supporting:
+/// - Remnant/offcut stock reuse (`offcuts` where `!o.used`) packed BEFORE full sheets
+/// - Grain-matched grouping (`grain_group: Some(...)`) keeping matching cabinet doors/drawer fronts
+///   consecutively on the same sheet with identical grain orientation
+/// - Usable remnant harvesting (`>= 400 × 600 mm`) into `NestedSheet::usable_offcuts` & `NestingResult::harvested_offcuts`
+/// - Staged bilingual panel-saw `cut_sequence` per sheet
+pub fn nest_parts_with_offcuts(
+    parts: &[CutPart],
+    materials: &[MaterialItem],
+    kerf: f32,
+    trim: f32,
+    mode: NestingMode,
+    offcuts: &[OffcutItem],
+) -> NestingResult {
     let mut groups: Vec<(String, f32)> = Vec::new();
     for p in parts {
         if !groups.iter().any(|(m, t)| m == &p.material_id && (*t - p.thickness).abs() < 0.2) {
@@ -112,17 +301,22 @@ pub fn run_nesting(parts: &[CutPart], mats: &[MaterialItem], mode: NestingMode, 
     let mut global_no = 1usize;
 
     for (mat_id, thick) in groups {
-        let mat = mats.iter().find(|m| m.id == mat_id);
+        let mat = materials.iter().find(|m| m.id == mat_id);
         let sw = mat.map(|m| m.sheet_width).unwrap_or(2100.0);
         let sh = mat.map(|m| m.sheet_height).unwrap_or(2800.0);
-        let mut items: Vec<(&CutPart, String, f32, f32, bool, bool)> = Vec::new();
         let mut mat_name = "18mm Suntalam".to_string();
+
+        // Tuple: (part_ref, code, iw, ih, can_rot, base_rot)
+        type Item<'p> = (&'p CutPart, String, f32, f32, bool, bool);
+        let mut grain_batches: Vec<(String, Vec<Item<'_>>)> = Vec::new();
+        let mut ungrouped: Vec<Item<'_>> = Vec::new();
 
         for p in parts.iter().filter(|p| p.material_id == mat_id && (p.thickness - thick).abs() < 0.2) {
             mat_name = p.material_name.clone();
             for q in 0..p.quantity {
                 let code = if p.quantity > 1 { format!("{}#{}", p.code, q + 1) } else { p.code.clone() };
-                let can_rot = p.grain == GrainDirection::None && !p.is_custom_solid;
+                let has_grain_grp = p.grain_group.is_some();
+                let can_rot = p.grain == GrainDirection::None && !p.is_custom_solid && !has_grain_grp;
                 let (mut iw, mut ih) = (p.cut_length, p.cut_width);
                 // Align grain-locked long dimension along the sheet's long grain axis,
                 // recording the 90° swap in base_rot so ops/contours transform accurately.
@@ -131,52 +325,316 @@ pub fn run_nesting(parts: &[CutPart], mats: &[MaterialItem], mode: NestingMode, 
                     std::mem::swap(&mut iw, &mut ih);
                     base_rot = true;
                 }
-                items.push((p, code, iw, ih, can_rot, base_rot));
+                let item = (p, code, iw, ih, can_rot, base_rot);
+                if let Some(ref grp_id) = p.grain_group {
+                    if let Some((_, list)) = grain_batches.iter_mut().find(|(g, _)| g == grp_id) {
+                        list.push(item);
+                    } else {
+                        grain_batches.push((grp_id.clone(), vec![item]));
+                    }
+                } else {
+                    ungrouped.push(item);
+                }
             }
         }
-        items.sort_by(|a, b| b.2.max(b.3).total_cmp(&a.2.max(a.3)).then_with(|| (b.2 * b.3).total_cmp(&(a.2 * a.3))));
+
+        // Sort each grain batch internally & order batches by total area descending
+        for (_, list) in &mut grain_batches {
+            list.sort_by(|a, b| b.2.max(b.3).total_cmp(&a.2.max(a.3)).then_with(|| (b.2 * b.3).total_cmp(&(a.2 * a.3))));
+        }
+        grain_batches.sort_by(|a, b| {
+            let area_a: f32 = a.1.iter().map(|i| i.2 * i.3).sum();
+            let area_b: f32 = b.1.iter().map(|i| i.2 * i.3).sum();
+            area_b.total_cmp(&area_a)
+        });
+        ungrouped.sort_by(|a, b| b.2.max(b.3).total_cmp(&a.2.max(a.3)).then_with(|| (b.2 * b.3).total_cmp(&(a.2 * a.3))));
+
+        // Candidate unused offcuts matching this (material_id, thickness)
+        // Orient each offcut to match parent sheet's grain axis (portrait vs landscape)
+        let mut avail_offcuts: Vec<(String, f32, f32)> = offcuts
+            .iter()
+            .filter(|o| {
+                !o.used
+                    && o.material_id == mat_id
+                    && (o.thickness_mm - thick).abs() < 0.2
+                    && o.length_mm > 2.0 * trim + 20.0
+                    && o.width_mm > 2.0 * trim + 20.0
+            })
+            .map(|o| {
+                let (ow, oh) = if sw < sh {
+                    (o.length_mm.min(o.width_mm), o.length_mm.max(o.width_mm))
+                } else {
+                    (o.length_mm.max(o.width_mm), o.length_mm.min(o.width_mm))
+                };
+                (o.id.clone(), ow, oh)
+            })
+            .collect();
+        // Try smallest fitting remnant first to preserve larger offcuts for larger parts
+        avail_offcuts.sort_by(|a, b| (a.1 * a.2).total_cmp(&(b.1 * b.2)));
 
         let start_idx = result.sheets.len();
         let mut free_lists: Vec<Vec<Rect>> = Vec::new();
 
-        for (p, code, iw, ih, can_rot, base_rot) in items {
-            let mut placed = false;
-            for b in start_idx..result.sheets.len() {
-                let mut bin = Bin { free: std::mem::take(&mut free_lists[b - start_idx]), kerf, sheet: &mut result.sheets[b] };
-                placed = match mode {
-                    NestingMode::Guillotine => bin.insert_guillotine(p, code.clone(), iw, ih, can_rot, base_rot),
-                    NestingMode::MaxRects => bin.insert_maxrects(p, code.clone(), iw, ih, can_rot, base_rot),
-                };
-                free_lists[b - start_idx] = bin.free;
-                if placed { break; }
+        // Helper: try placing an entire batch together on one sheet (atomic test-then-commit)
+        let try_place_batch_on_sheet = |sheet: &mut NestedSheet, free: &mut Vec<Rect>, batch: &[Item<'_>]| -> bool {
+            let mut test_sheet = sheet.clone();
+            let mut test_free = free.clone();
+            let mut bin = Bin { free: test_free, kerf, sheet: &mut test_sheet };
+            let mut ok = true;
+            for &(p, ref code, iw, ih, can_rot, base_rot) in batch {
+                if !bin.insert(mode, p, code.clone(), iw, ih, can_rot, base_rot) {
+                    ok = false;
+                    break;
+                }
             }
+            test_free = bin.free;
+            if ok {
+                *sheet = test_sheet;
+                *free = test_free;
+            }
+            ok
+        };
+
+        // Helper: place a single item onto offcut sheets FIRST -> unused offcuts -> open full sheets -> new full sheet
+        let place_single = |item: Item<'_>,
+                            result: &mut NestingResult,
+                            free_lists: &mut Vec<Vec<Rect>>,
+                            avail_offcuts: &mut Vec<(String, f32, f32)>,
+                            global_no: &mut usize| {
+            let (p, code, iw, ih, can_rot, base_rot) = item;
+            let mut placed = false;
+
+            // 1. Try already-open OFFCUT sheets first
+            for b in start_idx..result.sheets.len() {
+                if !result.sheets[b].is_offcut_sheet {
+                    continue;
+                }
+                let mut bin = Bin {
+                    free: std::mem::take(&mut free_lists[b - start_idx]),
+                    kerf,
+                    sheet: &mut result.sheets[b],
+                };
+                placed = bin.insert(mode, p, code.clone(), iw, ih, can_rot, base_rot);
+                free_lists[b - start_idx] = bin.free;
+                if placed {
+                    break;
+                }
+            }
+
+            // 2. Try opening a matching unused offcut remnant BEFORE touching full sheets
             if !placed {
+                let mut chosen_off: Option<usize> = None;
+                for (oi, &(_, ow, oh)) in avail_offcuts.iter().enumerate() {
+                    let uw = (ow - 2.0 * trim).max(0.0);
+                    let uh = (oh - 2.0 * trim).max(0.0);
+                    let fits = (iw <= uw && ih <= uh) || (can_rot && ih <= uw && iw <= uh);
+                    if fits {
+                        chosen_off = Some(oi);
+                        break;
+                    }
+                }
+                if let Some(oi) = chosen_off {
+                    let (oid, ow, oh) = avail_offcuts.remove(oi);
+                    let mut ns = NestedSheet {
+                        sheet_index: *global_no,
+                        material_id: mat_id.clone(),
+                        material_name: mat_name.clone(),
+                        thickness: thick,
+                        sheet_width: ow,
+                        sheet_height: oh,
+                        trim_margin: trim,
+                        kerf,
+                        placements: Vec::new(),
+                        used_area_mm2: 0.0,
+                        utilization_pct: 0.0,
+                        waste_pct: 0.0,
+                        cut_sequence: Vec::new(),
+                        usable_offcuts: Vec::new(),
+                        is_offcut_sheet: true,
+                        offcut_id: Some(oid),
+                    };
+                    *global_no += 1;
+                    let init_free = vec![Rect { x: trim, y: trim, w: (ow - 2.0 * trim).max(0.0), h: (oh - 2.0 * trim).max(0.0) }];
+                    let mut bin = Bin { free: init_free, kerf, sheet: &mut ns };
+                    placed = bin.insert(mode, p, code.clone(), iw, ih, can_rot, base_rot);
+                    free_lists.push(bin.free);
+                    result.sheets.push(ns);
+                }
+            }
+
+            // 3. Try already-open FULL stock sheets
+            if !placed {
+                for b in start_idx..result.sheets.len() {
+                    if result.sheets[b].is_offcut_sheet {
+                        continue;
+                    }
+                    let mut bin = Bin {
+                        free: std::mem::take(&mut free_lists[b - start_idx]),
+                        kerf,
+                        sheet: &mut result.sheets[b],
+                    };
+                    placed = bin.insert(mode, p, code.clone(), iw, ih, can_rot, base_rot);
+                    free_lists[b - start_idx] = bin.free;
+                    if placed {
+                        break;
+                    }
+                }
+            }
+
+            // 4. Open a fresh full stock sheet
+            if !placed {
+                let mut ns = NestedSheet {
+                    sheet_index: *global_no,
+                    material_id: mat_id.clone(),
+                    material_name: mat_name.clone(),
+                    thickness: thick,
+                    sheet_width: sw,
+                    sheet_height: sh,
+                    trim_margin: trim,
+                    kerf,
+                    placements: Vec::new(),
+                    used_area_mm2: 0.0,
+                    utilization_pct: 0.0,
+                    waste_pct: 0.0,
+                    cut_sequence: Vec::new(),
+                    usable_offcuts: Vec::new(),
+                    is_offcut_sheet: false,
+                    offcut_id: None,
+                };
+                *global_no += 1;
+                let init_free = vec![Rect { x: trim, y: trim, w: (sw - 2.0 * trim).max(0.0), h: (sh - 2.0 * trim).max(0.0) }];
+                let mut bin = Bin { free: init_free, kerf, sheet: &mut ns };
+                placed = bin.insert(mode, p, code, iw, ih, can_rot, base_rot);
+                free_lists.push(bin.free);
+                result.sheets.push(ns);
+                if !placed {
+                    result.unplaced_count += 1;
+                }
+            }
+        };
+
+        // Step A: Place grain-matched batches first so matching cabinet doors/drawer fronts
+        // stay consecutively on the same sheet with identical grain orientation!
+        for (_, batch) in grain_batches {
+            if batch.len() <= 1 {
+                for item in batch {
+                    place_single(item, &mut result, &mut free_lists, &mut avail_offcuts, &mut global_no);
+                }
+                continue;
+            }
+            let mut placed_together = false;
+
+            // A1. Try existing open OFFCUT sheets first
+            for b in start_idx..result.sheets.len() {
+                if !result.sheets[b].is_offcut_sheet {
+                    continue;
+                }
+                if try_place_batch_on_sheet(&mut result.sheets[b], &mut free_lists[b - start_idx], &batch) {
+                    placed_together = true;
+                    break;
+                }
+            }
+
+            // A2. Try an unused offcut that fits the entire grain-matched batch
+            if !placed_together {
+                let mut chosen: Option<(usize, NestedSheet, Vec<Rect>)> = None;
+                for (oi, &(ref oid, ow, oh)) in avail_offcuts.iter().enumerate() {
+                    let mut ns = NestedSheet {
+                        sheet_index: global_no,
+                        material_id: mat_id.clone(),
+                        material_name: mat_name.clone(),
+                        thickness: thick,
+                        sheet_width: ow,
+                        sheet_height: oh,
+                        trim_margin: trim,
+                        kerf,
+                        placements: Vec::new(),
+                        used_area_mm2: 0.0,
+                        utilization_pct: 0.0,
+                        waste_pct: 0.0,
+                        cut_sequence: Vec::new(),
+                        usable_offcuts: Vec::new(),
+                        is_offcut_sheet: true,
+                        offcut_id: Some(oid.clone()),
+                    };
+                    let mut fl = vec![Rect { x: trim, y: trim, w: (ow - 2.0 * trim).max(0.0), h: (oh - 2.0 * trim).max(0.0) }];
+                    if try_place_batch_on_sheet(&mut ns, &mut fl, &batch) {
+                        chosen = Some((oi, ns, fl));
+                        break;
+                    }
+                }
+                if let Some((oi, ns, fl)) = chosen {
+                    avail_offcuts.remove(oi);
+                    global_no += 1;
+                    free_lists.push(fl);
+                    result.sheets.push(ns);
+                    placed_together = true;
+                }
+            }
+
+            // A3. Try existing open FULL stock sheets
+            if !placed_together {
+                for b in start_idx..result.sheets.len() {
+                    if result.sheets[b].is_offcut_sheet {
+                        continue;
+                    }
+                    if try_place_batch_on_sheet(&mut result.sheets[b], &mut free_lists[b - start_idx], &batch) {
+                        placed_together = true;
+                        break;
+                    }
+                }
+            }
+
+            // A3. Try opening a fresh full stock sheet for the whole batch
+            if !placed_together {
                 let mut ns = NestedSheet {
                     sheet_index: global_no,
                     material_id: mat_id.clone(),
                     material_name: mat_name.clone(),
                     thickness: thick,
-                    sheet_width: sw, sheet_height: sh, trim_margin: trim, kerf,
-                    placements: Vec::new(), used_area_mm2: 0.0, utilization_pct: 0.0, waste_pct: 0.0,
+                    sheet_width: sw,
+                    sheet_height: sh,
+                    trim_margin: trim,
+                    kerf,
+                    placements: Vec::new(),
+                    used_area_mm2: 0.0,
+                    utilization_pct: 0.0,
+                    waste_pct: 0.0,
+                    cut_sequence: Vec::new(),
+                    usable_offcuts: Vec::new(),
+                    is_offcut_sheet: false,
+                    offcut_id: None,
                 };
-                global_no += 1;
-                let init_free = vec![Rect { x: trim, y: trim, w: (sw - 2.0 * trim).max(0.0), h: (sh - 2.0 * trim).max(0.0) }];
-                let mut bin = Bin { free: init_free, kerf, sheet: &mut ns };
-                placed = match mode {
-                    NestingMode::Guillotine => bin.insert_guillotine(p, code, iw, ih, can_rot, base_rot),
-                    NestingMode::MaxRects => bin.insert_maxrects(p, code, iw, ih, can_rot, base_rot),
-                };
-                free_lists.push(bin.free);
-                result.sheets.push(ns);
-                if !placed { result.unplaced_count += 1; }
+                let mut fl = vec![Rect { x: trim, y: trim, w: (sw - 2.0 * trim).max(0.0), h: (sh - 2.0 * trim).max(0.0) }];
+                if try_place_batch_on_sheet(&mut ns, &mut fl, &batch) {
+                    global_no += 1;
+                    free_lists.push(fl);
+                    result.sheets.push(ns);
+                    placed_together = true;
+                }
+            }
+
+            // A4. Fallback if the batch is larger than a single sheet
+            if !placed_together {
+                for item in batch {
+                    place_single(item, &mut result, &mut free_lists, &mut avail_offcuts, &mut global_no);
+                }
             }
         }
 
-        let area = sw * sh;
-        for s in &mut result.sheets[start_idx..] {
+        // Step B: Place all remaining ungrouped parts
+        for item in ungrouped {
+            place_single(item, &mut result, &mut free_lists, &mut avail_offcuts, &mut global_no);
+        }
+
+        // Finalize metrics, usable offcuts, and panel-saw cut sequence for each sheet in this group
+        for (offset, s) in result.sheets[start_idx..].iter_mut().enumerate() {
+            let area = s.sheet_width * s.sheet_height;
             let u = if area > 0.0 { (s.used_area_mm2 / area * 100.0).min(100.0) } else { 0.0 };
             s.utilization_pct = (u * 10.0).round() / 10.0;
             s.waste_pct = ((100.0 - s.utilization_pct) * 10.0).round() / 10.0;
+            s.usable_offcuts = extract_usable_offcuts(&free_lists[offset]);
+            s.cut_sequence = build_panel_saw_sequence(s);
         }
     }
 
@@ -185,6 +643,7 @@ pub fn run_nesting(parts: &[CutPart], mats: &[MaterialItem], mode: NestingMode, 
         result.avg_utilization_pct = (sum / result.sheets.len() as f32 * 10.0).round() / 10.0;
         result.avg_waste_pct = ((100.0 - result.avg_utilization_pct) * 10.0).round() / 10.0;
     }
+    result.harvested_offcuts = result.collect_offcut_items("");
     result
 }
 
@@ -234,6 +693,7 @@ mod tests {
             cut_width: wid,
             quantity: qty,
             grain,
+            grain_group: None,
             edge_banding: EdgeBandingSpec::default(),
             edge_band_id: String::new(),
             ops: vec![],
@@ -312,6 +772,9 @@ mod tests {
             assert_sheet_invariants(&res, trim, kerf);
             assert!(res.avg_utilization_pct > 0.0 && res.avg_utilization_pct <= 100.0);
             assert!((res.avg_utilization_pct + res.avg_waste_pct - 100.0).abs() <= 0.15);
+            for sh in &res.sheets {
+                assert!(!sh.cut_sequence.is_empty(), "cut_sequence must be generated");
+            }
         }
     }
 
@@ -368,7 +831,7 @@ mod tests {
         // Exact utilization check: two 1000x1000 parts on a 2000x2000 sheet (trim=0, kerf=0) => 50.0%
         let exact_mat = vec![make_mat("mat_sq", 2000.0, 2000.0, 18.0, false)];
         let exact_parts = vec![make_part("HALF", "mat_sq", 18.0, 1000.0, 1000.0, 2, GrainDirection::None)];
-        let res = run_nesting(&exact_parts, &exact_mat, NestingMode::MaxRects, 0.0, 0.0);
+        let res = nest_parts(&exact_parts, &exact_mat, 0.0, 0.0, NestingMode::MaxRects);
         assert_eq!(res.unplaced_count, 0);
         assert_eq!(res.sheets.len(), 1);
         assert!((res.sheets[0].used_area_mm2 - 2_000_000.0).abs() < 1.0);
@@ -390,5 +853,75 @@ mod tests {
             .flat_map(|s| s.placements.iter().map(|p| p.part_code.as_str()))
             .collect();
         assert_eq!(placed_codes, vec!["FITS"]);
+    }
+
+    #[test]
+    fn test_offcut_reuse_remnant_harvesting_and_grain_matched_doors() {
+        let mats = vec![make_mat("mat_oak", 2100.0, 2800.0, 18.0, true)];
+
+        // 1. Offcut reuse: small shelf should pack onto the unused offcut first (skipping used offcut!)
+        let offcuts = vec![
+            OffcutItem {
+                id: "off_used".into(),
+                material_id: "mat_oak".into(),
+                material_name: "18mm mat_oak".into(),
+                length_mm: 1000.0,
+                width_mm: 700.0,
+                thickness_mm: 18.0,
+                source_project: "PRJ-OLD".into(),
+                created_at: "2026-12-01".into(),
+                used: true,
+            },
+            OffcutItem {
+                id: "off_free".into(),
+                material_id: "mat_oak".into(),
+                material_name: "18mm mat_oak".into(),
+                length_mm: 900.0,
+                width_mm: 600.0,
+                thickness_mm: 18.0,
+                source_project: "PRJ-OLD".into(),
+                created_at: "2026-12-10".into(),
+                used: false,
+            },
+        ];
+
+        let mut door_pair = make_part("DOOR_A", "mat_oak", 18.0, 720.0, 400.0, 2, GrainDirection::Length);
+        door_pair.grain_group = Some("cab_1_fronts".into());
+        let big_filler = make_part("BIG_BODY", "mat_oak", 18.0, 1800.0, 900.0, 2, GrainDirection::Length);
+        let small_shelf = make_part("SMALL_SH", "mat_oak", 18.0, 700.0, 450.0, 1, GrainDirection::None);
+
+        let parts = vec![big_filler, door_pair, small_shelf];
+        let res = nest_parts_with_offcuts(&parts, &mats, 4.0, 10.0, NestingMode::Guillotine, &offcuts);
+        assert_eq!(res.unplaced_count, 0);
+        assert_sheet_invariants(&res, 10.0, 4.0);
+
+        // The unused offcut "off_free" MUST be utilized (and "off_used" must NOT be used)
+        assert!(
+            res.sheets.iter().any(|s| s.is_offcut_sheet && s.offcut_id.as_deref() == Some("off_free")),
+            "unused offcut must be packed first"
+        );
+        assert!(
+            !res.sheets.iter().any(|s| s.offcut_id.as_deref() == Some("off_used")),
+            "already-used offcut must be skipped"
+        );
+
+        // Matching door pair DOOR_A#1 and DOOR_A#2 MUST be on the SAME sheet with identical rotation!
+        let sheet_d1 = res.sheets.iter().find(|s| s.placements.iter().any(|p| p.part_code == "DOOR_A#1")).unwrap();
+        let sheet_d2 = res.sheets.iter().find(|s| s.placements.iter().any(|p| p.part_code == "DOOR_A#2")).unwrap();
+        assert_eq!(sheet_d1.sheet_index, sheet_d2.sheet_index, "grain-matched door pair must share the same sheet");
+        let p1 = sheet_d1.placements.iter().find(|p| p.part_code == "DOOR_A#1").unwrap();
+        let p2 = sheet_d2.placements.iter().find(|p| p.part_code == "DOOR_A#2").unwrap();
+        assert_eq!(p1.rotated, p2.rotated, "grain-matched doors must have identical grain orientation");
+
+        // Usable remnants >= 400x600 mm must be harvested on full sheets with free area
+        let small_job = vec![make_part("ONE_PANEL", "mat_oak", 18.0, 800.0, 500.0, 1, GrainDirection::None)];
+        let res_harv = nest_parts_with_offcuts(&small_job, &mats, 4.0, 10.0, NestingMode::MaxRects, &[]);
+        assert_eq!(res_harv.sheets.len(), 1);
+        assert!(!res_harv.sheets[0].usable_offcuts.is_empty(), "must harvest >=400x600 offcut rects");
+        assert!(!res_harv.harvested_offcuts.is_empty(), "harvested_offcuts must be populated");
+        for o in &res_harv.harvested_offcuts {
+            assert!(o.width_mm >= 400.0 && o.length_mm >= 600.0);
+        }
+        assert!(res_harv.sheets[0].cut_sequence.len() >= 3);
     }
 }

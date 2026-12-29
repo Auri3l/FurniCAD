@@ -27,6 +27,7 @@ pub struct AppDatabase {
     pub employees: Vec<EmployeeRecord>,
     pub emp_logs: Vec<EmployeeLog>,
     pub work_orders: Vec<WorkOrder>,
+    pub offcuts: Vec<OffcutItem>,
 }
 
 const PRAGMA_INIT: &str = r#"
@@ -86,6 +87,7 @@ impl AppDatabase {
             employees: vec![],
             emp_logs: vec![],
             work_orders: vec![],
+            offcuts: vec![],
         };
         db.run_migrations()?;
         db.load_all();
@@ -282,6 +284,7 @@ impl AppDatabase {
         self.employees = self.get_all("employees");
         self.emp_logs = self.get_all("emp_logs");
         self.work_orders = self.get_all("work_orders");
+        self.offcuts = self.get_all("offcuts");
     }
 
     pub fn seed_defaults(&mut self) {
@@ -451,6 +454,40 @@ impl AppDatabase {
     pub fn upsert_material(&mut self, m: &MaterialItem) {
         if self.put("materials", &m.id, m) {
             upsert_sorted(&mut self.materials, m.clone(), |x| &x.id);
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn upsert_offcut(&mut self, o: &OffcutItem) {
+        if self.put_checked("offcuts", &o.id, o).is_ok() {
+            upsert_sorted(&mut self.offcuts, o.clone(), |x| &x.id);
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn delete_offcut(&mut self, id: &str) {
+        if self
+            .exec_checked(
+                "DELETE FROM kv_json WHERE table_name=?1 AND id=?2",
+                params!["offcuts", id],
+            )
+            .is_ok()
+        {
+            self.offcuts.retain(|x| x.id != id);
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn mark_offcut_used(&mut self, id: &str, used: bool) -> bool {
+        let Some(mut item) = self.offcuts.iter().find(|x| x.id == id).cloned() else {
+            return false;
+        };
+        item.used = used;
+        if self.put_checked("offcuts", &item.id, &item).is_ok() {
+            upsert_sorted(&mut self.offcuts, item, |x| &x.id);
+            true
+        } else {
+            false
         }
     }
 
@@ -1140,6 +1177,67 @@ mod tests {
                     .status,
                 2
             );
+        }
+
+        cleanup_sqlite_files(&path);
+    }
+
+    #[test]
+    fn test_db_offcut_crud_and_mark_used_persistence() {
+        let path = temp_db_path("offcut_crud");
+        let path_str = path.to_string_lossy().to_string();
+
+        {
+            let mut db = AppDatabase::open(&path_str).expect("open offcut db");
+            assert!(db.offcuts.is_empty());
+
+            let o1 = OffcutItem {
+                id: "off_01".into(),
+                material_id: "mat_beyaz_sunta".into(),
+                material_name: "18mm Parlak Beyaz Suntalam".into(),
+                length_mm: 1200.0,
+                width_mm: 750.0,
+                thickness_mm: 18.0,
+                source_project: "PRJ-2026-001".into(),
+                created_at: "2026-12-29".into(),
+                used: false,
+            };
+            let o2 = OffcutItem {
+                id: "off_02".into(),
+                material_id: "mat_mese_mdf".into(),
+                material_name: "18mm Doğal Meşe MDFLAM".into(),
+                length_mm: 950.0,
+                width_mm: 620.0,
+                thickness_mm: 18.0,
+                source_project: "PRJ-2026-001".into(),
+                created_at: "2026-12-29".into(),
+                used: false,
+            };
+
+            db.upsert_offcut(&o2);
+            db.upsert_offcut(&o1);
+            assert!(db.last_db_error.is_none());
+            assert_eq!(db.offcuts.len(), 2);
+            assert_eq!(db.offcuts[0].id, "off_01");
+            assert_eq!(db.offcuts[1].id, "off_02");
+
+            assert!(db.mark_offcut_used("off_01", true));
+            assert!(db.offcuts.iter().find(|x| x.id == "off_01").unwrap().used);
+            assert!(!db.mark_offcut_used("nonexistent_off", true));
+
+            db.delete_offcut("off_02");
+            assert_eq!(db.offcuts.len(), 1);
+            assert!(db.offcuts.iter().all(|x| x.id != "off_02"));
+        }
+
+        // Re-open from disk and confirm persistence
+        {
+            let db2 = AppDatabase::open(&path_str).expect("reopen offcut db");
+            assert_eq!(db2.offcuts.len(), 1);
+            assert_eq!(db2.offcuts[0].id, "off_01");
+            assert!(db2.offcuts[0].used);
+            assert!((db2.offcuts[0].length_mm - 1200.0).abs() < 0.01);
+            assert!((db2.offcuts[0].width_mm - 750.0).abs() < 0.01);
         }
 
         cleanup_sqlite_files(&path);

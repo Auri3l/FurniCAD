@@ -199,6 +199,19 @@ pub struct WorkOrder {
     pub created_at: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OffcutItem {
+    pub id: String,
+    pub material_id: String,
+    pub material_name: String,
+    pub length_mm: f32,
+    pub width_mm: f32,
+    pub thickness_mm: f32,
+    pub source_project: String,
+    pub created_at: String,
+    pub used: bool,
+}
+
 pub fn today_iso() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }

@@ -381,11 +381,10 @@ pub fn render_cash(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
 pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     ui.heading(tr(
-        "Stok Yönetimi (Plaka, Bant & Hırdavat)",
-        "Inventory Management (Sheets, Bands & Hardware)",
+        "Stok Yönetimi (Plaka, Bant, Hırdavat & Fire Stoğu)",
+        "Inventory Management (Sheets, Bands, Hardware & Offcuts)",
     ));
     ui.separator();
-    ui.strong(tr("Plaka Malzemeleri", "Sheet Materials"));
     let dark = ui.visuals().dark_mode;
     let low_col = if dark {
         Color32::from_rgb(248, 113, 113)
@@ -393,104 +392,188 @@ pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         Color32::from_rgb(196, 43, 28)
     };
     let ok_col = ui.visuals().text_color();
+    let green_col = if dark {
+        Color32::from_rgb(52, 211, 153)
+    } else {
+        Color32::from_rgb(16, 124, 16)
+    };
+    let muted_col = if dark {
+        Color32::from_rgb(154, 165, 180)
+    } else {
+        Color32::from_rgb(90, 101, 119)
+    };
     let cur = match st.db.settings.currency.as_str() {
         "USD" => "$",
         "EUR" => "€",
         _ => "₺",
     };
     let mut adj: Option<StockMovement> = None;
-    egui::Grid::new("inv_mat_grid")
-        .striped(true)
-        .spacing([14.0, 4.0])
+    let mut delete_offcut_id: Option<String> = None;
+    let mut toggle_offcut: Option<(String, bool)> = None;
+
+    egui::ScrollArea::vertical()
+        .id_salt("inv_main_scroll")
         .show(ui, |ui| {
-            for h in [
-                tr("Kod", "Code"),
-                tr("Malzeme", "Material"),
-                tr("Ölçü", "Size"),
-                tr("Stok", "Stock"),
-                tr("Fiyat", "Price"),
-                tr("Hızlı", "Quick"),
-            ] {
-                ui.strong(h);
-            }
-            ui.end_row();
-            for m in &st.db.materials {
-                ui.label(&m.code);
-                ui.label(&m.name);
-                ui.label(format!("{:.0}×{:.0}", m.sheet_width, m.sheet_height));
+            ui.strong(tr("Plaka Malzemeleri", "Sheet Materials"));
+            egui::Grid::new("inv_mat_grid")
+                .striped(true)
+                .spacing([14.0, 4.0])
+                .show(ui, |ui| {
+                    for h in [
+                        tr("Kod", "Code"),
+                        tr("Malzeme", "Material"),
+                        tr("Ölçü", "Size"),
+                        tr("Stok", "Stock"),
+                        tr("Fiyat", "Price"),
+                        tr("Hızlı", "Quick"),
+                    ] {
+                        ui.strong(h);
+                    }
+                    ui.end_row();
+                    for m in &st.db.materials {
+                        ui.label(&m.code);
+                        ui.label(&m.name);
+                        ui.label(format!("{:.0}×{:.0}", m.sheet_width, m.sheet_height));
+                        ui.colored_label(
+                            if m.stock_qty <= m.min_stock_qty {
+                                low_col
+                            } else {
+                                ok_col
+                            },
+                            format!("{:.0}", m.stock_qty),
+                        );
+                        ui.label(format!("{:.0} {}", m.sale_price, cur));
+                        if ui.small_button("+5").clicked() {
+                            adj = Some(StockMovement {
+                                id: gen_id("sm"),
+                                date: today_iso(),
+                                item_type: 0,
+                                item_id: m.id.clone(),
+                                item_name: m.name.clone(),
+                                direction: 0,
+                                quantity: 5.0,
+                                unit_price: m.purchase_price,
+                                project_id: String::new(),
+                                note: tr("Hızlı stok girişi", "Quick stock entry").into(),
+                            });
+                        }
+                        ui.end_row();
+                    }
+                });
+            ui.separator();
+            ui.strong(tr("Hırdavat & Aksesuar", "Hardware & Accessories"));
+            egui::Grid::new("inv_hw_grid")
+                .striped(true)
+                .spacing([14.0, 4.0])
+                .show(ui, |ui| {
+                    for h in [
+                        tr("Kod", "Code"),
+                        tr("Ad", "Name"),
+                        tr("Birim", "Unit"),
+                        tr("Stok", "Stock"),
+                        tr("Fiyat", "Price"),
+                        tr("Hızlı", "Quick"),
+                    ] {
+                        ui.strong(h);
+                    }
+                    ui.end_row();
+                    for h in &st.db.hardware {
+                        ui.label(&h.code);
+                        ui.label(&h.name);
+                        ui.label(&h.unit);
+                        ui.colored_label(
+                            if h.stock_qty <= h.min_stock_qty {
+                                low_col
+                            } else {
+                                ok_col
+                            },
+                            format!("{:.0}", h.stock_qty),
+                        );
+                        ui.label(format!("{:.0} {}", h.sale_price, cur));
+                        if ui.small_button("+20").clicked() {
+                            adj = Some(StockMovement {
+                                id: gen_id("sm"),
+                                date: today_iso(),
+                                item_type: 2,
+                                item_id: h.id.clone(),
+                                item_name: h.name.clone(),
+                                direction: 0,
+                                quantity: 20.0,
+                                unit_price: h.purchase_price,
+                                project_id: String::new(),
+                                note: tr("Hızlı stok girişi", "Quick stock entry").into(),
+                            });
+                        }
+                        ui.end_row();
+                    }
+                });
+
+            ui.separator();
+            let avail_cnt = st.db.offcuts.iter().filter(|o| !o.used).count();
+            ui.strong(format!(
+                "{} ({} {} / {} {})",
+                tr("Fire / Parça Stoğu (Offcuts)", "Offcut / Remnant Stock"),
+                avail_cnt,
+                tr("kullanılabilir", "available"),
+                st.db.offcuts.len(),
+                tr("toplam", "total")
+            ));
+            if st.db.offcuts.is_empty() {
                 ui.colored_label(
-                    if m.stock_qty <= m.min_stock_qty {
-                        low_col
-                    } else {
-                        ok_col
-                    },
-                    format!("{:.0}", m.stock_qty),
+                    muted_col,
+                    tr(
+                        "Kayıtlı kullanılabilir fire parça yok. İmalat > Plaka Yerleşimi sekmesinden fireleri tek tıkla kaydedebilirsiniz.",
+                        "No saved offcuts yet. Harvest and save usable remnants from Manufacturing > Sheet Nesting.",
+                    ),
                 );
-                ui.label(format!("{:.0} {}", m.sale_price, cur));
-                if ui.small_button("+5").clicked() {
-                    adj = Some(StockMovement {
-                        id: gen_id("sm"),
-                        date: today_iso(),
-                        item_type: 0,
-                        item_id: m.id.clone(),
-                        item_name: m.name.clone(),
-                        direction: 0,
-                        quantity: 5.0,
-                        unit_price: m.purchase_price,
-                        project_id: String::new(),
-                        note: tr("Hızlı stok girişi", "Quick stock entry").into(),
+            } else {
+                egui::Grid::new("inv_offcuts_grid")
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        for h in [
+                            tr("Malzeme", "Material"),
+                            tr("Ölçü (mm)", "Dimensions (mm)"),
+                            tr("Kaynak Proje", "Source Project"),
+                            tr("Tarih", "Date"),
+                            tr("Durum", "Status"),
+                            tr("İşlem", "Actions"),
+                        ] {
+                            ui.strong(h);
+                        }
+                        ui.end_row();
+                        for o in &st.db.offcuts {
+                            ui.label(&o.material_name);
+                            ui.monospace(format!(
+                                "{:.0}×{:.0}×{:.0}",
+                                o.length_mm, o.width_mm, o.thickness_mm
+                            ));
+                            ui.label(&o.source_project);
+                            ui.label(&o.created_at);
+                            if o.used {
+                                ui.colored_label(muted_col, tr("Kullanıldı", "Used"));
+                            } else {
+                                ui.colored_label(green_col, tr("Kullanılabilir", "Available"));
+                            }
+                            ui.horizontal(|ui| {
+                                let t_lbl = if o.used {
+                                    tr("Aktif Et", "Restore")
+                                } else {
+                                    tr("Kullanıldı", "Mark Used")
+                                };
+                                if ui.small_button(t_lbl).clicked() {
+                                    toggle_offcut = Some((o.id.clone(), !o.used));
+                                }
+                                if ui.small_button(tr("Sil", "Delete")).clicked() {
+                                    delete_offcut_id = Some(o.id.clone());
+                                }
+                            });
+                            ui.end_row();
+                        }
                     });
-                }
-                ui.end_row();
             }
         });
-    ui.separator();
-    ui.strong(tr("Hırdavat & Aksesuar", "Hardware & Accessories"));
-    egui::Grid::new("inv_hw_grid")
-        .striped(true)
-        .spacing([14.0, 4.0])
-        .show(ui, |ui| {
-            for h in [
-                tr("Kod", "Code"),
-                tr("Ad", "Name"),
-                tr("Birim", "Unit"),
-                tr("Stok", "Stock"),
-                tr("Fiyat", "Price"),
-                tr("Hızlı", "Quick"),
-            ] {
-                ui.strong(h);
-            }
-            ui.end_row();
-            for h in &st.db.hardware {
-                ui.label(&h.code);
-                ui.label(&h.name);
-                ui.label(&h.unit);
-                ui.colored_label(
-                    if h.stock_qty <= h.min_stock_qty {
-                        low_col
-                    } else {
-                        ok_col
-                    },
-                    format!("{:.0}", h.stock_qty),
-                );
-                ui.label(format!("{:.0} {}", h.sale_price, cur));
-                if ui.small_button("+20").clicked() {
-                    adj = Some(StockMovement {
-                        id: gen_id("sm"),
-                        date: today_iso(),
-                        item_type: 2,
-                        item_id: h.id.clone(),
-                        item_name: h.name.clone(),
-                        direction: 0,
-                        quantity: 20.0,
-                        unit_price: h.purchase_price,
-                        project_id: String::new(),
-                        note: tr("Hızlı stok girişi", "Quick stock entry").into(),
-                    });
-                }
-                ui.end_row();
-            }
-        });
+
     if let Some(mv) = adj {
         st.db.add_stock_movement(&mv);
         let msg = if is_en() {
@@ -499,6 +582,23 @@ pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             format!("{} stok güncellendi.", mv.item_name)
         };
         st.notify(msg, now);
+    }
+    if let Some((oid, used)) = toggle_offcut {
+        if st.db.mark_offcut_used(&oid, used) {
+            st.mark_dirty();
+            st.notify(
+                tr("Fire parça durumu güncellendi.", "Offcut status updated."),
+                now,
+            );
+        }
+    }
+    if let Some(oid) = delete_offcut_id {
+        st.db.delete_offcut(&oid);
+        st.mark_dirty();
+        st.notify(
+            tr("Fire parça stoktan silindi.", "Offcut removed from stock."),
+            now,
+        );
     }
 }
 

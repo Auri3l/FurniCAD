@@ -7,8 +7,8 @@ use crate::core::kitchen_generator::{
 };
 use crate::core::material_resolver::{diagnose_project_materials, MaterialStatus};
 use crate::core::module_drawing::{
-    build_module_drawing_spec, export_all_module_drawings_html, export_module_drawing_dxf,
-    export_module_drawing_svg,
+    build_module_drawing_spec, collect_roughin_points, export_all_module_drawings_html,
+    export_module_drawing_dxf, export_module_drawing_svg, export_roughin_html,
 };
 use crate::core::report_export::{export_workshop_pack, sanitize_filename_part};
 use crate::core::room_engine::{
@@ -17,6 +17,7 @@ use crate::core::room_engine::{
     wall_fixture_world_box, wall_geom_info, wall_inner_span, wall_length, PlacementResolution,
 };
 use crate::core::types::*;
+use crate::core::vector_pdf::export_roughin_pdf;
 use crate::db::database::AppDatabase;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
@@ -32,7 +33,7 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 
-/// Returns a localized summary of all 13 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
+/// Returns a localized summary of all 14 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
 pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
     vec![
         (
@@ -124,6 +125,13 @@ pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
             tr(
                 "Uygulama ve MCP sunucusu dilini Türkçe ('tr') veya İngilizce ('en') olarak değiştirir ve SQLite'a kaydeder.",
                 "Switches the active application and MCP server language between Turkish ('tr') and English ('en') and persists it to SQLite.",
+            ),
+        ),
+        (
+            "export_roughin_blueprint",
+            tr(
+                "Su, gider, elektrik, doğalgaz ve davlumbaz baca tesisat ön hazırlık paftasını (PDF ve HTML) dışa aktarır.",
+                "Exports contractor-ready Site Plumbing, Electrical, Gas & Hood Rough-In Blueprint (pure-Rust PDF & HTML).",
             ),
         ),
     ]
@@ -476,6 +484,10 @@ impl McpServer {
             "export_module_drawings" => {
                 let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
                 self.tool_export_module_drawings(args)
+            }
+            "export_roughin_blueprint" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_export_roughin_blueprint(args)
             }
             "set_language" => self.tool_set_language(args),
             _ => Err(format!(
@@ -1471,6 +1483,10 @@ impl McpServer {
             .as_deref()
         {
             Some("mach3") => 1,
+            Some("woodwop") | Some("homag") | Some("mpr") => 2,
+            Some("biesse") | Some("bsolid") | Some("cix") => 3,
+            Some("scm") | Some("xilog") | Some("xxl") => 4,
+            Some("felder") | Some("format4") | Some("tcn") => 5,
             _ => 0,
         };
 
@@ -1663,6 +1679,74 @@ impl McpServer {
             "file_count": files.len(),
             "files": files,
             "modules": modules_meta
+        }))
+    }
+
+    fn tool_export_roughin_blueprint(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let output_dir = req_str(args, "output_dir")?;
+        let out_path = Path::new(output_dir);
+
+        let fmt_raw = opt_str(args, "format").unwrap_or("all");
+        let format_norm = match normalize_token(fmt_raw).as_str() {
+            "all" | "hepsi" => "all",
+            "pdf" => "pdf",
+            "html" => "html",
+            _ => {
+                return Err(format!(
+                    "Geçersiz format '{}'. Değerler: all, pdf, html.",
+                    fmt_raw
+                ));
+            }
+        };
+
+        std::fs::create_dir_all(out_path)
+            .map_err(|e| format!("Çıktı klasörü oluşturulamadı: {}", e))?;
+
+        let customer_name = self.customer_name_for(&prj.account_id);
+        let proj_label = format!("{} — {}", prj.code, prj.title);
+        let points = collect_roughin_points(&prj.design);
+        let mut files: Vec<String> = Vec::new();
+
+        if format_norm == "all" || format_norm == "pdf" {
+            let pdf_bytes = export_roughin_pdf(&prj.design, &proj_label, &customer_name);
+            let pdf_path = out_path.join("tesisat_on_hazirlik.pdf");
+            std::fs::write(&pdf_path, pdf_bytes)
+                .map_err(|e| format!("Tesisat PDF yazılamadı: {}", e))?;
+            files.push(pdf_path.to_string_lossy().replace('\\', "/"));
+        }
+        if format_norm == "all" || format_norm == "html" {
+            let html = export_roughin_html(&prj.design, &proj_label, &customer_name);
+            let html_path = out_path.join("tesisat_on_hazirlik.html");
+            std::fs::write(&html_path, html)
+                .map_err(|e| format!("Tesisat HTML yazılamadı: {}", e))?;
+            files.push(html_path.to_string_lossy().replace('\\', "/"));
+        }
+
+        let pts_json: Vec<Value> = points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                json!({
+                    "index": i + 1,
+                    "wall_id": p.wall_id,
+                    "kind_label": p.kind_label,
+                    "x_from_left_mm": p.x_from_left_mm,
+                    "y_from_floor_mm": p.y_from_floor_mm,
+                    "note": p.note
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "output_dir": out_path.to_string_lossy().replace('\\', "/"),
+            "format": format_norm,
+            "point_count": pts_json.len(),
+            "file_count": files.len(),
+            "files": files,
+            "points": pts_json
         }))
     }
 }
@@ -2035,7 +2119,7 @@ fn parse_wardrobe_door_mode(raw: &str) -> Result<WardrobeDoorMode, String> {
 }
 
 // ============================================================
-// MCP Tools JSON Schema Definitions (All 13 Bilingual Tools)
+// MCP Tools JSON Schema Definitions (All 14 Bilingual Tools)
 // ============================================================
 
 fn build_tools_schema() -> Vec<Value> {
@@ -2207,7 +2291,7 @@ fn build_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "export_workshop_files",
-            "description": "Export complete workshop manufacturing package (cutlist CSV, quote HTML, labels HTML, all nested sheets' DXF + CNC G-Code .nc files, and per-module technical drawings book + SVG/DXF) into output_dir. / Tüm atölye imalat paketini dışa aktarır.",
+            "description": "Export complete workshop manufacturing package (cutlist CSV, quote HTML + pure-Rust PDF, QR/Code-128 labels HTML, sheet DXF + G-Code .nc + optional industrial CNC .mpr/.cix/.xxl/.tcn, module blueprints HTML/PDF/SVG/DXF, and site rough-in HTML/PDF) into output_dir. / Tüm atölye imalat paketini (PDF/HTML/CNC/Tesisat) dışa aktarır.",
             "inputSchema": {
                 "type": "object",
                 "required": ["output_dir"],
@@ -2215,7 +2299,7 @@ fn build_tools_schema() -> Vec<Value> {
                     "project_id": { "type": "string" },
                     "output_dir": { "type": "string", "description": "Target directory path for exported workshop files" },
                     "nesting_mode": { "type": "string", "enum": ["maxrects", "guillotine"] },
-                    "post_processor": { "type": "string", "enum": ["grbl", "mach3"] },
+                    "post_processor": { "type": "string", "enum": ["grbl", "mach3", "woodwop", "biesse", "scm", "felder"], "description": "CNC post-processor: grbl, mach3, woodwop (.mpr), biesse (.cix), scm (.xxl), felder (.tcn)." },
                     "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
                 }
             }
@@ -2243,6 +2327,20 @@ fn build_tools_schema() -> Vec<Value> {
                 "required": ["lang"],
                 "properties": {
                     "lang": { "type": "string", "enum": ["en", "tr"], "description": "Target language code: 'en' (English) or 'tr' (Turkish)." }
+                }
+            }
+        }),
+        json!({
+            "name": "export_roughin_blueprint",
+            "description": "Generate and export contractor-ready Site Plumbing, Electrical, Gas & Hood Exhaust Rough-In Blueprint (per-wall elevation diagrams + X/Y mm coordinate table) as pure-Rust PDF and/or printable HTML. / Tesisat ön hazırlık paftasını (PDF/HTML) dışa aktarır.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
+                    "output_dir": { "type": "string", "description": "Target directory path for exported rough-in PDF/HTML files." },
+                    "format": { "type": "string", "enum": ["all", "pdf", "html"], "description": "Output format selection (default: all)." },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
                 }
             }
         }),
@@ -2348,14 +2446,14 @@ mod tests {
             .expect("ping response");
         assert_eq!(ping_resp["result"], json!({}));
 
-        // 4. tools/list returns all 13 tools with valid object inputSchema
+        // 4. tools/list returns all 14 tools with valid object inputSchema
         let tools_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .expect("tools/list response");
         let tools = tools_resp["result"]["tools"]
             .as_array()
             .expect("tools array");
-        assert_eq!(tools.len(), 13, "Must expose exactly 13 FurniCAD MCP tools");
+        assert_eq!(tools.len(), 14, "Must expose exactly 14 FurniCAD MCP tools");
 
         let expected_names = [
             "list_projects",
@@ -2371,6 +2469,7 @@ mod tests {
             "export_workshop_files",
             "export_module_drawings",
             "set_language",
+            "export_roughin_blueprint",
         ];
         for name in expected_names {
             let t = tools
@@ -2382,7 +2481,7 @@ mod tests {
         }
 
         // 5. Helper config JSON & summary consistency
-        assert_eq!(tool_catalog_summary().len(), 13);
+        assert_eq!(tool_catalog_summary().len(), 14);
         let cfg_str = mcp_client_config_json(
             r"C:\İşler\FurniCAD\atolye-cad-rs\AtolyeCAD.exe",
             Some(r"C:\data\test.sqlite"),
@@ -2550,7 +2649,7 @@ mod tests {
         assert_eq!(w_layout["applied"], false);
         assert!(w_layout["cabinet_count"].as_u64().unwrap_or(0) >= 2);
 
-        // 10. export_workshop_files
+        // 10. export_workshop_files (with industrial post_processor="woodwop")
         let export_dir =
             std::env::temp_dir().join(format!("furnicad_mcp_export_{}", gen_id("exp")));
         let exp = call_tool_ok(
@@ -2559,15 +2658,43 @@ mod tests {
             "export_workshop_files",
             json!({
                 "project_id": project_id,
-                "output_dir": export_dir.to_string_lossy()
+                "output_dir": export_dir.to_string_lossy(),
+                "post_processor": "woodwop"
             }),
         );
-        assert!(exp["file_count"].as_u64().unwrap_or(0) >= 5);
-        assert!(exp["files"]
-            .as_array()
-            .unwrap()
+        assert!(exp["file_count"].as_u64().unwrap_or(0) >= 8);
+        let exp_files = exp["files"].as_array().unwrap();
+        assert!(exp_files
             .iter()
             .any(|f| f.as_str().unwrap_or("").ends_with("_kesim_listesi.csv")));
+        assert!(exp_files
+            .iter()
+            .any(|f| f.as_str().unwrap_or("").ends_with(".mpr")));
+        assert!(exp_files
+            .iter()
+            .any(|f| f.as_str().unwrap_or("").ends_with("teklif.pdf")));
+
+        // 10c. export_roughin_blueprint (14th MCP tool — PDF + HTML)
+        let rough_dir =
+            std::env::temp_dir().join(format!("furnicad_mcp_rough_{}", gen_id("rgh")));
+        let rgh = call_tool_ok(
+            &mut srv,
+            132,
+            "export_roughin_blueprint",
+            json!({
+                "project_id": project_id,
+                "output_dir": rough_dir.to_string_lossy(),
+                "format": "all"
+            }),
+        );
+        assert_eq!(rgh["file_count"].as_u64(), Some(2));
+        assert!(rgh["point_count"].as_u64().unwrap_or(0) >= 1);
+        let rgh_pdf = std::fs::read(rough_dir.join("tesisat_on_hazirlik.pdf")).unwrap();
+        assert!(rgh_pdf.starts_with(b"%PDF-1.4\n"));
+        assert!(String::from_utf8_lossy(&rgh_pdf).trim_end().ends_with("%%EOF"));
+        let rgh_html = std::fs::read_to_string(rough_dir.join("tesisat_on_hazirlik.html")).unwrap();
+        assert!(rgh_html.contains("<svg "));
+        let _ = std::fs::remove_dir_all(rough_dir);
 
         // 10b. export_module_drawings (12th MCP tool — all modules + single cabinet_id)
         let draw_dir =

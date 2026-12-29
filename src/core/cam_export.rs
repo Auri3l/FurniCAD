@@ -135,7 +135,8 @@ pub fn export_sheet_dxf(sheet: &NestedSheet) -> String {
                 let (ox2, oy2) = if p.rotated { (p.x + op.y2, p.y + op.x2) } else { (p.x + op.x2, p.y + op.y2) };
                 let _ = write!(s, "0\nLINE\n8\nKANAL_W8_Z8\n10\n{:.2}\n20\n{:.2}\n30\n0.0\n11\n{:.2}\n21\n{:.2}\n31\n0.0\n", ox, oy, ox2, oy2);
             } else if op.diameter > 0.0 {
-                let _ = write!(s, "0\nCIRCLE\n8\nDELIK_D{:.0}_Z{:.0}\n10\n{:.2}\n20\n{:.2}\n30\n0.0\n40\n{:.2}\n", op.diameter, op.depth, ox, oy, op.diameter * 0.5);
+                let layer_prefix = if op.face == DrillingFace::Top { "DELIK" } else { "YAN_DELIK" };
+                let _ = write!(s, "0\nCIRCLE\n8\n{}_D{:.0}_Z{:.0}\n10\n{:.2}\n20\n{:.2}\n30\n0.0\n40\n{:.2}\n", layer_prefix, op.diameter, op.depth, ox, oy, op.diameter * 0.5);
             }
         }
         let _ = write!(s, "0\nTEXT\n8\nETIKET\n10\n{:.2}\n20\n{:.2}\n30\n0.0\n40\n18.0\n1\n{} {:.0}x{:.0}\n", p.x + 15.0, p.y + p.height * 0.5, p.part_code, p.width, p.height);
@@ -165,10 +166,10 @@ pub fn export_sheet_gcode(sheet: &NestedSheet, tools: &[CncTool], cfg: &CncSetti
     if is_mach3 { let _ = writeln!(s, "G40 G49 G80"); }
     let _ = writeln!(s, "G0 Z{:.2}", cfg.safe_z);
 
-    // Drilling
+    // Vertical Top-Face Drilling (3-axis router cannot drill horizontal edges)
     let mut drl_on = false;
     for p in &sheet.placements {
-        for op in p.ops.iter().filter(|o| o.op_type != DrillingType::Groove && o.diameter > 0.0) {
+        for op in p.ops.iter().filter(|o| o.face == DrillingFace::Top && o.op_type != DrillingType::Groove && o.diameter > 0.0) {
             if !drl_on {
                 if is_mach3 { let _ = writeln!(s, "M5\nT{} M6\nG43 H{}", drl_t.tool_number, drl_t.tool_number); }
                 let _ = writeln!(s, "M3 S{}\nG4 P2.0", drl_t.spindle_rpm);
@@ -269,6 +270,572 @@ pub fn export_cutlist_csv(parts: &[CutPart]) -> String {
             p.edge_banding.top, p.edge_banding.bottom, p.edge_banding.left, p.edge_banding.right, p.ops.len(), clean(&p.notes));
     }
     s
+}
+
+/// Returns the part's local (unrotated) dimensions `(length_x, width_y)` matching `op.x`, `op.y`, and `op.face`.
+fn part_local_dims(part: &PlacedPart) -> (f32, f32) {
+    if part.rotated {
+        (part.height, part.width)
+    } else {
+        (part.width, part.height)
+    }
+}
+
+fn clean_cnc_comment(text: &str) -> String {
+    text.replace(['"', '\r', '\n'], " ")
+}
+
+/// Homag / Weeke WoodWOP `.mpr` post-processor (supports Top vertical drills `<102 \BohrVert\>`,
+/// 5-face horizontal edge drills `<103 \BohrHoriz\>`, and back grooves `<109 \Nuten\>`).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn export_part_woodwop_mpr(part: &PlacedPart, thickness: f32) -> String {
+    let (lp_x, lp_y) = part_local_dims(part);
+    let t = thickness.max(1.0);
+    let z_mid = t * 0.5;
+    let mut s = String::with_capacity(2048);
+
+    let _ = writeln!(s, "[H");
+    let _ = writeln!(s, "VERSION=\"4.0 Alpha\"");
+    let _ = writeln!(s, "OP=\"1\"");
+    let _ = writeln!(s, "FM=\"1\"");
+    let _ = writeln!(s, "ML=\"2000\"");
+    let _ = writeln!(s, "UF=\"STANDARD\"");
+    let _ = writeln!(s, "DN=\"STANDARD\"");
+    let _ = writeln!(s, "_BSX={:.2}", lp_x);
+    let _ = writeln!(s, "_BSY={:.2}", lp_y);
+    let _ = writeln!(s, "_BSZ={:.2}", t);
+    let _ = writeln!(s, "[001");
+    let _ = writeln!(s, "L=\"{:.2}\"", lp_x);
+    let _ = writeln!(s, "KM=\"Part {} - {}\"", clean_cnc_comment(&part.part_code), clean_cnc_comment(&part.part_name));
+    let _ = writeln!(s, "B=\"{:.2}\"", lp_y);
+    let _ = writeln!(s, "KM=\"Width\"");
+    let _ = writeln!(s, "D=\"{:.2}\"", t);
+    let _ = writeln!(s, "KM=\"Thickness\"");
+
+    // Workpiece definition
+    let _ = writeln!(s, "<100 \\WerkStck\\");
+    let _ = writeln!(s, "LA=\"{:.2}\"", lp_x);
+    let _ = writeln!(s, "BR=\"{:.2}\"", lp_y);
+    let _ = writeln!(s, "DI=\"{:.2}\"", t);
+    let _ = writeln!(s, "FNX=\"0\"");
+    let _ = writeln!(s, "FNY=\"0\"");
+    let _ = writeln!(s, "AX=\"0\"");
+    let _ = writeln!(s, "AY=\"0\"");
+
+    // Vertical drills (Top face)
+    for op in part.ops.iter().filter(|o| o.face == DrillingFace::Top && o.op_type != DrillingType::Groove && o.diameter > 0.0) {
+        let dep = op.depth.min(t + 1.0);
+        let _ = writeln!(s, "<102 \\BohrVert\\");
+        let _ = writeln!(s, "XA=\"{:.2}\"", op.x);
+        let _ = writeln!(s, "YA=\"{:.2}\"", op.y);
+        let _ = writeln!(s, "BM=\"LS\"");
+        let _ = writeln!(s, "TI=\"{:.2}\"", dep);
+        let _ = writeln!(s, "DU=\"{:.2}\"", op.diameter);
+        let _ = writeln!(s, "AN=\"1\"");
+        let _ = writeln!(s, "MI=\"0\"");
+        let _ = writeln!(s, "KO=\"00\"");
+        let _ = writeln!(s, "KM=\"{}\"", clean_cnc_comment(&op.label));
+    }
+
+    // Horizontal edge drills (LeftEdge, RightEdge, TopEdge, BottomEdge)
+    for op in part.ops.iter().filter(|o| o.face != DrillingFace::Top && o.op_type != DrillingType::Groove && o.diameter > 0.0) {
+        let (bm, xa, ya) = match op.face {
+            DrillingFace::LeftEdge => ("XP", 0.0, op.y),
+            DrillingFace::RightEdge => ("XM", lp_x, op.y),
+            DrillingFace::BottomEdge => ("YP", op.x, 0.0),
+            DrillingFace::TopEdge => ("YM", op.x, lp_y),
+            DrillingFace::Top => continue,
+        };
+        let _ = writeln!(s, "<103 \\BohrHoriz\\");
+        let _ = writeln!(s, "XA=\"{:.2}\"", xa);
+        let _ = writeln!(s, "YA=\"{:.2}\"", ya);
+        let _ = writeln!(s, "ZA=\"{:.2}\"", z_mid);
+        let _ = writeln!(s, "BM=\"{}\"", bm);
+        let _ = writeln!(s, "DU=\"{:.2}\"", op.diameter);
+        let _ = writeln!(s, "TI=\"{:.2}\"", op.depth);
+        let _ = writeln!(s, "AN=\"1\"");
+        let _ = writeln!(s, "KO=\"00\"");
+        let _ = writeln!(s, "KM=\"{}\"", clean_cnc_comment(&op.label));
+    }
+
+    // Grooves
+    for op in part.ops.iter().filter(|o| o.op_type == DrillingType::Groove) {
+        let gw = if op.width > 0.5 { op.width } else { 8.0 };
+        let _ = writeln!(s, "<109 \\Nuten\\");
+        let _ = writeln!(s, "XA=\"{:.2}\"", op.x);
+        let _ = writeln!(s, "YA=\"{:.2}\"", op.y);
+        let _ = writeln!(s, "XE=\"{:.2}\"", op.x2);
+        let _ = writeln!(s, "YE=\"{:.2}\"", op.y2);
+        let _ = writeln!(s, "NB=\"{:.2}\"", gw);
+        let _ = writeln!(s, "TI=\"{:.2}\"", op.depth);
+        let _ = writeln!(s, "RK=\"NOWRK\"");
+        let _ = writeln!(s, "BM=\"0\"");
+        let _ = writeln!(s, "KO=\"00\"");
+        let _ = writeln!(s, "KM=\"{}\"", clean_cnc_comment(&op.label));
+    }
+
+    let _ = writeln!(s, "!");
+    s
+}
+
+/// Biesse bSolid / biesseWorks `.cix` post-processor (`BEGIN ID CID3`, `MAINDATA`,
+/// `BG` vertical & horizontal edge boring with `SIDE=0..4`, and `ROUTG` grooves/contours).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn export_part_biesse_cix(part: &PlacedPart, thickness: f32) -> String {
+    let (lp_x, lp_y) = part_local_dims(part);
+    let t = thickness.max(1.0);
+    let z_mid = t * 0.5;
+    let mut s = String::with_capacity(2048);
+
+    let _ = writeln!(s, "BEGIN ID CID3");
+    let _ = writeln!(s, "\tREL= 5.0");
+    let _ = writeln!(s, "END ID");
+    let _ = writeln!(s);
+    let _ = writeln!(s, "BEGIN MAINDATA");
+    let _ = writeln!(s, "\tLPX={:.2}", lp_x);
+    let _ = writeln!(s, "\tLPY={:.2}", lp_y);
+    let _ = writeln!(s, "\tLPZ={:.2}", t);
+    let _ = writeln!(s, "\tORLST=\"1\"");
+    let _ = writeln!(s, "\tSIMMETRY=1");
+    let _ = writeln!(s, "\tTLCHK=0");
+    let _ = writeln!(s, "\tCUSTSTR=\"{} - {}\"", clean_cnc_comment(&part.part_code), clean_cnc_comment(&part.part_name));
+    let _ = writeln!(s, "END MAINDATA");
+    let _ = writeln!(s);
+
+    // Drilling (Top SIDE=0 + Horizontal Edges SIDE=1..4)
+    for op in part.ops.iter().filter(|o| o.op_type != DrillingType::Groove && o.diameter > 0.0) {
+        let (side, bx, by, thr) = match op.face {
+            DrillingFace::Top => (0, op.x, op.y, if op.depth >= t - 0.1 { 1 } else { 0 }),
+            DrillingFace::LeftEdge => (1, op.y, z_mid, 0),
+            DrillingFace::RightEdge => (2, op.y, z_mid, 0),
+            DrillingFace::BottomEdge => (3, op.x, z_mid, 0),
+            DrillingFace::TopEdge => (4, op.x, z_mid, 0),
+        };
+        let _ = writeln!(s, "BEGIN MACRO");
+        let _ = writeln!(s, "\tNAME=BG");
+        let _ = writeln!(s, "\tPARAM,NAME=SIDE,VALUE={}", side);
+        let _ = writeln!(s, "\tPARAM,NAME=CRN,VALUE=\"1\"");
+        let _ = writeln!(s, "\tPARAM,NAME=X,VALUE={:.2}", bx);
+        let _ = writeln!(s, "\tPARAM,NAME=Y,VALUE={:.2}", by);
+        let _ = writeln!(s, "\tPARAM,NAME=Z,VALUE=0.00");
+        let _ = writeln!(s, "\tPARAM,NAME=DP,VALUE={:.2}", op.depth);
+        let _ = writeln!(s, "\tPARAM,NAME=DIA,VALUE={:.2}", op.diameter);
+        let _ = writeln!(s, "\tPARAM,NAME=THR,VALUE={}", thr);
+        let _ = writeln!(s, "\tPARAM,NAME=OPT,VALUE=YES");
+        let _ = writeln!(s, "\tPARAM,NAME=COM,VALUE=\"{}\"", clean_cnc_comment(&op.label));
+        let _ = writeln!(s, "END MACRO");
+        let _ = writeln!(s);
+    }
+
+    // Grooves
+    for (idx, op) in part.ops.iter().filter(|o| o.op_type == DrillingType::Groove).enumerate() {
+        let gw = if op.width > 0.5 { op.width } else { 8.0 };
+        let _ = writeln!(s, "BEGIN MACRO");
+        let _ = writeln!(s, "\tNAME=ROUTG");
+        let _ = writeln!(s, "\tPARAM,NAME=ID,VALUE=\"GRV_{}\"", idx + 1);
+        let _ = writeln!(s, "\tPARAM,NAME=SIDE,VALUE=0");
+        let _ = writeln!(s, "\tPARAM,NAME=CRN,VALUE=\"1\"");
+        let _ = writeln!(s, "\tPARAM,NAME=X,VALUE={:.2}", op.x);
+        let _ = writeln!(s, "\tPARAM,NAME=Y,VALUE={:.2}", op.y);
+        let _ = writeln!(s, "\tPARAM,NAME=XE,VALUE={:.2}", op.x2);
+        let _ = writeln!(s, "\tPARAM,NAME=YE,VALUE={:.2}", op.y2);
+        let _ = writeln!(s, "\tPARAM,NAME=DP,VALUE={:.2}", op.depth);
+        let _ = writeln!(s, "\tPARAM,NAME=DIA,VALUE={:.2}", gw);
+        let _ = writeln!(s, "\tPARAM,NAME=COM,VALUE=\"{}\"", clean_cnc_comment(&op.label));
+        let _ = writeln!(s, "END MACRO");
+        let _ = writeln!(s);
+    }
+
+    // Custom contour perimeter routing
+    if part.contour.len() >= 3 {
+        let _ = writeln!(s, "BEGIN MACRO");
+        let _ = writeln!(s, "\tNAME=ROUTG");
+        let _ = writeln!(s, "\tPARAM,NAME=ID,VALUE=\"CONTOUR\"");
+        let _ = writeln!(s, "\tPARAM,NAME=SIDE,VALUE=0");
+        let _ = writeln!(s, "\tPARAM,NAME=CRN,VALUE=\"1\"");
+        let _ = writeln!(s, "\tPARAM,NAME=DP,VALUE={:.2}", t + 0.5);
+        let _ = writeln!(s, "\tPARAM,NAME=DIA,VALUE=8.00");
+        let _ = writeln!(s, "\tPARAM,NAME=X,VALUE={:.2}", part.contour[0].x);
+        let _ = writeln!(s, "\tPARAM,NAME=Y,VALUE={:.2}", part.contour[0].y);
+        for pt in part.contour.iter().skip(1).chain(std::iter::once(&part.contour[0])) {
+            let _ = writeln!(s, "\tPARAM,NAME=LINE_EP,VALUE=\"{:.2},{:.2}\"", pt.x, pt.y);
+        }
+        let _ = writeln!(s, "END MACRO");
+        let _ = writeln!(s);
+    }
+
+    s
+}
+
+/// SCM Xilog Plus / Maestro `.xxl` post-processor (`H DX= DY= DZ= -A C=0`, `XB` vertical drills,
+/// `XBO` horizontal edge drills with face `F=2..5`, `XG0`/`XL2P` grooves and custom contours).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn export_part_scm_xxl(part: &PlacedPart, thickness: f32) -> String {
+    let (lp_x, lp_y) = part_local_dims(part);
+    let t = thickness.max(1.0);
+    let z_mid = t * 0.5;
+    let mut s = String::with_capacity(2048);
+
+    let _ = writeln!(s, "; AtolyeCAD SCM Xilog - {} ({})", clean_cnc_comment(&part.part_code), clean_cnc_comment(&part.part_name));
+    let _ = writeln!(s, "H DX={:.2} DY={:.2} DZ={:.2} -A C=0 T=0 R=1 *MM /\"DEF\"", lp_x, lp_y, t);
+
+    // Vertical drills (Top face F=1)
+    for op in part.ops.iter().filter(|o| o.face == DrillingFace::Top && o.op_type != DrillingType::Groove && o.diameter > 0.0) {
+        let dep = op.depth.min(t + 1.0);
+        let _ = writeln!(
+            s,
+            "XB X={:.2} Y={:.2} Z={:.2} D={:.2} F=1 ; {}",
+            op.x,
+            op.y,
+            dep,
+            op.diameter,
+            clean_cnc_comment(&op.label)
+        );
+    }
+
+    // Horizontal edge drills (XBO with face F=2..5)
+    for op in part.ops.iter().filter(|o| o.face != DrillingFace::Top && o.op_type != DrillingType::Groove && o.diameter > 0.0) {
+        let (f_num, x, y) = match op.face {
+            DrillingFace::BottomEdge => (2, op.x, 0.0),
+            DrillingFace::TopEdge => (3, op.x, lp_y),
+            DrillingFace::LeftEdge => (4, 0.0, op.y),
+            DrillingFace::RightEdge => (5, lp_x, op.y),
+            DrillingFace::Top => continue,
+        };
+        let _ = writeln!(
+            s,
+            "XBO X={:.2} Y={:.2} Z={:.2} D={:.2} P={:.2} F={} ; {}",
+            x,
+            y,
+            z_mid,
+            op.diameter,
+            op.depth,
+            f_num,
+            clean_cnc_comment(&op.label)
+        );
+    }
+
+    // Grooves (XG0 + XL2P)
+    for op in part.ops.iter().filter(|o| o.op_type == DrillingType::Groove) {
+        let _ = writeln!(s, "XG0 X={:.2} Y={:.2} Z={:.2} E=1 T=102 ; {}", op.x, op.y, op.depth, clean_cnc_comment(&op.label));
+        let _ = writeln!(s, "XL2P X={:.2} Y={:.2} Z={:.2}", op.x2, op.y2, op.depth);
+    }
+
+    // Custom contour
+    if part.contour.len() >= 3 {
+        let dep = t + 0.5;
+        let _ = writeln!(s, "XG0 X={:.2} Y={:.2} Z={:.2} E=1 T=101 ; CONTOUR", part.contour[0].x, part.contour[0].y, dep);
+        for pt in part.contour.iter().skip(1).chain(std::iter::once(&part.contour[0])) {
+            let _ = writeln!(s, "XL2P X={:.2} Y={:.2} Z={:.2}", pt.x, pt.y, dep);
+        }
+    }
+
+    let _ = writeln!(s, "N X=0 Y=0");
+    s
+}
+
+/// Felder Format4 / TPA Albatros `.tcn` post-processor (`TPA\ALBATROS\EDICAD\01.00`,
+/// `::SIDE#1{`, `W#81{` vertical drill, `W#82{` horizontal edge drill, `W#89{` groove).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn export_part_felder_tcn(part: &PlacedPart, thickness: f32) -> String {
+    let (lp_x, lp_y) = part_local_dims(part);
+    let t = thickness.max(1.0);
+    let z_mid = t * 0.5;
+    let mut s = String::with_capacity(2048);
+
+    let _ = writeln!(s, "TPA\\ALBATROS\\EDICAD\\01.00:1245:r0w0");
+    let _ = writeln!(s, "$=Part {} - {}", clean_cnc_comment(&part.part_code), clean_cnc_comment(&part.part_name));
+    let _ = writeln!(s, "::SIDE=1;");
+    let _ = writeln!(s, "::UNm DL={:.2} DH={:.2} DS={:.2}", lp_x, lp_y, t);
+    let _ = writeln!(s, "VAR{{");
+    let _ = writeln!(s, "}}VAR");
+    let _ = writeln!(s, "OPTI{{");
+    let _ = writeln!(s, "}}OPTI");
+
+    // Top face (#1): vertical drills W#81 & grooves W#89
+    let _ = writeln!(s, "::SIDE#1{{");
+    let _ = writeln!(s, "$=Top Face");
+    for op in part.ops.iter().filter(|o| o.face == DrillingFace::Top && o.op_type != DrillingType::Groove && o.diameter > 0.0) {
+        let dep = op.depth.min(t + 1.0);
+        let _ = writeln!(
+            s,
+            "W#81{{ ::WTs #1={:.2} #2={:.2} #3=-{:.2} #1002={:.2} #201=1 }}W",
+            op.x, op.y, dep, op.diameter
+        );
+    }
+    for op in part.ops.iter().filter(|o| o.op_type == DrillingType::Groove) {
+        let gw = if op.width > 0.5 { op.width } else { 8.0 };
+        let _ = writeln!(
+            s,
+            "W#89{{ ::WTl #1={:.2} #2={:.2} #3=-{:.2} #4={:.2} #5={:.2} #1002={:.2} }}W",
+            op.x, op.y, op.depth, op.x2, op.y2, gw
+        );
+    }
+    let _ = writeln!(s, "}}SIDE");
+
+    // Horizontal edge faces (#3 Left, #4 Right, #5 Bottom, #6 Top): W#82
+    for (face, side_no, label) in [
+        (DrillingFace::LeftEdge, 3, "Left Edge"),
+        (DrillingFace::RightEdge, 4, "Right Edge"),
+        (DrillingFace::BottomEdge, 5, "Bottom Edge"),
+        (DrillingFace::TopEdge, 6, "Top Edge"),
+    ] {
+        let edge_ops: Vec<&DrillingOperation> = part
+            .ops
+            .iter()
+            .filter(|o| o.face == face && o.op_type != DrillingType::Groove && o.diameter > 0.0)
+            .collect();
+        if edge_ops.is_empty() {
+            continue;
+        }
+        let _ = writeln!(s, "::SIDE#{}{{", side_no);
+        let _ = writeln!(s, "$={}", label);
+        for op in edge_ops {
+            let ex = match face {
+                DrillingFace::LeftEdge | DrillingFace::RightEdge => op.y,
+                _ => op.x,
+            };
+            let _ = writeln!(
+                s,
+                "W#82{{ ::WTs #1={:.2} #2={:.2} #3=-{:.2} #1002={:.2} #201=1 }}W",
+                ex, z_mid, op.depth, op.diameter
+            );
+        }
+        let _ = writeln!(s, "}}SIDE");
+    }
+
+    let _ = writeln!(s, "::END");
+    s
+}
+
+/// Exports an entire nested sheet as a combined industrial woodworking CNC batch program
+/// for post-processor index `2 => WoodWOP (.mpr)`, `3 => Biesse (.cix)`, `4 => SCM (.xxl)`, `5 => Felder (.tcn)`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn export_sheet_industrial_program(sheet: &NestedSheet, post_processor: usize) -> (String, &'static str) {
+    let ext = match post_processor {
+        2 => ".mpr",
+        3 => ".cix",
+        4 => ".xxl",
+        5 => ".tcn",
+        _ => ".mpr",
+    };
+    let mut out = String::with_capacity(sheet.placements.len() * 1024 + 256);
+    let comment_prefix = match post_processor {
+        5 => "$=",
+        _ => "; ",
+    };
+    let _ = writeln!(
+        out,
+        "{}AtolyeCAD Industrial CNC Sheet #{} - {} ({:.0}x{:.0}x{:.0}mm, {} parts)",
+        comment_prefix,
+        sheet.sheet_index,
+        clean_cnc_comment(&sheet.material_name),
+        sheet.sheet_width,
+        sheet.sheet_height,
+        sheet.thickness,
+        sheet.placements.len()
+    );
+    for (idx, part) in sheet.placements.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "{}=== PART #{}: {} ({}) @ ({:.1}, {:.1}) ===",
+            comment_prefix,
+            idx + 1,
+            clean_cnc_comment(&part.part_code),
+            clean_cnc_comment(&part.part_name),
+            part.x,
+            part.y
+        );
+        let body = match post_processor {
+            3 => export_part_biesse_cix(part, sheet.thickness),
+            4 => export_part_scm_xxl(part, sheet.thickness),
+            5 => export_part_felder_tcn(part, sheet.thickness),
+            _ => export_part_woodwop_mpr(part, sheet.thickness),
+        };
+        out.push_str(&body);
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    (out, ext)
+}
+
+/// Parses a workshop cutlist CSV (both AtolyeCAD's 16-column CSV format and generic
+/// standalone Optimik formats like `Name;Length;Width;Qty[;Thickness;Material;Grain;...]`)
+/// into `Vec<CutPart>` ready for direct nesting.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn import_cutlist_csv(csv_text: &str, default_mat_id: &str, default_mat_name: &str) -> Vec<CutPart> {
+    let cleaned = csv_text.trim_start_matches('\u{FEFF}');
+    let first_non_empty = cleaned.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let delim = if first_non_empty.contains(';') {
+        ';'
+    } else if first_non_empty.contains('\t') {
+        '\t'
+    } else {
+        ','
+    };
+
+    let parse_f = |raw: &str| -> Option<f32> {
+        let trimmed = raw.trim().trim_matches('"');
+        if trimmed.is_empty() {
+            return None;
+        }
+        let norm = if delim != ',' {
+            trimmed.replace(',', ".")
+        } else {
+            trimmed.to_string()
+        };
+        norm.parse::<f32>().ok().filter(|v| v.is_finite())
+    };
+    let parse_u = |raw: &str| -> Option<usize> {
+        let trimmed = raw.trim().trim_matches('"');
+        trimmed.parse::<usize>().ok().or_else(|| {
+            parse_f(trimmed).map(|v| v.round().max(0.0) as usize)
+        })
+    };
+
+    let mut out = Vec::new();
+    let mut seq = 1usize;
+
+    for raw_line in cleaned.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let cols: Vec<&str> = line.split(delim).map(|c| c.trim().trim_matches('"')).collect();
+        if cols.len() < 3 {
+            continue;
+        }
+
+        // Format A: AtolyeCAD full export (10+ cols where col[4]=thickness, col[5]=net_l, col[6]=net_w, col[7]=cut_l, col[8]=cut_w, col[9]=qty)
+        if cols.len() >= 10 {
+            if let (Some(thick), Some(nl), Some(nw), Some(cl), Some(cw), Some(qty)) = (
+                parse_f(cols[4]),
+                parse_f(cols[5]),
+                parse_f(cols[6]),
+                parse_f(cols[7]),
+                parse_f(cols[8]),
+                parse_u(cols[9]),
+            ) {
+                if nl >= 20.0 && nw >= 20.0 && qty >= 1 {
+                    let code = if cols[0].is_empty() { format!("CSV-{}", seq) } else { cols[0].to_string() };
+                    let module_name = if cols[1].is_empty() { "CSV".to_string() } else { cols[1].to_string() };
+                    let name = if cols[2].is_empty() { format!("Part {}", seq) } else { cols[2].to_string() };
+                    let mat_name = if cols[3].is_empty() { default_mat_name.to_string() } else { cols[3].to_string() };
+                    let band = EdgeBandingSpec {
+                        top: cols.get(10).and_then(|v| parse_f(v)).unwrap_or(0.0).max(0.0),
+                        bottom: cols.get(11).and_then(|v| parse_f(v)).unwrap_or(0.0).max(0.0),
+                        left: cols.get(12).and_then(|v| parse_f(v)).unwrap_or(0.0).max(0.0),
+                        right: cols.get(13).and_then(|v| parse_f(v)).unwrap_or(0.0).max(0.0),
+                    };
+                    let notes = cols.get(15).copied().unwrap_or("").to_string();
+                    out.push(CutPart {
+                        id: format!("csv_{}", seq),
+                        code,
+                        module_id: "csv_import".into(),
+                        module_name,
+                        name,
+                        material_id: default_mat_id.to_string(),
+                        material_name: mat_name,
+                        thickness: if thick > 1.0 { thick } else { 18.0 },
+                        net_length: nl,
+                        net_width: nw,
+                        cut_length: cl.max(20.0),
+                        cut_width: cw.max(20.0),
+                        quantity: qty,
+                        grain: GrainDirection::None,
+                        grain_group: None,
+                        edge_banding: band,
+                        edge_band_id: String::new(),
+                        ops: vec![],
+                        contour: vec![],
+                        is_custom_solid: false,
+                        notes,
+                    });
+                    seq += 1;
+                    continue;
+                }
+            }
+        }
+
+        // Format B: Generic Optimik CSV -> either `Name;Length;Width;Qty[;Thickness;Material;Grain;Top;Bot;Left;Right;Notes]`
+        // or `Code;Name;Length;Width;Qty[;Thickness;Material;Grain]`
+        let (code, name, num_start) = if parse_f(cols[1]).is_some() && parse_f(cols[2]).is_some() {
+            (format!("CSV-{}", seq), cols[0].to_string(), 1usize)
+        } else if cols.len() >= 4 && parse_f(cols[2]).is_some() && parse_f(cols[3]).is_some() {
+            (
+                if cols[0].is_empty() { format!("CSV-{}", seq) } else { cols[0].to_string() },
+                if cols[1].is_empty() { format!("Part {}", seq) } else { cols[1].to_string() },
+                2usize,
+            )
+        } else {
+            // Header row or unparseable row
+            continue;
+        };
+
+        let Some(nl) = parse_f(cols[num_start]) else { continue };
+        let Some(nw) = parse_f(cols[num_start + 1]) else { continue };
+        if nl < 20.0 || nw < 20.0 {
+            continue;
+        }
+        let qty = cols
+            .get(num_start + 2)
+            .and_then(|v| parse_u(v))
+            .unwrap_or(1)
+            .max(1);
+        let thick = cols
+            .get(num_start + 3)
+            .and_then(|v| parse_f(v))
+            .filter(|&v| v > 1.0)
+            .unwrap_or(18.0);
+        let mat_name = cols
+            .get(num_start + 4)
+            .copied()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default_mat_name)
+            .to_string();
+        let grain = match cols.get(num_start + 5).map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("1") | Some("y") | Some("yes") | Some("evet") | Some("length") | Some("boy") => GrainDirection::Length,
+            Some("width") | Some("en") => GrainDirection::Width,
+            _ => GrainDirection::None,
+        };
+        let band = EdgeBandingSpec {
+            top: cols.get(num_start + 6).and_then(|v| parse_f(v)).unwrap_or(0.0).max(0.0),
+            bottom: cols.get(num_start + 7).and_then(|v| parse_f(v)).unwrap_or(0.0).max(0.0),
+            left: cols.get(num_start + 8).and_then(|v| parse_f(v)).unwrap_or(0.0).max(0.0),
+            right: cols.get(num_start + 9).and_then(|v| parse_f(v)).unwrap_or(0.0).max(0.0),
+        };
+        let cl = ((nl - band.left - band.right).max(20.0) * 10.0).round() / 10.0;
+        let cw = ((nw - band.top - band.bottom).max(20.0) * 10.0).round() / 10.0;
+        let notes = cols.get(num_start + 10).copied().unwrap_or("").to_string();
+
+        out.push(CutPart {
+            id: format!("csv_{}", seq),
+            code,
+            module_id: "csv_import".into(),
+            module_name: "Optimik CSV".into(),
+            name: if name.is_empty() { format!("Part {}", seq) } else { name },
+            material_id: default_mat_id.to_string(),
+            material_name: mat_name,
+            thickness: thick,
+            net_length: nl,
+            net_width: nw,
+            cut_length: cl,
+            cut_width: cw,
+            quantity: qty,
+            grain,
+            grain_group: None,
+            edge_banding: band,
+            edge_band_id: String::new(),
+            ops: vec![],
+            contour: vec![],
+            is_custom_solid: false,
+            notes,
+        });
+        seq += 1;
+    }
+
+    out
 }
 
 #[cfg(test)]
@@ -390,6 +957,7 @@ mod tests {
                     DrillingOperation {
                         id: "d1".into(),
                         op_type: DrillingType::MinifixCam,
+                        face: DrillingFace::Top,
                         x: 100.0,
                         y: 120.0,
                         x2: 0.0,
@@ -402,6 +970,7 @@ mod tests {
                     DrillingOperation {
                         id: "g1".into(),
                         op_type: DrillingType::Groove,
+                        face: DrillingFace::Top,
                         x: 20.0,
                         y: 20.0,
                         x2: 500.0,
@@ -425,6 +994,10 @@ mod tests {
             used_area_mm2: 270000.0,
             utilization_pct: 4.6,
             waste_pct: 95.4,
+            cut_sequence: vec![],
+            usable_offcuts: vec![],
+            is_offcut_sheet: false,
+            offcut_id: None,
         };
 
         let tools = vec![
@@ -504,6 +1077,7 @@ mod tests {
                         DrillingOperation {
                             id: "h1".into(),
                             op_type: DrillingType::HingeCup,
+                            face: DrillingFace::Top,
                             x: 100.0,
                             y: 22.0,
                             x2: 0.0,
@@ -516,6 +1090,7 @@ mod tests {
                         DrillingOperation {
                             id: "k1".into(),
                             op_type: DrillingType::Groove,
+                            face: DrillingFace::Top,
                             x: 0.0,
                             y: 540.0,
                             x2: 720.0,
@@ -548,6 +1123,10 @@ mod tests {
             used_area_mm2: 448200.0,
             utilization_pct: 7.6,
             waste_pct: 92.4,
+            cut_sequence: vec![],
+            usable_offcuts: vec![],
+            is_offcut_sheet: false,
+            offcut_id: None,
         };
 
         let dxf = export_sheet_dxf(&sheet);
@@ -579,6 +1158,7 @@ mod tests {
             cut_width: 558.4,
             quantity: 2,
             grain: GrainDirection::Length,
+            grain_group: None,
             edge_banding: EdgeBandingSpec { top: 0.8, bottom: 0.8, left: 0.0, right: 0.4 },
             edge_band_id: "band_antrasit_08".into(),
             ops: vec![],
@@ -599,5 +1179,177 @@ mod tests {
             assert!(csv_en.starts_with("\u{FEFF}Code;Module;Part;Material;Thickness;"));
             assert!(csv_en.contains("M1-P1;Alt,Dolap;Sol Yan;"));
         }
+    }
+
+    #[test]
+    fn test_industrial_post_processors_mpr_cix_xxl_tcn_and_5face_drilling() {
+        let part = PlacedPart {
+            part_code: "M1-P3".into(),
+            part_name: "Alt Tabla".into(),
+            x: 10.0,
+            y: 10.0,
+            width: 764.0,
+            height: 560.0,
+            rotated: false,
+            thickness: 18.0,
+            ops: vec![
+                DrillingOperation {
+                    id: "mc1".into(),
+                    op_type: DrillingType::MinifixCam,
+                    face: DrillingFace::Top,
+                    x: 34.0,
+                    y: 64.0,
+                    x2: 0.0,
+                    y2: 0.0,
+                    diameter: 15.0,
+                    width: 0.0,
+                    depth: 13.5,
+                    label: "Minifix Ø15".into(),
+                },
+                DrillingOperation {
+                    id: "hl1".into(),
+                    op_type: DrillingType::Dowel,
+                    face: DrillingFace::LeftEdge,
+                    x: 0.0,
+                    y: 96.0,
+                    x2: 0.0,
+                    y2: 0.0,
+                    diameter: 8.0,
+                    width: 0.0,
+                    depth: 24.0,
+                    label: "Kavela Ø8 Sol".into(),
+                },
+                DrillingOperation {
+                    id: "hr1".into(),
+                    op_type: DrillingType::MinifixPin,
+                    face: DrillingFace::RightEdge,
+                    x: 764.0,
+                    y: 64.0,
+                    x2: 0.0,
+                    y2: 0.0,
+                    diameter: 8.0,
+                    width: 0.0,
+                    depth: 34.0,
+                    label: "Minifix Mil Ø8 Sağ".into(),
+                },
+                DrillingOperation {
+                    id: "grv1".into(),
+                    op_type: DrillingType::Groove,
+                    face: DrillingFace::Top,
+                    x: 0.0,
+                    y: 16.0,
+                    x2: 764.0,
+                    y2: 16.0,
+                    diameter: 0.0,
+                    width: 8.5,
+                    depth: 8.0,
+                    label: "Arkalık Kanalı".into(),
+                },
+            ],
+            contour: vec![],
+        };
+
+        // 1. Homag WoodWOP (.mpr)
+        let mpr = export_part_woodwop_mpr(&part, 18.0);
+        assert!(mpr.contains("[H"));
+        assert!(mpr.contains("VERSION=\"4.0 Alpha\""));
+        assert!(mpr.contains("<100 \\WerkStck\\"));
+        assert!(mpr.contains("LA=\"764.00\""));
+        assert!(mpr.contains("BR=\"560.00\""));
+        assert!(mpr.contains("DI=\"18.00\""));
+        assert!(mpr.contains("<102 \\BohrVert\\"));
+        assert!(mpr.contains("<103 \\BohrHoriz\\"));
+        assert!(mpr.contains("BM=\"XP\"") && mpr.contains("BM=\"XM\""));
+        assert!(mpr.contains("ZA=\"9.00\""));
+        assert!(mpr.contains("<109 \\Nuten\\"));
+        assert!(mpr.trim_end().ends_with('!'));
+
+        // 2. Biesse bSolid (.cix)
+        let cix = export_part_biesse_cix(&part, 18.0);
+        assert!(cix.contains("BEGIN ID CID3"));
+        assert!(cix.contains("BEGIN MAINDATA"));
+        assert!(cix.contains("LPX=764.00") && cix.contains("LPY=560.00") && cix.contains("LPZ=18.00"));
+        assert!(cix.contains("NAME=BG"));
+        assert!(cix.contains("NAME=SIDE,VALUE=0"));
+        assert!(cix.contains("NAME=SIDE,VALUE=1"));
+        assert!(cix.contains("NAME=SIDE,VALUE=2"));
+        assert!(cix.contains("NAME=ROUTG"));
+        assert!(cix.contains("END MACRO"));
+
+        // 3. SCM Xilog (.xxl)
+        let xxl = export_part_scm_xxl(&part, 18.0);
+        assert!(xxl.contains("H DX=764.00 DY=560.00 DZ=18.00 -A C=0"));
+        assert!(xxl.contains("XB X=34.00 Y=64.00 Z=13.50 D=15.00 F=1"));
+        assert!(xxl.contains("XBO X=0.00 Y=96.00 Z=9.00 D=8.00 P=24.00 F=4"));
+        assert!(xxl.contains("XBO X=764.00 Y=64.00 Z=9.00 D=8.00 P=34.00 F=5"));
+        assert!(xxl.contains("XG0 X=0.00 Y=16.00") && xxl.contains("XL2P X=764.00 Y=16.00"));
+
+        // 4. Felder Format4 (.tcn)
+        let tcn = export_part_felder_tcn(&part, 18.0);
+        assert!(tcn.contains("TPA\\ALBATROS\\EDICAD\\01.00"));
+        assert!(tcn.contains("::SIDE#1{"));
+        assert!(tcn.contains("W#81{"));
+        assert!(tcn.contains("W#82{"));
+        assert!(tcn.contains("W#89{"));
+        assert!(tcn.contains("::SIDE#3{") && tcn.contains("::SIDE#4{"));
+
+        // 5. Batch sheet export extensions & content
+        let sheet = NestedSheet {
+            sheet_index: 1,
+            material_id: "mat_beyaz_sunta".into(),
+            material_name: "18mm Beyaz Suntalam".into(),
+            thickness: 18.0,
+            sheet_width: 2100.0,
+            sheet_height: 2800.0,
+            trim_margin: 10.0,
+            kerf: 4.0,
+            placements: vec![part],
+            used_area_mm2: 427840.0,
+            utilization_pct: 7.3,
+            waste_pct: 92.7,
+            cut_sequence: vec![],
+            usable_offcuts: vec![],
+            is_offcut_sheet: false,
+            offcut_id: None,
+        };
+        for (pp, expected_ext, marker) in [
+            (2usize, ".mpr", "<103 \\BohrHoriz\\"),
+            (3usize, ".cix", "BEGIN ID CID3"),
+            (4usize, ".xxl", "XBO "),
+            (5usize, ".tcn", "W#82{"),
+        ] {
+            let (prog, ext) = export_sheet_industrial_program(&sheet, pp);
+            assert_eq!(ext, expected_ext);
+            assert!(prog.contains(marker), "post_processor {} missing {}", pp, marker);
+        }
+    }
+
+    #[test]
+    fn test_import_cutlist_csv_optimik_and_roundtrip() {
+        // Generic Optimik CSV (with BOM, Turkish comma decimals, header, blank line)
+        let csv_optimik = "\u{FEFF}Parca;Boy;En;Adet;Kalinlik;Malzeme;Desen;UstB;AltB;SolB;SagB;Not\n\
+                           Yan Dikme;720,0;560,0;2;18;18mm Beyaz;evet;0.8;0.8;0;0.4;Sol+Sag\n\
+                           Alt Tabla;764;560;1;18;;hayir;0.4;0;0;0;\n\
+                           \n\
+                           KucukHatali;10;10;1\n";
+        let imported = import_cutlist_csv(csv_optimik, "mat_beyaz_sunta", "18mm Parlak Beyaz");
+        assert_eq!(imported.len(), 2, "invalid <20mm row and header must be skipped");
+        assert_eq!(imported[0].name, "Yan Dikme");
+        assert!((imported[0].net_length - 720.0).abs() < 0.01);
+        assert!((imported[0].cut_length - 719.6).abs() < 0.05);
+        assert!((imported[0].cut_width - 558.4).abs() < 0.05);
+        assert_eq!(imported[0].quantity, 2);
+        assert_eq!(imported[0].grain, GrainDirection::Length);
+        assert_eq!(imported[1].material_name, "18mm Parlak Beyaz");
+        assert_eq!(imported[1].grain, GrainDirection::None);
+
+        // Round-trip AtolyeCAD's own export_cutlist_csv output
+        let exported = export_cutlist_csv(&imported);
+        let roundtrip = import_cutlist_csv(&exported, "mat_beyaz_sunta", "18mm Parlak Beyaz");
+        assert_eq!(roundtrip.len(), 2);
+        assert_eq!(roundtrip[0].name, "Yan Dikme");
+        assert_eq!(roundtrip[0].quantity, 2);
+        assert!((roundtrip[0].cut_length - 719.6).abs() < 0.05);
+        assert!((roundtrip[1].net_length - 764.0).abs() < 0.05);
     }
 }
