@@ -651,6 +651,7 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
     let mut snap_me = false;
     let mut duplicate_me = false;
     let mut rotate_90 = false;
+    let mut save_template_me = false;
     let mut goto_module_drawing = false;
     let mut swap_to: Option<(CabinetCategory, Option<i32>)> = None;
 
@@ -787,6 +788,16 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                         .clicked()
                     {
                         rotate_90 = true;
+                    }
+                    if ui
+                        .add(mk_btn(tr("Şablon Kaydet", "Save Template")))
+                        .on_hover_text(tr(
+                            "Bu dolabı kişisel şablon kütüphanenize kaydedin",
+                            "Save this cabinet into your personal template library",
+                        ))
+                        .clicked()
+                    {
+                        save_template_me = true;
                     }
                     if ui
                         .add(
@@ -2611,6 +2622,23 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
             ),
             now,
         );
+    } else if save_template_me {
+        let tpl = UserCabinetTemplate {
+            id: gen_id("utpl"),
+            name: cab.name.clone(),
+            category_label: cab.category.label().to_string(),
+            notes: format!("{:.0}×{:.0}×{:.0} mm", cab.width, cab.height, cab.depth),
+            cabinet: cab.clone(),
+            created_at: today_iso(),
+        };
+        let tpl_name = tpl.name.clone();
+        st.db.upsert_user_template(&tpl);
+        let msg = if is_en() {
+            format!("Saved template: {}", tpl_name)
+        } else {
+            format!("Şablon kaydedildi: {}", tpl_name)
+        };
+        st.notify(msg, now);
     } else if delete_me {
         st.push_undo_named(tr("Modül Silindi", "Module Deleted"));
         if let Some(p) = st.active_project_mut() {

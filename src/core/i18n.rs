@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use std::cell::Cell;
+use std::collections::HashMap;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{OnceLock, RwLock};
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum AppLang {
@@ -99,6 +101,70 @@ pub fn tr_owned(turkish: String, english: String) -> String {
         english
     } else {
         turkish
+    }
+}
+
+type ExternalLangPack = (String, HashMap<String, String>);
+
+static EXTERNAL_LANG_PACK: OnceLock<RwLock<Option<ExternalLangPack>>> = OnceLock::new();
+
+fn external_pack_lock() -> &'static RwLock<Option<ExternalLangPack>> {
+    EXTERNAL_LANG_PACK.get_or_init(|| RwLock::new(None))
+}
+
+/// Loads an external JSON localization pack mapping English keys to target-language strings
+/// (e.g. `{"Sink Base Cabinet": "Spülenunterschrank"}`). Returns the number of loaded entries.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn load_external_lang_pack(code: &str, json_str: &str) -> Result<usize, String> {
+    let trimmed_code = code.trim().to_ascii_lowercase();
+    if trimmed_code.is_empty() {
+        return Err("Language pack code cannot be empty".to_string());
+    }
+    let map: HashMap<String, String> = serde_json::from_str(json_str)
+        .map_err(|e| format!("Invalid external language pack JSON: {}", e))?;
+    let count = map.len();
+    let mut guard = external_pack_lock()
+        .write()
+        .map_err(|_| "External language pack lock poisoned".to_string())?;
+    *guard = Some((trimmed_code, map));
+    Ok(count)
+}
+
+/// Clears any currently loaded external JSON localization pack.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn clear_external_lang_pack() {
+    if let Ok(mut guard) = external_pack_lock().write() {
+        *guard = None;
+    }
+}
+
+/// Returns the language code of the active external localization pack, if any.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn loaded_external_lang_code() -> Option<String> {
+    external_pack_lock()
+        .read()
+        .ok()
+        .and_then(|g| g.as_ref().map(|(c, _)| c.clone()))
+}
+
+/// Dynamic localization lookup checking any active external JSON language pack first
+/// (matching by English key, then Turkish key) before falling back to built-in TR/EN.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn tr_dynamic(tr_str: &str, en_str: &str) -> String {
+    if let Ok(guard) = external_pack_lock().read() {
+        if let Some((_, map)) = guard.as_ref() {
+            if let Some(val) = map.get(en_str) {
+                return val.clone();
+            }
+            if let Some(val) = map.get(tr_str) {
+                return val.clone();
+            }
+        }
+    }
+    if is_en() {
+        en_str.to_string()
+    } else {
+        tr_str.to_string()
     }
 }
 
@@ -287,14 +353,14 @@ mod tests {
             assert!(csv.contains("Code;Module;Part;Material;Thickness"));
         }
 
-        // 8. MCP Server: 20 tools, `set_language` persistence, and per-call `lang` override
-        assert_eq!(tool_catalog_summary().len(), 20);
+        // 8. MCP Server: >= 20 tools, `set_language` persistence, and per-call `lang` override
+        assert!(tool_catalog_summary().len() >= 20);
         let mut srv = McpServer::open(&tmp_db.to_string_lossy()).expect("open mcp server");
         let list_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
             .expect("tools/list");
         let tools = list_resp["result"]["tools"].as_array().expect("tools");
-        assert_eq!(tools.len(), 20);
+        assert!(tools.len() >= 20);
         assert!(tools.iter().any(|t| t["name"] == "set_language"));
         assert!(tools.iter().any(|t| t["name"] == "export_roughin_blueprint"));
         assert!(tools.iter().any(|t| t["name"] == "export_web3d_and_gltf"));
@@ -365,5 +431,33 @@ mod tests {
         assert_eq!(current_lang(), AppLang::Tr);
 
         let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn test_external_json_lang_pack_loading_lookup_and_clearing() {
+        clear_external_lang_pack();
+        assert_eq!(loaded_external_lang_code(), None);
+        assert_eq!(tr_dynamic("Evye Alt Dolabı", "Sink Base Cabinet"), "Evye Alt Dolabı");
+
+        let de_json = r#"{
+            "Sink Base Cabinet": "Spülenunterschrank",
+            "Quotation": "Angebot"
+        }"#;
+        let count = load_external_lang_pack("de", de_json).expect("load de pack");
+        assert_eq!(count, 2);
+        assert_eq!(loaded_external_lang_code().as_deref(), Some("de"));
+        assert_eq!(
+            tr_dynamic("Evye Alt Dolabı", "Sink Base Cabinet"),
+            "Spülenunterschrank"
+        );
+        // Unmapped key falls back to built-in language cleanly
+        assert_eq!(tr_dynamic("Baza", "Plinth"), "Baza");
+
+        // Malformed JSON rejected without crashing
+        assert!(load_external_lang_pack("fr", "{bad json").is_err());
+
+        clear_external_lang_pack();
+        assert_eq!(loaded_external_lang_code(), None);
+        assert_eq!(tr_dynamic("Evye Alt Dolabı", "Sink Base Cabinet"), "Evye Alt Dolabı");
     }
 }

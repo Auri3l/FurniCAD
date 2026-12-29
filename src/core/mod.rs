@@ -18,3 +18,8 @@ pub mod ergonomics;
 pub mod web3d_export;
 pub mod gltf_export;
 pub mod copilot;
+pub mod fcad_archive;
+pub mod bim_export;
+pub mod macro_engine;
+pub mod raytracer;
+pub mod cnc_sim;

@@ -5,8 +5,10 @@ mod db;
 mod mcp;
 mod ui;
 
+use crate::core::bim_export::export_room_ifc;
 use crate::core::cabinet_engine::create_cabinet_from_preset;
-use crate::core::i18n::{is_en, set_lang, tr, AppLang};
+use crate::core::fcad_archive::{export_fcad_bytes, import_fcad_bytes, FcadArchive};
+use crate::core::i18n::{is_en, load_external_lang_pack, set_lang, tr, AppLang};
 use crate::core::room_engine::{create_room_template, RoomShape};
 use crate::core::types::{gen_id, today_iso, AutoTrimConfig, CabinetCategory, ProjectRecord, RoomDesign};
 use crate::db::database::AppDatabase;
@@ -614,6 +616,277 @@ impl eframe::App for AtolyeApp {
                             self.state.save_active_project();
                             self.state
                                 .notify(tr("Proje kaydedildi.", "Project saved."), now);
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui
+                            .button(tr(
+                                "Proje Arşivi Dışa Aktar (.fcad)",
+                                "Export Project Archive (.fcad)",
+                            ))
+                            .clicked()
+                        {
+                            if let Some(prj) = self.state.active_project().cloned() {
+                                let def_name = format!("{}.fcad", prj.code.to_lowercase());
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .set_file_name(def_name)
+                                    .add_filter("FurniCAD Archive", &["fcad"])
+                                    .save_file()
+                                {
+                                    let archive = FcadArchive {
+                                        format_version: 1,
+                                        furnicad_version: env!("CARGO_PKG_VERSION").to_string(),
+                                        exported_at: chrono::Utc::now().to_rfc3339(),
+                                        project: prj,
+                                        materials: self.state.db.materials.clone(),
+                                        hardware: self.state.db.hardware.clone(),
+                                        user_templates: self.state.db.user_templates.clone(),
+                                    };
+                                    match export_fcad_bytes(&archive)
+                                        .and_then(|bytes| {
+                                            std::fs::write(&path, bytes)
+                                                .map_err(|e| format!("IO: {}", e))
+                                        }) {
+                                        Ok(()) => {
+                                            self.state.notify(
+                                                tr(
+                                                    "Proje arşivi (.fcad) başarıyla dışa aktarıldı.",
+                                                    "Project archive (.fcad) exported successfully.",
+                                                ),
+                                                now,
+                                            );
+                                        }
+                                        Err(e) => {
+                                            self.state.notify(
+                                                format!(
+                                                    "{}: {}",
+                                                    tr("Arşiv dışa aktarılamadı", "Archive export failed"),
+                                                    e
+                                                ),
+                                                now,
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                            ui.close_menu();
+                        }
+                        if ui
+                            .button(tr(
+                                "Proje Arşivi İçe Aktar (.fcad)",
+                                "Import Project Archive (.fcad)",
+                            ))
+                            .clicked()
+                        {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .add_filter("FurniCAD Archive", &["fcad"])
+                                .pick_file()
+                            {
+                                match std::fs::read(&path)
+                                    .map_err(|e| format!("IO: {}", e))
+                                    .and_then(|bytes| import_fcad_bytes(&bytes))
+                                {
+                                    Ok(archive) => {
+                                        let mut added_mats = 0usize;
+                                        for mat in &archive.materials {
+                                            if !self
+                                                .state
+                                                .db
+                                                .materials
+                                                .iter()
+                                                .any(|m| m.id == mat.id)
+                                            {
+                                                self.state.db.upsert_material(mat);
+                                                added_mats += 1;
+                                            }
+                                        }
+                                        let mut added_tpls = 0usize;
+                                        for tpl in &archive.user_templates {
+                                            if !self
+                                                .state
+                                                .db
+                                                .user_templates
+                                                .iter()
+                                                .any(|t| t.id == tpl.id)
+                                            {
+                                                self.state.db.upsert_user_template(tpl);
+                                                added_tpls += 1;
+                                            }
+                                        }
+                                        let mut prj = archive.project;
+                                        if self
+                                            .state
+                                            .db
+                                            .projects
+                                            .iter()
+                                            .any(|p| p.id == prj.id)
+                                        {
+                                            prj.id = gen_id("prj");
+                                            prj.code = format!("{}-IMP", prj.code);
+                                        }
+                                        prj.updated_at = today_iso();
+                                        let imp_id = prj.id.clone();
+                                        let imp_code = prj.code.clone();
+                                        self.state.db.upsert_project(&prj);
+                                        if let Some(idx) = self
+                                            .state
+                                            .db
+                                            .projects
+                                            .iter()
+                                            .position(|p| p.id == imp_id)
+                                        {
+                                            self.state.active_project_idx = idx;
+                                        }
+                                        self.state.clear_selection();
+                                        self.state.mark_dirty();
+                                        fit_camera_to_scene(&mut self.vp, &self.state, 1.6);
+                                        let msg = if is_en() {
+                                            format!(
+                                                "Imported {} (+{} materials, +{} templates).",
+                                                imp_code, added_mats, added_tpls
+                                            )
+                                        } else {
+                                            format!(
+                                                "{} içe aktarıldı (+{} malzeme, +{} şablon).",
+                                                imp_code, added_mats, added_tpls
+                                            )
+                                        };
+                                        self.state.notify(msg, now);
+                                    }
+                                    Err(e) => {
+                                        self.state.notify(
+                                            format!(
+                                                "{}: {}",
+                                                tr("Arşiv içe aktarılamadı", "Archive import failed"),
+                                                e
+                                            ),
+                                            now,
+                                        );
+                                    }
+                                }
+                            }
+                            ui.close_menu();
+                        }
+                        if ui
+                            .button(tr(
+                                "IFC / BIM Dışa Aktar (.ifc)",
+                                "Export IFC / BIM (.ifc)",
+                            ))
+                            .clicked()
+                        {
+                            if let Some(prj) = self.state.active_project().cloned() {
+                                let def_name = format!("{}.ifc", prj.code.to_lowercase());
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .set_file_name(def_name)
+                                    .add_filter("IFC BIM", &["ifc"])
+                                    .save_file()
+                                {
+                                    let ifc_text = export_room_ifc(&prj);
+                                    let ok = std::fs::write(&path, ifc_text).is_ok();
+                                    self.state.notify(
+                                        if ok {
+                                            tr(
+                                                "IFC / BIM (.ifc) dosyası dışa aktarıldı.",
+                                                "IFC / BIM (.ifc) file exported.",
+                                            )
+                                        } else {
+                                            tr(
+                                                "IFC dosyası yazılamadı.",
+                                                "Failed to write IFC file.",
+                                            )
+                                        },
+                                        now,
+                                    );
+                                }
+                            }
+                            ui.close_menu();
+                        }
+                        if ui
+                            .button(tr(
+                                "Atölye LAN / Paylaşımlı Klasör Eşitle...",
+                                "Sync to Shared LAN Folder...",
+                            ))
+                            .clicked()
+                        {
+                            if let Some(folder) = rfd::FileDialog::new()
+                                .set_title(tr(
+                                    "Paylaşımlı LAN / Bulut Klasörü Seçin",
+                                    "Select Shared LAN / Cloud Folder",
+                                ))
+                                .pick_folder()
+                            {
+                                match self.state.db.sync_to_shared_folder(&folder) {
+                                    Ok(dest) => {
+                                        let msg = if is_en() {
+                                            format!("Synced shared database -> {}", dest)
+                                        } else {
+                                            format!("Paylaşımlı veritabanı eşitlendi -> {}", dest)
+                                        };
+                                        self.state.notify(msg, now);
+                                    }
+                                    Err(e) => {
+                                        self.state.notify(
+                                            format!(
+                                                "{}: {}",
+                                                tr("Eşitleme hatası", "Sync failed"),
+                                                e
+                                            ),
+                                            now,
+                                        );
+                                    }
+                                }
+                            }
+                            ui.close_menu();
+                        }
+                        if ui
+                            .button(tr(
+                                "Harici Dil Paketi Yükle (JSON)...",
+                                "Load Language Pack (JSON)...",
+                            ))
+                            .clicked()
+                        {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .add_filter("Language Pack JSON", &["json"])
+                                .pick_file()
+                            {
+                                let code = path
+                                    .file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or("ext")
+                                    .to_string();
+                                match std::fs::read_to_string(&path)
+                                    .map_err(|e| format!("IO: {}", e))
+                                    .and_then(|json| load_external_lang_pack(&code, &json))
+                                {
+                                    Ok(cnt) => {
+                                        let msg = if is_en() {
+                                            format!(
+                                                "Loaded language pack '{}' ({} entries).",
+                                                code, cnt
+                                            )
+                                        } else {
+                                            format!(
+                                                "'{}' dil paketi yüklendi ({} çeviri).",
+                                                code, cnt
+                                            )
+                                        };
+                                        self.state.notify(msg, now);
+                                    }
+                                    Err(e) => {
+                                        self.state.notify(
+                                            format!(
+                                                "{}: {}",
+                                                tr(
+                                                    "Dil paketi yüklenemedi",
+                                                    "Failed to load language pack"
+                                                ),
+                                                e
+                                            ),
+                                            now,
+                                        );
+                                    }
+                                }
+                            }
                             ui.close_menu();
                         }
                         ui.separator();

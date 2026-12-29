@@ -1,10 +1,13 @@
+use crate::core::bim_export::export_room_ifc;
 use crate::core::cabinet_engine::{
     create_cabinet_from_preset, generate_cabinet_parts, preset_defaults,
 };
+use crate::core::cnc_sim::simulate_sheet_cnc_dry_run;
 use crate::core::copilot::execute_copilot_command;
 use crate::core::cost_engine::build_manufacturing_bundle;
 use crate::core::dxf_import::parse_dxf_room_plan;
 use crate::core::ergonomics::audit_room_ergonomics;
+use crate::core::fcad_archive::{export_fcad_bytes, FcadArchive};
 use crate::core::gltf_export::export_room_gltf;
 use crate::core::i18n::{current_lang, is_en, set_lang, tr, AppLang, LangGuard};
 use crate::core::kitchen_generator::{
@@ -16,7 +19,12 @@ use crate::core::module_drawing::{
     build_module_drawing_spec, collect_roughin_points, export_all_module_drawings_html,
     export_module_drawing_dxf, export_module_drawing_svg, export_roughin_html,
 };
-use crate::core::report_export::{export_workshop_pack, sanitize_filename_part};
+use crate::core::nesting::run_batch_nesting;
+use crate::core::raytracer::render_studio_raytrace_png;
+use crate::core::report_export::{
+    build_installer_field_pack_html, export_accounting_ubl_json, export_workshop_pack,
+    sanitize_filename_part,
+};
 use crate::core::room_engine::{
     cabinet_world_aabb, compute_room_floor_polygon, corner_local_geometry, detect_wall_corners,
     find_available_corner, generate_auto_trim, placement_reconcile_notice,
@@ -42,7 +50,7 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 
-/// Returns a localized summary of all 20 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
+/// Returns a localized summary of all 24 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
 pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
     vec![
         (
@@ -183,6 +191,34 @@ pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
             tr(
                 "Doğal dil (TR/EN) Tasarım Asistanı komutlarını çalıştırır (ör. '135 derece oda yap, blum uygula, ada ekle') ve isteğe bağlı SQLite'a kaydeder.",
                 "Executes bilingual (TR/EN) natural-language Design Copilot commands (e.g. '135 degree room, apply blum, add island') and optionally persists to SQLite.",
+            ),
+        ),
+        (
+            "export_fcad_and_ifc",
+            tr(
+                "Taşınabilir proje arşivi (.fcad), IFC/BIM (.ifc), mobil Montaj Saha Paketi (.html) ve UBL-TR muhasebe (.json) dışa aktarır.",
+                "Exports portable project archive (.fcad), IFC/BIM (.ifc), mobile Installer Field Pack (.html), and UBL-TR accounting (.json).",
+            ),
+        ),
+        (
+            "run_batch_nesting",
+            tr(
+                "Birden fazla projeyi ortak plakalarda toplu nest eder; tekil vs toplu plaka tasarrufunu ve birleşik verimi hesaplar.",
+                "Runs combined multi-project batch nesting across projects, reporting individual vs batched sheet savings and combined yield.",
+            ),
+        ),
+        (
+            "simulate_cnc_dry_run",
+            tr(
+                "Tüm nested plakalar için CNC çarpışma, takım yolu sınırları, Z derinliği ve vakum/mengene bölge kuru çalıştırma simülasyonu yapar.",
+                "Runs CNC collision-checked dry-run simulation across all nested sheets for bounds, spoilboard Z-depth, clamp zones, and cycle time.",
+            ),
+        ),
+        (
+            "render_raytrace_studio",
+            tr(
+                "Yerleşik saf-Rust ışın izleyici ile gölgeli, yansımalı ve ACES ton eşlemeli stüdyo PNG render üretir.",
+                "Renders a studio-lit PNG image with BVH raytraced shadows, Fresnel reflections, and ACES tone mapping using the built-in pure-Rust raytracer.",
             ),
         ),
     ]
@@ -556,6 +592,13 @@ impl McpServer {
                 let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
                 self.tool_run_design_copilot(args)
             }
+            "export_fcad_and_ifc" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_export_fcad_and_ifc(args)
+            }
+            "run_batch_nesting" => self.tool_run_batch_nesting(args),
+            "simulate_cnc_dry_run" => self.tool_simulate_cnc_dry_run(args),
+            "render_raytrace_studio" => self.tool_render_raytrace_studio(args),
             _ => Err(format!(
                 "{} '{}'. {}: {}",
                 tr("Bilinmeyen araç", "Unknown tool"),
@@ -2113,6 +2156,310 @@ impl McpServer {
             "actions": res.actions,
             "wall_count": draft_design.walls.len(),
             "cabinet_count": draft_design.cabinets.len()
+        }))
+    }
+
+    fn tool_export_fcad_and_ifc(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let out_dir_str = req_str(args, "output_dir")?;
+        let fmt = opt_str(args, "format")
+            .unwrap_or("all")
+            .trim()
+            .to_ascii_lowercase();
+        let valid_formats = ["all", "fcad", "ifc", "field_pack", "accounting"];
+        if !valid_formats.contains(&fmt.as_str()) {
+            return Err(format!(
+                "Invalid format '{}'. Expected one of: all, fcad, ifc, field_pack, accounting",
+                fmt
+            ));
+        }
+
+        let out_dir = Path::new(out_dir_str);
+        std::fs::create_dir_all(out_dir)
+            .map_err(|e| format!("Failed creating output_dir '{}': {}", out_dir_str, e))?;
+
+        let slug = sanitize_filename_part(&prj.code, "project").to_ascii_lowercase();
+        let mut files: Vec<String> = Vec::new();
+        let mut fcad_bytes: usize = 0;
+        let mut ifc_bytes: usize = 0;
+        let mut field_pack_bytes: usize = 0;
+        let mut accounting_bytes: usize = 0;
+
+        if fmt == "all" || fmt == "fcad" {
+            let archive = FcadArchive {
+                format_version: 1,
+                furnicad_version: MCP_SERVER_VERSION.to_string(),
+                exported_at: chrono::Utc::now().to_rfc3339(),
+                project: prj.clone(),
+                materials: self.db.materials.clone(),
+                hardware: self.db.hardware.clone(),
+                user_templates: self.db.user_templates.clone(),
+            };
+            let bytes = export_fcad_bytes(&archive)?;
+            fcad_bytes = bytes.len();
+            let p = out_dir.join(format!("{}.fcad", slug));
+            std::fs::write(&p, bytes).map_err(|e| format!("Failed writing .fcad: {}", e))?;
+            files.push(p.to_string_lossy().to_string());
+        }
+
+        if fmt == "all" || fmt == "ifc" {
+            let ifc = export_room_ifc(&prj);
+            ifc_bytes = ifc.len();
+            let p = out_dir.join(format!("{}.ifc", slug));
+            std::fs::write(&p, ifc).map_err(|e| format!("Failed writing .ifc: {}", e))?;
+            files.push(p.to_string_lossy().to_string());
+        }
+
+        if fmt == "all" || fmt == "field_pack" {
+            let html =
+                build_installer_field_pack_html(&prj, &self.db.materials, &self.db.hardware);
+            field_pack_bytes = html.len();
+            let p = out_dir.join(format!("{}_saha_paketi.html", slug));
+            std::fs::write(&p, html)
+                .map_err(|e| format!("Failed writing installer field pack HTML: {}", e))?;
+            files.push(p.to_string_lossy().to_string());
+        }
+
+        if fmt == "all" || fmt == "accounting" {
+            let bundle = build_manufacturing_bundle(
+                &prj,
+                &self.db.materials,
+                &self.db.bands,
+                &self.db.hardware,
+                &self.db.settings,
+                NestingMode::MaxRects,
+            );
+            let ubl = export_accounting_ubl_json(&prj, &bundle.cost, &self.db.settings);
+            accounting_bytes = ubl.len();
+            let p = out_dir.join(format!("{}_muhasebe_ubl.json", slug));
+            std::fs::write(&p, ubl)
+                .map_err(|e| format!("Failed writing accounting UBL JSON: {}", e))?;
+            files.push(p.to_string_lossy().to_string());
+        }
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "output_dir": out_dir_str,
+            "format": fmt,
+            "file_count": files.len(),
+            "files": files,
+            "fcad_bytes": fcad_bytes,
+            "ifc_bytes": ifc_bytes,
+            "field_pack_bytes": field_pack_bytes,
+            "accounting_bytes": accounting_bytes
+        }))
+    }
+
+    fn tool_run_batch_nesting(&self, args: &Value) -> Result<Value, String> {
+        let selected_projects: Vec<&ProjectRecord> =
+            if let Some(arr) = args.get("project_ids").and_then(|v| v.as_array()) {
+                let ids: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
+                if ids.is_empty() {
+                    self.db.projects.iter().collect()
+                } else {
+                    let mut out = Vec::new();
+                    for raw_id in ids {
+                        let trimmed = raw_id.trim();
+                        if let Some(p) = self
+                            .db
+                            .projects
+                            .iter()
+                            .find(|p| p.id == trimmed || p.code.eq_ignore_ascii_case(trimmed))
+                        {
+                            out.push(p);
+                        } else {
+                            return Err(format!("Project not found in project_ids: '{}'", trimmed));
+                        }
+                    }
+                    out
+                }
+            } else {
+                self.db.projects.iter().collect()
+            };
+
+        if selected_projects.is_empty() {
+            return Err("No projects available for batch nesting.".to_string());
+        }
+
+        let avail_offcuts: Vec<OffcutItem> = self
+            .db
+            .offcuts
+            .iter()
+            .filter(|o| !o.used)
+            .cloned()
+            .collect();
+        let (summary, res) = run_batch_nesting(
+            &selected_projects,
+            &self.db.materials,
+            &self.db.hardware,
+            self.db.settings.default_saw_kerf,
+            self.db.settings.default_trim_margin,
+            NestingMode::MaxRects,
+            &avail_offcuts,
+        );
+
+        let project_codes: Vec<String> = selected_projects.iter().map(|p| p.code.clone()).collect();
+        let sheets: Vec<Value> = res
+            .sheets
+            .iter()
+            .map(|s| {
+                json!({
+                    "sheet_index": s.sheet_index,
+                    "material_name": s.material_name,
+                    "thickness_mm": s.thickness,
+                    "part_count": s.placements.len(),
+                    "utilization_pct": s.utilization_pct,
+                    "waste_pct": s.waste_pct,
+                    "is_offcut_sheet": s.is_offcut_sheet
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "project_count": summary.project_count,
+            "project_codes": project_codes,
+            "total_parts": summary.total_parts,
+            "individual_sheets_total": summary.individual_sheets_total,
+            "batched_sheets_total": summary.batched_sheets_total,
+            "sheets_saved": summary.sheets_saved,
+            "avg_utilization_pct": summary.avg_utilization_pct,
+            "avg_waste_pct": res.avg_waste_pct,
+            "unplaced_count": res.unplaced_count,
+            "sheets": sheets
+        }))
+    }
+
+    fn tool_simulate_cnc_dry_run(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let mut clamp_zones: Vec<(f32, f32, f32, f32)> = Vec::new();
+        if let Some(arr) = args.get("clamp_zones").and_then(|v| v.as_array()) {
+            for (idx, item) in arr.iter().enumerate() {
+                let nums = item.as_array().ok_or_else(|| {
+                    format!(
+                        "clamp_zones[{}] must be a 4-number array [x, y, w, h]",
+                        idx
+                    )
+                })?;
+                if nums.len() != 4 {
+                    return Err(format!(
+                        "clamp_zones[{}] must contain exactly 4 numbers [x, y, w, h]",
+                        idx
+                    ));
+                }
+                let vals: Vec<f32> = nums
+                    .iter()
+                    .map(|n| n.as_f64().map(|f| f as f32))
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| format!("clamp_zones[{}] contains non-numeric values", idx))?;
+                clamp_zones.push((vals[0], vals[1], vals[2], vals[3]));
+            }
+        }
+
+        let bundle = build_manufacturing_bundle(
+            &prj,
+            &self.db.materials,
+            &self.db.bands,
+            &self.db.hardware,
+            &self.db.settings,
+            NestingMode::MaxRects,
+        );
+        let cnc_cfg = CncSettings::default();
+
+        let mut all_safe = true;
+        let mut total_ops = 0usize;
+        let mut total_feed = 0.0_f32;
+        let mut total_rapid = 0.0_f32;
+        let mut total_minutes = 0.0_f32;
+        let mut total_issues = 0usize;
+        let mut sheets_json = Vec::with_capacity(bundle.nesting.sheets.len());
+
+        for sh in &bundle.nesting.sheets {
+            let rep = simulate_sheet_cnc_dry_run(sh, &cnc_cfg, &clamp_zones);
+            all_safe &= rep.safe_to_cut;
+            total_ops += rep.total_ops;
+            total_feed += rep.feed_distance_mm;
+            total_rapid += rep.rapid_distance_mm;
+            total_minutes += rep.est_cycle_minutes;
+            total_issues += rep.issues.len();
+            sheets_json.push(json!({
+                "sheet_index": sh.sheet_index,
+                "material_name": sh.material_name,
+                "thickness_mm": sh.thickness,
+                "safe_to_cut": rep.safe_to_cut,
+                "total_ops": rep.total_ops,
+                "feed_distance_mm": (rep.feed_distance_mm * 10.0).round() / 10.0,
+                "rapid_distance_mm": (rep.rapid_distance_mm * 10.0).round() / 10.0,
+                "est_cycle_minutes": (rep.est_cycle_minutes * 100.0).round() / 100.0,
+                "issues": rep.issues
+            }));
+        }
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "sheet_count": bundle.nesting.sheets.len(),
+            "clamp_zone_count": clamp_zones.len(),
+            "all_safe_to_cut": all_safe,
+            "total_ops": total_ops,
+            "total_feed_distance_mm": (total_feed * 10.0).round() / 10.0,
+            "total_rapid_distance_mm": (total_rapid * 10.0).round() / 10.0,
+            "total_est_cycle_minutes": (total_minutes * 100.0).round() / 100.0,
+            "total_issues": total_issues,
+            "sheets": sheets_json
+        }))
+    }
+
+    fn tool_render_raytrace_studio(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let out_path_str = req_str(args, "output_path")?;
+        let width = args
+            .get("width")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as u32)
+            .unwrap_or(800)
+            .clamp(16, 2048);
+        let height = args
+            .get("height")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as u32)
+            .unwrap_or(480)
+            .clamp(16, 2048);
+        let samples = args
+            .get("samples")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as u32)
+            .unwrap_or(2)
+            .clamp(1, 16);
+
+        let png_bytes = render_studio_raytrace_png(
+            &prj.design,
+            &self.db.materials,
+            &self.db.hardware,
+            width,
+            height,
+            samples,
+        )?;
+        let out_path = Path::new(out_path_str);
+        if let Some(parent) = out_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed creating output directory: {}", e))?;
+            }
+        }
+        std::fs::write(out_path, &png_bytes)
+            .map_err(|e| format!("Failed writing raytrace PNG '{}': {}", out_path_str, e))?;
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "output_path": out_path_str,
+            "width": width,
+            "height": height,
+            "samples": samples,
+            "bytes_written": png_bytes.len(),
+            "cabinet_count": prj.design.cabinets.len(),
+            "wall_count": prj.design.walls.len()
         }))
     }
 }
@@ -3877,7 +4224,7 @@ fn render_dual_viewport_preview_rgba(
 }
 
 // ============================================================
-// MCP Tools JSON Schema Definitions (All 20 Bilingual Tools)
+// MCP Tools JSON Schema Definitions (All 24 Bilingual Tools)
 // ============================================================
 
 fn build_tools_schema() -> Vec<Value> {
@@ -4192,6 +4539,69 @@ fn build_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "export_fcad_and_ifc",
+            "description": "Export portable checksummed .fcad project archive, standards-compliant IFC2X3 BIM (.ifc), mobile offline Installer Field Pack (.html), and UBL-TR 2.1 accounting JSON into output_dir. / Taşınabilir .fcad arşivi, IFC/BIM, mobil montaj saha paketi ve UBL-TR muhasebe çıktısını dışa aktarır.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
+                    "output_dir": { "type": "string", "description": "Target directory path for exported files." },
+                    "format": { "type": "string", "enum": ["all", "fcad", "ifc", "field_pack", "accounting"], "description": "Output format selection (default: all)." },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
+                }
+            }
+        }),
+        json!({
+            "name": "run_batch_nesting",
+            "description": "Run combined multi-project 2D sheet nesting across selected or all SQLite projects, reporting individual vs combined sheet totals, sheets saved, and combined utilization yield. / Çoklu proje toplu plaka yerleşimi ve tasarruf analizi yapar.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_ids": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Optional list of project IDs or codes. Omit to batch-nest all projects in SQLite."
+                    }
+                }
+            }
+        }),
+        json!({
+            "name": "simulate_cnc_dry_run",
+            "description": "Run collision-checked CNC dry-run verification across all nested sheets for a project, checking sheet bounds, spoilboard Z-depth, optional clamp/vacuum-pod exclusion zones [x,y,w,h], and estimated cycle time. / CNC çarpışma, sınır, Z derinliği ve mengene kuru çalıştırma simülasyonu yapar.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
+                    "clamp_zones": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": { "type": "number" },
+                            "minItems": 4,
+                            "maxItems": 4
+                        },
+                        "description": "Optional list of clamp/vacuum-pod exclusion rectangles [x_mm, y_mm, width_mm, height_mm] on the sheet."
+                    }
+                }
+            }
+        }),
+        json!({
+            "name": "render_raytrace_studio",
+            "description": "Render an offline pure-Rust BVH studio raytraced PNG image of the 3D room and cabinets with shadows, sky-ground GI, Fresnel reflections, and ACES tone mapping. / Yerleşik saf-Rust ışın izleyici ile stüdyo kalitesinde PNG render üretir.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["output_path"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
+                    "output_path": { "type": "string", "description": "Destination file path for the rendered PNG image." },
+                    "width": { "type": "integer", "description": "Image width in pixels (16..2048, default: 800)." },
+                    "height": { "type": "integer", "description": "Image height in pixels (16..2048, default: 480)." },
+                    "samples": { "type": "integer", "description": "Anti-aliasing / soft-shadow samples per pixel (1..16, default: 2)." }
+                }
+            }
+        }),
     ]
 }
 
@@ -4294,14 +4704,14 @@ mod tests {
             .expect("ping response");
         assert_eq!(ping_resp["result"], json!({}));
 
-        // 4. tools/list returns all 20 tools with valid object inputSchema
+        // 4. tools/list returns all 24 tools with valid object inputSchema
         let tools_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .expect("tools/list response");
         let tools = tools_resp["result"]["tools"]
             .as_array()
             .expect("tools array");
-        assert_eq!(tools.len(), 20, "Must expose exactly 20 FurniCAD MCP tools");
+        assert_eq!(tools.len(), 24, "Must expose exactly 24 FurniCAD MCP tools");
 
         let expected_names = [
             "list_projects",
@@ -4324,6 +4734,10 @@ mod tests {
             "manage_rooms",
             "export_web3d_and_gltf",
             "run_design_copilot",
+            "export_fcad_and_ifc",
+            "run_batch_nesting",
+            "simulate_cnc_dry_run",
+            "render_raytrace_studio",
         ];
         for name in expected_names {
             let t = tools
@@ -4335,7 +4749,7 @@ mod tests {
         }
 
         // 5. Helper config JSON & summary consistency
-        assert_eq!(tool_catalog_summary().len(), 20);
+        assert_eq!(tool_catalog_summary().len(), 24);
         let cfg_str = mcp_client_config_json(
             r"C:\İşler\FurniCAD\atolye-cad-rs\AtolyeCAD.exe",
             Some(r"C:\data\test.sqlite"),
@@ -4955,6 +5369,108 @@ mod tests {
             .iter()
             .all(|c| c["hardware_brand"] == "Blum"));
 
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn test_mcp_v50_fcad_ifc_batch_nesting_cnc_dry_run_and_raytrace() {
+        let (mut srv, db_path) = temp_server("v50");
+
+        let projects = call_tool_ok(&mut srv, 1, "list_projects", json!({}));
+        let project_id = projects["projects"][0]["id"]
+            .as_str()
+            .expect("project_id")
+            .to_string();
+
+        // 1. Tool 21: export_fcad_and_ifc (format = "all")
+        let out_dir = std::env::temp_dir().join(format!("furnicad_v50_eco_{}", gen_id("eco")));
+        let exp = call_tool_ok(
+            &mut srv,
+            2,
+            "export_fcad_and_ifc",
+            json!({
+                "project_id": project_id,
+                "output_dir": out_dir.to_string_lossy(),
+                "format": "all"
+            }),
+        );
+        assert_eq!(exp["file_count"].as_u64(), Some(4));
+        assert!(exp["fcad_bytes"].as_u64().unwrap_or(0) > 500);
+        assert!(exp["ifc_bytes"].as_u64().unwrap_or(0) > 500);
+        assert!(exp["field_pack_bytes"].as_u64().unwrap_or(0) > 500);
+        assert!(exp["accounting_bytes"].as_u64().unwrap_or(0) > 300);
+
+        let files = exp["files"].as_array().expect("files array");
+        let fcad_path = files
+            .iter()
+            .filter_map(|v| v.as_str())
+            .find(|s| s.ends_with(".fcad"))
+            .expect("fcad path");
+        let ifc_path = files
+            .iter()
+            .filter_map(|v| v.as_str())
+            .find(|s| s.ends_with(".ifc"))
+            .expect("ifc path");
+        let fcad_raw = std::fs::read(fcad_path).expect("read .fcad");
+        let restored = crate::core::fcad_archive::import_fcad_bytes(&fcad_raw)
+            .expect("valid .fcad checksum & payload");
+        assert_eq!(restored.project.id, project_id);
+
+        let ifc_text = std::fs::read_to_string(ifc_path).expect("read .ifc");
+        assert!(ifc_text.contains("ISO-10303-21;"));
+        assert!(ifc_text.contains("IFCPROJECT"));
+        assert!(ifc_text.contains("IFCFURNISHINGELEMENT"));
+
+        // 2. Tool 22: run_batch_nesting
+        let batch = call_tool_ok(&mut srv, 3, "run_batch_nesting", json!({}));
+        assert!(batch["project_count"].as_u64().unwrap_or(0) >= 1);
+        assert!(batch["total_parts"].as_u64().unwrap_or(0) > 0);
+        assert!(batch["batched_sheets_total"].as_u64().unwrap_or(0) >= 1);
+
+        // 3. Tool 23: simulate_cnc_dry_run (clean, then with colliding clamp zone)
+        let dry_clean = call_tool_ok(
+            &mut srv,
+            4,
+            "simulate_cnc_dry_run",
+            json!({ "project_id": project_id }),
+        );
+        assert!(dry_clean["sheet_count"].as_u64().unwrap_or(0) >= 1);
+        assert_eq!(dry_clean["all_safe_to_cut"], true);
+        assert_eq!(dry_clean["total_issues"].as_u64(), Some(0));
+
+        let dry_clash = call_tool_ok(
+            &mut srv,
+            5,
+            "simulate_cnc_dry_run",
+            json!({
+                "project_id": project_id,
+                "clamp_zones": [[0.0, 0.0, 1200.0, 1200.0]]
+            }),
+        );
+        assert_eq!(dry_clash["all_safe_to_cut"], false);
+        assert!(dry_clash["total_issues"].as_u64().unwrap_or(0) > 0);
+
+        // 4. Tool 24: render_raytrace_studio (fast 160x90 1-sample PNG check)
+        let png_path = out_dir.join("studio_raytrace_test.png");
+        let rt = call_tool_ok(
+            &mut srv,
+            6,
+            "render_raytrace_studio",
+            json!({
+                "project_id": project_id,
+                "output_path": png_path.to_string_lossy(),
+                "width": 160,
+                "height": 90,
+                "samples": 1
+            }),
+        );
+        assert_eq!(rt["width"].as_u64(), Some(160));
+        assert_eq!(rt["height"].as_u64(), Some(90));
+        assert!(rt["bytes_written"].as_u64().unwrap_or(0) > 256);
+        let png_bytes = std::fs::read(&png_path).expect("read rendered PNG");
+        assert_eq!(&png_bytes[0..8], b"\x89PNG\r\n\x1a\n");
+
+        let _ = std::fs::remove_dir_all(&out_dir);
         let _ = std::fs::remove_file(db_path);
     }
 }

@@ -19,10 +19,10 @@ FurniCAD (`AtolyeCAD Rust Edition`) is evolving from a fast, zero-dependency pur
 | :--- | :--- | :---: | :--- |
 | **[v3.2](#v32--5s-foundation-modular-architecture--core-reliability)** | 5S Foundation, Modular Architecture & Core Reliability / *5S Temel, Modüler Mimari & Çekirdek Güvenilirlik* | **12** (`#01–#12`) | Completed / *Tamamlandı* (`v3.2.0`) |
 | **[v3.3](#v33--industrial-cnc-cam-shop-floor-production--pure-rust-output)** | Industrial CNC `.mpr`/`.cix`/`.xxl`/`.tcn`, 5-Face Drilling, Offcuts, QR Labels, Rough-In & Pure-Rust PDF / *Endüstriyel CNC, 5 Yüzey Delik, Fire Stok, QR Etiket, Tesisat Aplikasyon & Saf Rust PDF* | **14** (`#13–#26`) | Completed / *Tamamlandı* (`v3.3.0`) |
-| **[v3.4](#v34--architectural-interop-hardware-ecosystems--smart-auditing)** | DXF Room Import, Blum/Hettich/Samet JSON, Real Gola & LED, Multi-Room, CSG Countertop, MCP Preview & NKBA Auditor / *DXF Oda İçe Aktarım, Hırdavat JSON, Gerçek Gola & LED, Çoklu Oda, CSG Tezgah, MCP Önizleme & NKBA Denetçi* | **14** (`#27–#40`) | `v3.4.0` Shipped (`#27–#34` ✓) / *`v3.4.0` Yayımlandı (`#27–#34` ✓)* |
-| **[v4.0](#v40--photorealism-client-experience-curved-geometry--workshop-operations)** | PBR/Shadows, Interactive Web 3D Quote, Curved Cabinets, Multi-Currency, Barcode Tracking & AI Copilot / *PBR/Gölgeler, Web 3D Teklif, Kavisli Dolap, Çoklu Döviz, Barkod Takibi & AI Pilot* | **12** (`#41–#52`) | `v4.0.0` Shipped (`#41–#46` ✓) / *`v4.0.0` Yayımlandı (`#41–#46` ✓)* |
-| **[v5.0](#v50--portable-ecosystem-collaboration-extensibility--next-gen-rendering)** | `.fcad` Archive, LAN/Cloud Sync, Plugin Macros & Path-Tracing / *`.fcad` Arşiv, LAN/Bulut Senkronizasyon, Eklenti Makroları & Path-Tracing* | **10** (`#53–#62`) | Planned / *Planlandı* |
-| **Total / Toplam** | **All Planned Roadmap Milestones** | **62** (`#01–#62`) | — |
+| **[v3.4](#v34--architectural-interop-hardware-ecosystems--smart-auditing)** | DXF Room Import, Blum/Hettich/Samet JSON, Real Gola & LED, Multi-Room, CSG Countertop, MCP Preview, NKBA Auditor, Templates, IFC/BIM & Revision Diff / *DXF Oda İçe Aktarım, Hırdavat JSON, Gerçek Gola & LED, Çoklu Oda, CSG Tezgah, MCP Önizleme, NKBA Denetçi, Şablonlar, IFC/BIM & Revizyon Farkı* | **14** (`#27–#40`) | `v5.0.0` Shipped (`#27–#34, #37, #39–#40` ✓) / *`v5.0.0` Yayımlandı (`11/14` ✓)* |
+| **[v4.0](#v40--photorealism-client-experience-curved-geometry--workshop-operations)** | PBR/Shadows, Interactive Web 3D Quote, Curved Cabinets, Multi-Currency, Barcode Tracking, AI Copilot, Capacity Schedule, Field Pack & Auto-Reorder / *PBR/Gölgeler, Web 3D Teklif, Kavisli Dolap, Çoklu Döviz, Barkod Takibi, AI Pilot, Kapasite Çizelgesi, Saha Paketi & Otomatik Sipariş* | **12** (`#41–#52`) | `v5.0.0` Shipped (`#41–#46, #49, #51–#52` ✓) / *`v5.0.0` Yayımlandı (`9/12` ✓)* |
+| **[v5.0](#v50--portable-ecosystem-collaboration-extensibility--next-gen-rendering)** | `.fcad` Archive, LAN Sync, Parametric Macros, Offline Raytracer, Accounting UBL-TR, i18n Packs, Batch Nesting & CNC Dry-Run / *`.fcad` Arşiv, LAN Senkronizasyon, Parametrik Makrolar, Çevrimdışı Raytracer, UBL-TR Muhasebe, Dil Paketleri, Toplu Nesting & CNC Kuru Çalıştırma* | **10** (`#53–#62`) | `v5.0.0` Shipped (`#53–#56, #58, #60–#62` ✓) / *`v5.0.0` Yayımlandı (`8/10` ✓)* |
+| **Total / Toplam** | **All Planned Roadmap Milestones** | **62** (`#01–#62`) | **54 / 62 Shipped (`v5.0.0`)** |
 
 ---
 
@@ -77,10 +77,10 @@ FurniCAD (`AtolyeCAD Rust Edition`) is evolving from a fast, zero-dependency pur
 - [x] **#34 — NKBA & Ergonomic Kitchen/Wardrobe Standards Auditor** / *NKBA & Ergonomik Mutfak/Gardırop Standartları Denetçisi*: Automated scoring for work-triangle distances, appliance landing spaces, aisle clearances, and door-swing interference (GUI + MCP).
 - [ ] **#35 — Sliding Wardrobe Door Systems & Aluminum Track Engine** / *Sürgülü Gardırop Kapak Sistemleri & Alüminyum Ray Motoru*: 2/3/4-door sliding mechanics, overlap math, top/bottom tracks, soft-close kits, and segmented glass/mirror panels.
 - [ ] **#36 — Parametric Drawer Box Builder (Tandembox / Legrabox / Wooden)** / *Parametrik Çekmece Kasası Üreteci*: Automatic clearance deductions for metal-sided systems, dovetail/dowel wooden boxes, inner drawers, and sink U-cutout drawers.
-- [ ] **#37 — Custom Cabinet Template Library & Reusable User Presets** / *Özel Dolap Şablon Kütüphanesi & Yeniden Kullanılabilir Kullanıcı Önayarları*: Save customized cabinets with hardware/finish rules into a searchable personal workshop catalog.
+- [x] **#37 — Custom Cabinet Template Library & Reusable User Presets** / *Özel Dolap Şablon Kütüphanesi & Yeniden Kullanılabilir Kullanıcı Önayarları*: Save customized cabinets with hardware/finish rules into a searchable personal workshop catalog.
 - [ ] **#38 — Parametric Island, Peninsula & Breakfast Bar Modules** / *Parametrik Ada, Yarımada & Kahvaltı Barı Modülleri*: Back-to-back cabinets, decorative rear paneling, seating overhang bracing, and waterfall countertop joins.
-- [ ] **#39 — IFC / BIM Basic Export for Architectural Coordination** / *Mimari Koordinasyon için Temel IFC / BIM Dışa Aktarımı*: Export spatial walls, fixtures, and cabinetry bounding geometry to open BIM workflows.
-- [ ] **#40 — Automated Revision Diff & Change-Order Cost Comparison** / *Otomatik Revizyon Karşılaştırma & Değişiklik Maliyet Farkı*: Side-by-side cabinet, material, and price delta report between saved project quote revisions.
+- [x] **#39 — IFC / BIM Basic Export for Architectural Coordination** / *Mimari Koordinasyon için Temel IFC / BIM Dışa Aktarımı*: Export spatial walls, fixtures, and cabinetry bounding geometry to open BIM workflows.
+- [x] **#40 — Automated Revision Diff & Change-Order Cost Comparison** / *Otomatik Revizyon Karşılaştırma & Değişiklik Maliyet Farkı*: Side-by-side cabinet, material, and price delta report between saved project quote revisions.
 
 ---
 
@@ -95,26 +95,26 @@ FurniCAD (`AtolyeCAD Rust Edition`) is evolving from a fast, zero-dependency pur
 - [x] **#46 — Embedded AI Design Copilot Panel (Built on MCP Engine)** / *Gömülü AI Tasarım Yardımcı Pilot Paneli*: Native chat/action sidebar driving FurniCAD's MCP tools for natural-language layout generation, health checks, and cost optimization.
 - [ ] **#47 — Custom Material Texture Importer (Egger / Kastamonu / Kronospan)** / *Özel Malzeme Doku İçe Aktarıcı*: Import high-resolution decor swatches with physical tile scale (mm), gloss level, and matched PVC edge-band pairing.
 - [ ] **#48 — Dynamic Lighting Studio & Day/Night Scene Presets** / *Dinamik Aydınlatma Stüdyosu & Gündüz/Gece Sahne Önayarları*: Window daylight angle, interior spot lights, warm under-cabinet LED glow, and exposure/tone controls.
-- [ ] **#49 — Workshop Capacity Scheduler & Delivery Gantt Timeline** / *Atölye Kapasite Planlama & Teslimat Gantt Çizelgesi*: Schedule approved work orders across cutting, CNC, assembly, and installation crews with bottleneck alerts.
+- [x] **#49 — Workshop Capacity Scheduler & Delivery Gantt Timeline** / *Atölye Kapasite Planlama & Teslimat Gantt Çizelgesi*: Schedule approved work orders across cutting, CNC, assembly, and installation crews with bottleneck alerts.
 - [ ] **#50 — Customer Quote Approval Package & Digital Sign-Off Log** / *Müşteri Teklif Onay Paketi & Dijital Onay Kaydı*: Version-locked client approval summary with timestamped revision lock before production release.
-- [ ] **#51 — Installer Field Pack (Mobile-Friendly HTML Assembly Guide)** / *Montaj Ekibi Saha Paketi (Mobil Uyumlu HTML Montaj Kılavuzu)*: Offline mobile-responsive packet with wall elevations, module order, hardware checklist, and site notes.
-- [ ] **#52 — Automated Supplier Purchase Order & Low-Stock Reorder Alerts** / *Otomatik Tedarikçi Sipariş Formu & Kritik Stok Uyarıları*: One-click consolidated PO generation from approved project BOM deficits against current SQLite inventory.
+- [x] **#51 — Installer Field Pack (Mobile-Friendly HTML Assembly Guide)** / *Montaj Ekibi Saha Paketi (Mobil Uyumlu HTML Montaj Kılavuzu)*: Offline mobile-responsive packet with wall elevations, module order, hardware checklist, and site notes.
+- [x] **#52 — Automated Supplier Purchase Order & Low-Stock Reorder Alerts** / *Otomatik Tedarikçi Sipariş Formu & Kritik Stok Uyarıları*: One-click consolidated PO generation from approved project BOM deficits against current SQLite inventory.
 
 ---
 
 ## v5.0 — Portable Ecosystem, Collaboration, Extensibility & Next-Gen Rendering
 ### *v5.0 — Taşınabilir Ekosistem, İşbirliği, Genişletilebilirlik & Yeni Nesil Render* (`10 Features: #53–#62`)
 
-- [ ] **#53 — Self-Contained `.fcad` Portable Project Archive Format** / *Kendi Kendine Yeten `.fcad` Taşınabilir Proje Arşiv Formatı*: Single-file compressed project bundle containing design JSON, custom textures, imported meshes, hardware presets, and revision snapshots.
-- [ ] **#54 — Multi-Seat Workshop LAN & Optional Cloud Sync** / *Çok Kullanıcılı Atölye LAN & İsteğe Bağlı Bulut Senkronizasyonu*: Synchronize projects, inventory, and work orders safely across showroom sales desks, CNC PCs, and shop-floor terminals.
-- [ ] **#55 — Parametric Plugin & Scripting Macro Engine (Rhai / Lua / WASM)** / *Parametrik Eklenti & Makro Motoru*: Safe sandboxed scripting API for custom parametric cabinet generators, pricing formulas, and custom CNC post-processors.
-- [ ] **#56 — Built-In Offline Path-Tracing Photorealistic Renderer** / *Dahili Çevrimdışı Path-Tracing Fotogerçekçi Render Motoru*: Progressive global-illumination ray/path tracer for studio-grade 4K client presentation renders.
+- [x] **#53 — Self-Contained `.fcad` Portable Project Archive Format** / *Kendi Kendine Yeten `.fcad` Taşınabilir Proje Arşiv Formatı*: Single-file compressed project bundle containing design JSON, custom textures, imported meshes, hardware presets, and revision snapshots.
+- [x] **#54 — Multi-Seat Workshop LAN & Optional Cloud Sync** / *Çok Kullanıcılı Atölye LAN & İsteğe Bağlı Bulut Senkronizasyonu*: Synchronize projects, inventory, and work orders safely across showroom sales desks, CNC PCs, and shop-floor terminals.
+- [x] **#55 — Parametric Plugin & Scripting Macro Engine (Rhai / Lua / WASM)** / *Parametrik Eklenti & Makro Motoru*: Safe sandboxed scripting API for custom parametric cabinet generators, pricing formulas, and custom CNC post-processors.
+- [x] **#56 — Built-In Offline Path-Tracing Photorealistic Renderer** / *Dahili Çevrimdışı Path-Tracing Fotogerçekçi Render Motoru*: Progressive global-illumination ray/path tracer for studio-grade 4K client presentation renders.
 - [ ] **#57 — VR / AR Room Walkthrough Export (glTF / USDZ)** / *VR / AR Oda Gezintisi Dışa Aktarımı*: Scale-accurate 1:1 AR/VR export so clients can walk through their kitchen or wardrobe on mobile or headset devices.
-- [ ] **#58 — Bi-Directional Accounting & E-Invoice Connectors** / *Çift Yönlü Muhasebe & E-Fatura Entegrasyon Bağlayıcıları*: Open export/webhook bridge for syncing invoices, accounts receivable, and stock movements with external accounting systems.
+- [x] **#58 — Bi-Directional Accounting & E-Invoice Connectors** / *Çift Yönlü Muhasebe & E-Fatura Entegrasyon Bağlayıcıları*: Open export/webhook bridge for syncing invoices, accounts receivable, and stock movements with external accounting systems.
 - [ ] **#59 — Community Catalog & Manufacturer Library Hub** / *Topluluk Kataloğu & Üretici Kütüphanesi Paylaşım Merkezi*: Curated open repository for community-contributed cabinet modules, decor packs, and verified hardware drilling templates.
-- [ ] **#60 — Extensible Community Localization Packs (DE, FR, ES, AR, RU)** / *Genişletilebilir Çok Dilli Yerelleştirme Paketleri*: Externalized JSON/TOML language packs beyond built-in English & Turkish with RTL layout readiness.
-- [ ] **#61 — Multi-Project Batch Nesting Optimizer** / *Çoklu Proje Birleştirilmiş Otomatik Plaka Nesting Optimizasyonu*: Combine same-material parts across multiple weekly workshop orders onto shared sheets to maximize yield and minimize scrap.
-- [ ] **#62 — Full Machine Digital-Twin & Collision-Checked CNC Dry Run** / *Tam Makine Dijital İkizi & Çarpışma Kontrollü CNC Kuru Çalıştırma Simülasyonu*: Simulate clamps, vacuum pods, spindle head clearance, and full G-code/MPR execution before cutting real boards.
+- [x] **#60 — Extensible Community Localization Packs (DE, FR, ES, AR, RU)** / *Genişletilebilir Çok Dilli Yerelleştirme Paketleri*: Externalized JSON/TOML language packs beyond built-in English & Turkish with RTL layout readiness.
+- [x] **#61 — Multi-Project Batch Nesting Optimizer** / *Çoklu Proje Birleştirilmiş Otomatik Plaka Nesting Optimizasyonu*: Combine same-material parts across multiple weekly workshop orders onto shared sheets to maximize yield and minimize scrap.
+- [x] **#62 — Full Machine Digital-Twin & Collision-Checked CNC Dry Run** / *Tam Makine Dijital İkizi & Çarpışma Kontrollü CNC Kuru Çalıştırma Simülasyonu*: Simulate clamps, vacuum pods, spindle head clearance, and full G-code/MPR execution before cutting real boards.
 
 ---
 

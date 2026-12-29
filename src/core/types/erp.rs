@@ -1,5 +1,8 @@
+use super::cabinet::CabinetModule;
 use super::room::RoomDesign;
 use crate::core::i18n::tr;
+#[allow(unused_imports)]
+pub use crate::core::report_export::{compute_low_stock_alerts, diff_revisions};
 use serde::{Deserialize, Serialize};
 
 // ============================================================
@@ -350,6 +353,36 @@ pub struct OffcutItem {
     pub source_project: String,
     pub created_at: String,
     pub used: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UserCabinetTemplate {
+    pub id: String,
+    pub name: String,
+    pub category_label: String,
+    pub notes: String,
+    pub cabinet: CabinetModule,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RevisionDiffReport {
+    pub rev_a_label: String,
+    pub rev_b_label: String,
+    pub added_count: usize,
+    pub removed_count: usize,
+    pub price_delta: f32,
+    pub details: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReorderAlert {
+    pub item_id: String,
+    pub item_name: String,
+    pub required_qty: f32,
+    pub stock_qty: f32,
+    pub deficit_qty: f32,
+    pub unit: String,
 }
 
 pub fn today_iso() -> String {

@@ -558,6 +558,125 @@ pub(super) fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &
 
     ui.add_space(6.0);
 
+    // User Saved Cabinet Templates collapsible section (when any user templates exist)
+    if !st.db.user_templates.is_empty() {
+        let mut place_tpl: Option<UserCabinetTemplate> = None;
+        let mut delete_tpl_id: Option<String> = None;
+        let tpls = st.db.user_templates.clone();
+        let tpl_hdr = egui::RichText::new(format!(
+            "{}  ({})",
+            tr("Kayıtlı Şablonlarım", "My Saved Templates"),
+            tpls.len()
+        ))
+        .strong()
+        .size(11.0)
+        .color(pal.accent);
+        egui::CollapsingHeader::new(tpl_hdr)
+            .id_salt("catalog_user_templates")
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                for tpl in &tpls {
+                    if !query.is_empty()
+                        && !tpl.name.to_lowercase().contains(&query)
+                        && !tpl.category_label.to_lowercase().contains(&query)
+                    {
+                        continue;
+                    }
+                    egui::Frame::new()
+                        .fill(pal.group_bg)
+                        .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                        .corner_radius(CornerRadius::same(3))
+                        .inner_margin(Margin::symmetric(6, 4))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let main_btn = egui::Button::new(
+                                    egui::RichText::new(format!(
+                                        "+ {} ({:.0}×{:.0}×{:.0})",
+                                        tpl.name,
+                                        tpl.cabinet.width,
+                                        tpl.cabinet.height,
+                                        tpl.cabinet.depth
+                                    ))
+                                    .size(11.0)
+                                    .color(pal.text_primary),
+                                )
+                                .frame(false);
+                                if ui
+                                    .add(main_btn)
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(format!(
+                                        "{} · {}\n{}",
+                                        tpl.category_label,
+                                        tpl.notes,
+                                        tr("Sahneye eklemek için tıklayın", "Click to place in room")
+                                    ))
+                                    .clicked()
+                                {
+                                    place_tpl = Some(tpl.clone());
+                                }
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new("×")
+                                                        .size(11.5)
+                                                        .strong()
+                                                        .color(pal.danger),
+                                                )
+                                                .frame(false)
+                                                .min_size(Vec2::new(18.0, 18.0)),
+                                            )
+                                            .on_hover_text(tr("Şablonu sil", "Delete template"))
+                                            .clicked()
+                                        {
+                                            delete_tpl_id = Some(tpl.id.clone());
+                                        }
+                                    },
+                                );
+                            });
+                        });
+                }
+            });
+        ui.add_space(5.0);
+
+        if let Some(tid) = delete_tpl_id {
+            st.db.delete_user_template(&tid);
+            st.notify(tr("Şablon silindi.", "Template deleted."), now);
+        } else if let Some(tpl) = place_tpl {
+            st.push_undo_named(format!("{}: {}", tr("Şablon Eklendi", "Template Added"), tpl.name));
+            let new_id = gen_id("cab");
+            if let Some(prj) = st.active_project_mut() {
+                let mut cab = tpl.cabinet.clone();
+                cab.id = new_id.clone();
+                let count = prj.design.cabinets.len() as f32;
+                cab.x = (120.0 + (count * 180.0) % (prj.design.width - 700.0).max(400.0)).round();
+                cab.z = 120.0;
+                let res = resolve_cabinet_placement(&cab, &prj.design, 200.0);
+                cab.x = res.x;
+                cab.y = res.y;
+                cab.z = res.z;
+                cab.rotation_y = res.rotation_y;
+                if let Some(ang) = res.snapped_corner_angle_deg {
+                    cab.corner_angle_deg = ang;
+                }
+                prj.design.cabinets.push(cab);
+            }
+            st.select_single_cabinet(new_id);
+            st.save_active_project();
+            let msg = if is_en() {
+                format!("Placed template: {}", tpl.name)
+            } else {
+                format!("Şablon eklendi: {}", tpl.name)
+            };
+            st.notify(msg, now);
+            return;
+        }
+    }
+
     // Filter matching categories in canonical order
     let matched: Vec<CabinetCategory> = CabinetCategory::ALL
         .into_iter()

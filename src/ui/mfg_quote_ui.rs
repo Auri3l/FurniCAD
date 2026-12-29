@@ -3,6 +3,7 @@ use crate::core::cam_export::{
     export_cutlist_csv, export_sheet_dxf, export_sheet_gcode, export_sheet_industrial_program,
     import_cutlist_csv,
 };
+use crate::core::cnc_sim::simulate_sheet_cnc_dry_run;
 use crate::core::cost_engine::{calculate_tiered_option_quotes, OptionQuoteTier};
 use crate::core::gltf_export::export_room_gltf;
 use crate::core::i18n::{is_en, tr};
@@ -11,8 +12,11 @@ use crate::core::module_drawing::{
     build_module_drawing_spec, export_all_module_drawings_html, export_module_drawing_dxf,
     export_module_drawing_svg, DrawingLineStyle, DrawingView2D, ModuleDrawingSpec,
 };
+use crate::core::nesting::run_batch_nesting;
+use crate::core::raytracer::render_studio_raytrace_png;
 use crate::core::report_export::{
-    build_labels_html, export_html_to_pdf, export_workshop_pack,
+    build_installer_field_pack_html, build_labels_html, diff_revisions, export_accounting_ubl_json,
+    export_html_to_pdf, export_workshop_pack,
 };
 use crate::core::room_engine::export_countertop_fabricator_dxf;
 use crate::core::types::*;
@@ -782,6 +786,103 @@ fn render_nesting_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         };
         st.notify(msg, now);
     }
+
+    // Multi-Project Batch Nesting collapsible summary across all DB projects
+    egui::CollapsingHeader::new(
+        egui::RichText::new(format!(
+            "{} ({} {})",
+            tr("Çoklu Proje Toplu Nesting", "Multi-Project Batch Nesting"),
+            st.db.projects.len(),
+            tr("proje", "projects")
+        ))
+        .strong(),
+    )
+    .id_salt("mfg_batch_nesting_hdr")
+    .default_open(false)
+    .show(ui, |ui| {
+        let proj_refs: Vec<&ProjectRecord> = st.db.projects.iter().collect();
+        let avail_offcuts: Vec<OffcutItem> = if st.use_offcuts_in_nesting {
+            st.db.offcuts.iter().filter(|o| !o.used).cloned().collect()
+        } else {
+            Vec::new()
+        };
+        let (summary, batch_res) = run_batch_nesting(
+            &proj_refs,
+            &st.db.materials,
+            &st.db.hardware,
+            st.db.settings.default_saw_kerf,
+            st.db.settings.default_trim_margin,
+            st.nesting_mode,
+            &avail_offcuts,
+        );
+        let dark = ui.visuals().dark_mode;
+        let saved_col = if summary.sheets_saved > 0 {
+            if dark {
+                Color32::from_rgb(52, 211, 153)
+            } else {
+                Color32::from_rgb(16, 124, 16)
+            }
+        } else {
+            ui.visuals().text_color()
+        };
+        let bg = if dark {
+            Color32::from_rgb(36, 40, 48)
+        } else {
+            Color32::from_rgb(248, 250, 252)
+        };
+        let brd = if dark {
+            Color32::from_rgb(63, 70, 82)
+        } else {
+            Color32::from_rgb(203, 213, 225)
+        };
+        egui::Frame::group(ui.style())
+            .fill(bg)
+            .stroke(Stroke::new(1.0_f32, brd))
+            .corner_radius(3.0_f32)
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(if is_en() {
+                        format!(
+                            "Projects: {} | Total Parts: {} | Individual Sheets: {} | Batched Sheets: {}",
+                            summary.project_count,
+                            summary.total_parts,
+                            summary.individual_sheets_total,
+                            summary.batched_sheets_total
+                        )
+                    } else {
+                        format!(
+                            "Proje: {} | Toplam Parça: {} | Tekil Plaka: {} | Toplu Plaka: {}",
+                            summary.project_count,
+                            summary.total_parts,
+                            summary.individual_sheets_total,
+                            summary.batched_sheets_total
+                        )
+                    });
+                    ui.separator();
+                    ui.colored_label(
+                        saved_col,
+                        egui::RichText::new(if is_en() {
+                            format!(
+                                "Sheets Saved: {} | Combined Yield: {:.1}% (Waste {:.1}%)",
+                                summary.sheets_saved,
+                                summary.avg_utilization_pct,
+                                batch_res.avg_waste_pct
+                            )
+                        } else {
+                            format!(
+                                "Tasarruf: {} Plaka | Birleşik Verim: %{:.1} (Fire %{:.1})",
+                                summary.sheets_saved,
+                                summary.avg_utilization_pct,
+                                batch_res.avg_waste_pct
+                            )
+                        })
+                        .strong(),
+                    );
+                });
+            });
+    });
+
     if st.bundle.nesting.sheets.is_empty() {
         return;
     }
@@ -1945,6 +2046,13 @@ fn render_cutlist_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 }
 
 fn render_cnc_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
+    if st.bundle.nesting.sheets.is_empty() {
+        ui.label(tr(
+            "CNC çıktısı için önce yerleşmiş plaka bulunmalıdır.",
+            "No nested sheets available for CNC output.",
+        ));
+        return;
+    }
     let sh = st.bundle.nesting.sheets[st.selected_sheet_idx].clone();
     let mut toast_msg: Option<String> = None;
     ui.horizontal_wrapped(|ui| {
@@ -2066,6 +2174,108 @@ fn render_cnc_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         (gc, info)
     };
     ui.label(stats_line);
+
+    // Live CNC Dry-Run Collision Simulation Card
+    let dry = simulate_sheet_cnc_dry_run(&sh, &st.cnc_settings, &[]);
+    {
+        let dark = ui.visuals().dark_mode;
+        let (card_bg, card_brd, status_col, status_lbl) = if dry.safe_to_cut {
+            (
+                if dark {
+                    Color32::from_rgb(22, 46, 36)
+                } else {
+                    Color32::from_rgb(236, 253, 245)
+                },
+                if dark {
+                    Color32::from_rgb(52, 211, 153)
+                } else {
+                    Color32::from_rgb(16, 124, 16)
+                },
+                if dark {
+                    Color32::from_rgb(52, 211, 153)
+                } else {
+                    Color32::from_rgb(16, 124, 16)
+                },
+                tr("Güvenli", "Safe to Cut"),
+            )
+        } else {
+            (
+                if dark {
+                    Color32::from_rgb(64, 26, 26)
+                } else {
+                    Color32::from_rgb(254, 242, 242)
+                },
+                if dark {
+                    Color32::from_rgb(248, 113, 113)
+                } else {
+                    Color32::from_rgb(196, 43, 28)
+                },
+                if dark {
+                    Color32::from_rgb(248, 113, 113)
+                } else {
+                    Color32::from_rgb(196, 43, 28)
+                },
+                tr("Uyarı", "Warning"),
+            )
+        };
+        egui::Frame::group(ui.style())
+            .fill(card_bg)
+            .stroke(Stroke::new(1.0_f32, card_brd))
+            .corner_radius(3.0_f32)
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(tr(
+                        "CNC Kuru Çalıştırma (Çarpışma Simülasyonu):",
+                        "CNC Dry-Run Simulation:",
+                    ));
+                    ui.colored_label(
+                        status_col,
+                        egui::RichText::new(format!("[{}]", status_lbl)).strong(),
+                    );
+                    ui.separator();
+                    ui.label(if is_en() {
+                        format!(
+                            "Ops: {} | Cycle: {:.1} min | Feed: {:.1} m | Rapid: {:.1} m | Issues: {}",
+                            dry.total_ops,
+                            dry.est_cycle_minutes,
+                            dry.feed_distance_mm * 0.001_f32,
+                            dry.rapid_distance_mm * 0.001_f32,
+                            dry.issues.len()
+                        )
+                    } else {
+                        format!(
+                            "İşlem: {} | Süre: {:.1} dk | Kesim Yolu: {:.1} m | Boşta (Rapid): {:.1} m | Sorun: {}",
+                            dry.total_ops,
+                            dry.est_cycle_minutes,
+                            dry.feed_distance_mm * 0.001_f32,
+                            dry.rapid_distance_mm * 0.001_f32,
+                            dry.issues.len()
+                        )
+                    });
+                });
+                for iss in dry.issues.iter().take(6) {
+                    let ic = if iss.severity == "error" {
+                        status_col
+                    } else if dark {
+                        Color32::from_rgb(251, 191, 36)
+                    } else {
+                        Color32::from_rgb(180, 83, 9)
+                    };
+                    ui.colored_label(
+                        ic,
+                        egui::RichText::new(format!(
+                            "• [{}] {}: {}",
+                            iss.severity.to_uppercase(),
+                            iss.part_id,
+                            iss.message
+                        ))
+                        .small(),
+                    );
+                }
+            });
+    }
+
     let mut preview = code_out.lines().take(140).collect::<Vec<_>>().join("\n");
     egui::ScrollArea::vertical()
         .id_salt("gcode_prev")
@@ -3585,6 +3795,9 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     let mut export_pdf_req = false;
     let mut export_web3d_req = false;
     let mut export_gltf_req = false;
+    let mut export_raytrace_req = false;
+    let mut export_field_pack_req = false;
+    let mut export_accounting_req = false;
     let mut export_pack_req = false;
 
     // Cache 3-tier option quotes in egui temp data so UI stays 60+ FPS while always fresh on changes
@@ -3947,6 +4160,49 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     }
                 });
 
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .button(tr(
+                            "Stüdyo Raytrace Render (PNG)",
+                            "Studio Raytrace Render (PNG)",
+                        ))
+                        .on_hover_text(tr(
+                            "Yerleşik saf-Rust ışın izleyici ile 800×480 (2x MSAA) stüdyo render PNG kaydet",
+                            "Render an 800×480 (2 samples) studio raytraced PNG with the built-in pure-Rust raytracer",
+                        ))
+                        .clicked()
+                    {
+                        export_raytrace_req = true;
+                    }
+                    if ui
+                        .button(tr(
+                            "Montaj Saha Paketi (Mobil HTML)",
+                            "Installer Field Pack (Mobile HTML)",
+                        ))
+                        .on_hover_text(tr(
+                            "Montaj ekibi için çevrimdışı, mobil uyumlu işaretlenebilir kontrol listesi HTML dosyası",
+                            "Offline mobile-responsive installer checklist HTML with module order, rough-ins & hardware counts",
+                        ))
+                        .clicked()
+                    {
+                        export_field_pack_req = true;
+                    }
+                    if ui
+                        .button(tr(
+                            "Muhasebe / e-Fatura (JSON)",
+                            "Accounting / E-Invoice (JSON)",
+                        ))
+                        .on_hover_text(tr(
+                            "ERP ve e-Fatura sistemleri için UBL-TR 2.1 yapılandırılmış muhasebe JSON çıktısı",
+                            "Structured UBL-TR 2.1 accounting / e-invoice JSON export for ERP connectors",
+                        ))
+                        .clicked()
+                    {
+                        export_accounting_req = true;
+                    }
+                });
+
                 ui.separator();
 
                 let prod_gate_ok = render_material_safety_gate(ui, st, "quote_prod_safety_gate");
@@ -4000,6 +4256,70 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     if !st.db.revisions.is_empty() {
         ui.separator();
         ui.strong(tr("Teklif Revizyon Geçmişi", "Quote Revision History"));
+        let active_pid = st.active_project().map(|p| p.id.clone()).unwrap_or_default();
+        let mut proj_revs: Vec<&QuoteRevision> = st
+            .db
+            .revisions
+            .iter()
+            .filter(|r| r.project_id == active_pid)
+            .collect();
+        if proj_revs.len() < 2 {
+            proj_revs = st.db.revisions.iter().collect();
+        }
+        proj_revs.sort_by_key(|r| r.revision_number);
+
+        if proj_revs.len() >= 2 {
+            let rev_a = proj_revs[proj_revs.len() - 2];
+            let rev_b = proj_revs[proj_revs.len() - 1];
+            let diff = diff_revisions(rev_a, rev_b);
+            let dark = ui.visuals().dark_mode;
+            let delta_col = if diff.price_delta > 0.01 {
+                if dark {
+                    Color32::from_rgb(248, 113, 113)
+                } else {
+                    Color32::from_rgb(196, 43, 28)
+                }
+            } else if diff.price_delta < -0.01 {
+                if dark {
+                    Color32::from_rgb(52, 211, 153)
+                } else {
+                    Color32::from_rgb(16, 124, 16)
+                }
+            } else {
+                ui.visuals().text_color()
+            };
+            let diff_bg = if dark {
+                Color32::from_rgb(36, 40, 48)
+            } else {
+                Color32::from_rgb(248, 250, 252)
+            };
+            let diff_brd = if dark {
+                Color32::from_rgb(63, 70, 82)
+            } else {
+                Color32::from_rgb(203, 213, 225)
+            };
+            egui::Frame::group(ui.style())
+                .fill(diff_bg)
+                .stroke(Stroke::new(1.0_f32, diff_brd))
+                .corner_radius(3.0_f32)
+                .inner_margin(Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(tr("Revizyon Farkı:", "Revision Diff:"));
+                        ui.label(format!("{} -> {}", diff.rev_a_label, diff.rev_b_label));
+                        ui.separator();
+                        ui.colored_label(
+                            delta_col,
+                            egui::RichText::new(format!("{:+.2} {}", diff.price_delta, cur))
+                                .strong(),
+                        );
+                    });
+                    for line in &diff.details {
+                        ui.label(egui::RichText::new(format!("• {}", line)).small());
+                    }
+                });
+        }
+
         for r in &st.db.revisions {
             ui.label(format!(
                 "Rev.{} — {:.2} {} ({})",
@@ -4011,6 +4331,90 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 
     if export_pack_req {
         trigger_workshop_pack_export(st, now);
+    }
+    if export_raytrace_req {
+        if let Some(p) = st.active_project().cloned() {
+            let def_name = format!("{}_raytrace_studio.png", p.code.to_lowercase());
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("PNG Image", &["png"])
+                .save_file()
+            {
+                match render_studio_raytrace_png(
+                    &p.design,
+                    &st.db.materials,
+                    &st.db.hardware,
+                    800,
+                    480,
+                    2,
+                )
+                .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("IO: {}", e)))
+                {
+                    Ok(()) => st.notify(
+                        tr(
+                            "Stüdyo Raytrace Render (800×480 PNG) kaydedildi.",
+                            "Studio Raytrace Render (800×480 PNG) saved.",
+                        ),
+                        now,
+                    ),
+                    Err(e) => st.notify(
+                        format!("{}: {}", tr("Render hatası", "Render failed"), e),
+                        now,
+                    ),
+                }
+            }
+        }
+    }
+    if export_field_pack_req {
+        if let Some(p) = st.active_project().cloned() {
+            let def_name = format!("{}_montaj_saha_paketi.html", p.code.to_lowercase());
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("HTML", &["html", "htm"])
+                .save_file()
+            {
+                let html = build_installer_field_pack_html(&p, &st.db.materials, &st.db.hardware);
+                let ok = std::fs::write(&path, html).is_ok();
+                st.notify(
+                    if ok {
+                        tr(
+                            "Montaj Saha Paketi (Mobil HTML) kaydedildi.",
+                            "Installer Field Pack (Mobile HTML) saved.",
+                        )
+                    } else {
+                        tr("Saha paketi yazılamadı.", "Failed to write Field Pack HTML.")
+                    },
+                    now,
+                );
+            }
+        }
+    }
+    if export_accounting_req {
+        if let Some(p) = st.active_project().cloned() {
+            let def_name = format!("{}_muhasebe_ubl.json", p.code.to_lowercase());
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("JSON", &["json"])
+                .save_file()
+            {
+                let ubl = export_accounting_ubl_json(&p, &st.bundle.cost, &st.db.settings);
+                let ok = std::fs::write(&path, ubl).is_ok();
+                st.notify(
+                    if ok {
+                        tr(
+                            "Muhasebe / e-Fatura (UBL-TR JSON) dışa aktarıldı.",
+                            "Accounting / E-Invoice (UBL-TR JSON) exported.",
+                        )
+                    } else {
+                        tr(
+                            "Muhasebe JSON yazılamadı.",
+                            "Failed to write accounting JSON.",
+                        )
+                    },
+                    now,
+                );
+            }
+        }
     }
     if export_web3d_req {
         if let Some(p) = st.active_project().cloned() {

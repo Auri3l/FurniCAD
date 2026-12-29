@@ -1,9 +1,177 @@
 use super::app_state::AppState;
 use crate::core::cabinet_engine::create_cabinet_from_preset;
 use crate::core::i18n::{is_en, tr, AppLang};
+use crate::core::report_export::compute_low_stock_alerts;
 use crate::core::room_engine::{create_room_template, RoomShape};
 use crate::core::types::*;
 use eframe::egui::{self, Color32};
+
+fn render_low_stock_alerts_panel(
+    ui: &mut egui::Ui,
+    st: &mut AppState,
+    now: f64,
+    id_salt: &str,
+) {
+    st.ensure_bundle();
+    let alerts = compute_low_stock_alerts(&st.bundle, &st.db.materials, &st.db.hardware);
+    if alerts.is_empty() {
+        return;
+    }
+
+    let dark = ui.visuals().dark_mode;
+    let (bg, brd, hdr_col, txt_col, btn_bg) = if dark {
+        (
+            Color32::from_rgb(56, 36, 12),
+            Color32::from_rgb(245, 158, 11),
+            Color32::from_rgb(251, 191, 36),
+            Color32::from_rgb(253, 230, 138),
+            Color32::from_rgb(217, 119, 6),
+        )
+    } else {
+        (
+            Color32::from_rgb(255, 248, 230),
+            Color32::from_rgb(217, 119, 6),
+            Color32::from_rgb(146, 64, 14),
+            Color32::from_rgb(120, 53, 15),
+            Color32::from_rgb(180, 83, 9),
+        )
+    };
+
+    let prj_code = st
+        .active_project()
+        .map(|p| p.code.clone())
+        .unwrap_or_else(|| "PRJ".to_string());
+    let mut create_po_clicked = false;
+
+    egui::Frame::group(ui.style())
+        .fill(bg)
+        .stroke(egui::Stroke::new(1.2_f32, brd))
+        .corner_radius(3.0_f32)
+        .inner_margin(egui::Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    hdr_col,
+                    egui::RichText::new(if is_en() {
+                        format!(
+                            "! Low-Stock Reorder Alerts for {} ({} item(s))",
+                            prj_code,
+                            alerts.len()
+                        )
+                    } else {
+                        format!(
+                            "! {} İçin Kritik Stok / Sipariş Uyarıları ({} kalem)",
+                            prj_code,
+                            alerts.len()
+                        )
+                    })
+                    .strong(),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(tr(
+                                    "Eksikler İçin Sipariş Oluştur",
+                                    "Create PO for Shortages",
+                                ))
+                                .strong()
+                                .color(Color32::WHITE),
+                            )
+                            .fill(btn_bg),
+                        )
+                        .clicked()
+                    {
+                        create_po_clicked = true;
+                    }
+                });
+            });
+            ui.add_space(3.0_f32);
+            egui::Grid::new(id_salt)
+                .striped(true)
+                .spacing([12.0, 3.0])
+                .show(ui, |ui| {
+                    for a in alerts.iter().take(6) {
+                        ui.colored_label(txt_col, &a.item_name);
+                        ui.colored_label(
+                            txt_col,
+                            if is_en() {
+                                format!(
+                                    "Req: {:.1} | Stock: {:.1} | Deficit: {:.1} {}",
+                                    a.required_qty, a.stock_qty, a.deficit_qty, a.unit
+                                )
+                            } else {
+                                format!(
+                                    "Gerekli: {:.1} | Stok: {:.1} | Eksik: {:.1} {}",
+                                    a.required_qty, a.stock_qty, a.deficit_qty, a.unit
+                                )
+                            },
+                        );
+                        ui.end_row();
+                    }
+                });
+        });
+    ui.add_space(6.0_f32);
+
+    if create_po_clicked {
+        let mut items: Vec<PurchaseOrderItem> = Vec::new();
+        let mut po_total = 0.0_f32;
+        for a in &alerts {
+            let (item_type, unit_price) = if let Some(m) =
+                st.db.materials.iter().find(|m| m.id == a.item_id)
+            {
+                (0, m.purchase_price)
+            } else if let Some(h) = st.db.hardware.iter().find(|h| h.id == a.item_id) {
+                (2, h.purchase_price)
+            } else {
+                (0, 0.0)
+            };
+            po_total += a.deficit_qty * unit_price;
+            items.push(PurchaseOrderItem {
+                item_type,
+                item_id: a.item_id.clone(),
+                item_name: a.item_name.clone(),
+                quantity: a.deficit_qty,
+                unit: a.unit.clone(),
+                unit_price,
+            });
+        }
+        let code = format!("SAT-2026-{:03}", st.db.orders.len() + 1);
+        let sup_id = st
+            .db
+            .accounts
+            .iter()
+            .find(|a| a.acc_type >= 1)
+            .map(|a| a.id.clone())
+            .unwrap_or_default();
+        let prj_id = st
+            .active_project()
+            .map(|p| p.id.clone())
+            .unwrap_or_default();
+        let po = PurchaseOrder {
+            id: gen_id("po"),
+            code: code.clone(),
+            supplier_id: sup_id,
+            project_id: prj_id,
+            status: 0,
+            items,
+            total_amount: po_total,
+            created_at: today_iso(),
+            note: format!(
+                "{} {}",
+                prj_code,
+                tr("eksik stok otomatik siparişi", "low-stock reorder PO")
+            ),
+        };
+        st.db.upsert_po(&po);
+        let msg = if is_en() {
+            format!("Created purchase order {} for {} missing item(s).", code, alerts.len())
+        } else {
+            format!("{} eksik kalem için {} siparişi oluşturuldu.", alerts.len(), code)
+        };
+        st.notify(msg, now);
+    }
+}
 
 pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     ui.heading(tr(
@@ -183,7 +351,10 @@ pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     }
 
     ui.separator();
-    ui.strong(tr("İş Emirleri Takip", "Work Order Tracking"));
+    ui.strong(tr(
+        "Atölye Kapasite & Teslimat Çizelgesi",
+        "Workshop Capacity & Delivery Schedule",
+    ));
     let stages = [
         tr("Kesim", "Cutting"),
         tr("Bantlama", "Edge Banding"),
@@ -191,6 +362,82 @@ pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         tr("Montaj", "Assembly"),
         tr("Teslim", "Delivered"),
     ];
+    {
+        let total_wo = st.db.work_orders.len();
+        let mut stage_counts = [0usize; 5];
+        let mut next_due: Option<&str> = None;
+        for wo in &st.db.work_orders {
+            let s_idx = (wo.stage as usize).min(4);
+            stage_counts[s_idx] += 1;
+            if s_idx < 4 && !wo.due_date.trim().is_empty() {
+                next_due = match next_due {
+                    Some(cur_d) if cur_d <= wo.due_date.as_str() => Some(cur_d),
+                    _ => Some(wo.due_date.as_str()),
+                };
+            }
+        }
+        let delivered_cnt = stage_counts[4];
+        let active_cnt = total_wo.saturating_sub(delivered_cnt);
+        let completion_ratio = if total_wo > 0 {
+            delivered_cnt as f32 / total_wo as f32
+        } else {
+            0.0_f32
+        };
+
+        egui::Frame::group(ui.style())
+            .fill(card_bg)
+            .stroke(egui::Stroke::new(1.0_f32, card_brd))
+            .corner_radius(3.0_f32)
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(if is_en() {
+                        format!(
+                            "Active Jobs: {} | Completed: {}/{} | Next Due: {}",
+                            active_cnt,
+                            delivered_cnt,
+                            total_wo,
+                            next_due.unwrap_or("—")
+                        )
+                    } else {
+                        format!(
+                            "Aktif İş: {} | Tamamlanan: {}/{} | Yaklaşan Termin: {}",
+                            active_cnt,
+                            delivered_cnt,
+                            total_wo,
+                            next_due.unwrap_or("—")
+                        )
+                    });
+                    ui.separator();
+                    for (i, s_lbl) in stages.iter().enumerate() {
+                        let col = if i == 4 {
+                            green
+                        } else if stage_counts[i] > 0 {
+                            blue
+                        } else {
+                            muted
+                        };
+                        ui.colored_label(
+                            col,
+                            egui::RichText::new(format!("{}: {}", s_lbl, stage_counts[i])).small(),
+                        );
+                    }
+                });
+                ui.add_space(4.0_f32);
+                ui.add(
+                    egui::ProgressBar::new(completion_ratio)
+                        .desired_height(12.0_f32)
+                        .text(if is_en() {
+                            format!("Delivery Progress: {:.0}%", completion_ratio * 100.0)
+                        } else {
+                            format!("Teslimat İlerlemesi: %{:.0}", completion_ratio * 100.0)
+                        }),
+                );
+            });
+    }
+
+    ui.separator();
+    ui.strong(tr("İş Emirleri Takip", "Work Order Tracking"));
     let mut upd_wo = None;
     let mut advance_code: Option<String> = None;
     let mut delete_track_code: Option<String> = None;
@@ -574,6 +821,7 @@ pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         "Inventory Management (Sheets, Bands, Hardware & Offcuts)",
     ));
     ui.separator();
+    render_low_stock_alerts_panel(ui, st, now, "inv_low_stock_alerts_grid");
     let dark = ui.visuals().dark_mode;
     let low_col = if dark {
         Color32::from_rgb(248, 113, 113)
@@ -794,6 +1042,7 @@ pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
 pub fn render_purchasing(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     ui.heading(tr("Satın Alma Siparişleri", "Purchase Orders"));
     ui.separator();
+    render_low_stock_alerts_panel(ui, st, now, "po_low_stock_alerts_grid");
     if st.db.orders.is_empty() {
         ui.label(tr(
             "Açık satın alma talebi yok. Eksik stoklu bir proje üretime alındığında otomatik oluşur.",

@@ -29,6 +29,7 @@ pub struct AppDatabase {
     pub work_orders: Vec<WorkOrder>,
     pub offcuts: Vec<OffcutItem>,
     pub part_tracks: Vec<PartTrackRecord>,
+    pub user_templates: Vec<UserCabinetTemplate>,
 }
 
 const PRAGMA_INIT: &str = r#"
@@ -90,6 +91,7 @@ impl AppDatabase {
             work_orders: vec![],
             offcuts: vec![],
             part_tracks: vec![],
+            user_templates: vec![],
         };
         db.run_migrations()?;
         db.load_all();
@@ -288,6 +290,7 @@ impl AppDatabase {
         self.work_orders = self.get_all("work_orders");
         self.offcuts = self.get_all("offcuts");
         self.part_tracks = self.get_all("part_tracks");
+        self.user_templates = self.get_all("user_templates");
     }
 
     pub fn seed_defaults(&mut self) {
@@ -560,6 +563,26 @@ impl AppDatabase {
             .is_ok()
         {
             self.part_tracks.retain(|x| x.part_code != part_code);
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn upsert_user_template(&mut self, tpl: &UserCabinetTemplate) {
+        if self.put_checked("user_templates", &tpl.id, tpl).is_ok() {
+            upsert_sorted(&mut self.user_templates, tpl.clone(), |x| &x.id);
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn delete_user_template(&mut self, id: &str) {
+        if self
+            .exec_checked(
+                "DELETE FROM kv_json WHERE table_name=?1 AND id=?2",
+                params!["user_templates", id],
+            )
+            .is_ok()
+        {
+            self.user_templates.retain(|x| x.id != id);
         }
     }
 
@@ -859,6 +882,34 @@ impl AppDatabase {
                 std::fs::copy(&self.db_path, dst).is_ok()
             }
         }
+    }
+
+    /// Atomic WAL-safe shared-folder sync writing `furnicad_shared.sqlite` into `shared_dir`
+    /// via `VACUUM INTO` + atomic temp-file swap for multi-seat LAN/Drive folder sharing.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn sync_to_shared_folder(&self, shared_dir: &Path) -> Result<String, String> {
+        std::fs::create_dir_all(shared_dir)
+            .map_err(|e| format!("Failed creating shared folder {:?}: {}", shared_dir, e))?;
+        let target = shared_dir.join("furnicad_shared.sqlite");
+        let tmp_file = shared_dir.join(format!("furnicad_shared_{}.tmp", gen_id("sync")));
+        let tmp_str = tmp_file.to_string_lossy().to_string();
+
+        self.conn
+            .execute("VACUUM INTO ?1", params![tmp_str])
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&tmp_file);
+                format!("VACUUM INTO shared snapshot failed: {}", e)
+            })?;
+
+        if target.exists() {
+            let _ = std::fs::remove_file(&target);
+        }
+        std::fs::rename(&tmp_file, &target).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp_file);
+            format!("Failed finalizing shared snapshot {:?}: {}", target, e)
+        })?;
+
+        Ok(target.to_string_lossy().to_string())
     }
 
     pub fn get_ui_lang(&self) -> crate::core::i18n::AppLang {
@@ -1375,6 +1426,62 @@ mod tests {
             assert_eq!(db2.part_tracks[0].stage, PartTrackStage::Shipped);
         }
 
+        cleanup_sqlite_files(&path);
+    }
+
+    #[test]
+    fn test_db_user_templates_crud_and_shared_folder_sync() {
+        let path = temp_db_path("user_tpl_sync");
+        let path_str = path.to_string_lossy().to_string();
+        let shared_dir = std::env::temp_dir().join(format!("atolye_shared_{}", gen_id("dir")));
+
+        {
+            let mut db = AppDatabase::open(&path_str).expect("open db");
+            assert!(db.user_templates.is_empty());
+
+            let cab = create_cabinet_from_preset(
+                "cab_tpl_1",
+                CabinetCategory::Base,
+                0.0,
+                0.0,
+                "mat_beyaz_sunta",
+                "mat_antrasit_mdf",
+                "mat_arkalik_8",
+                "band_antrasit_08",
+            );
+            let tpl = UserCabinetTemplate {
+                id: "utpl_kitchen_80".into(),
+                name: "Standard 80cm Base".into(),
+                category_label: "Base".into(),
+                notes: "Saved workshop template".into(),
+                cabinet: cab,
+                created_at: "2026-12-29".into(),
+            };
+            db.upsert_user_template(&tpl);
+            assert!(db.last_db_error.is_none());
+            assert_eq!(db.user_templates.len(), 1);
+
+            let synced_path = db
+                .sync_to_shared_folder(&shared_dir)
+                .expect("sync_to_shared_folder must succeed");
+            assert!(Path::new(&synced_path).exists());
+
+            // Open the synced shared DB independently and verify user template is present
+            let shared_db = AppDatabase::open(&synced_path).expect("open shared snapshot");
+            assert_eq!(shared_db.user_templates.len(), 1);
+            assert_eq!(shared_db.user_templates[0].id, "utpl_kitchen_80");
+
+            // Delete template locally and confirm removal persists
+            db.delete_user_template("utpl_kitchen_80");
+            assert!(db.user_templates.is_empty());
+        }
+
+        {
+            let db2 = AppDatabase::open(&path_str).expect("reopen after delete");
+            assert!(db2.user_templates.is_empty());
+        }
+
+        let _ = std::fs::remove_dir_all(&shared_dir);
         cleanup_sqlite_files(&path);
     }
 }

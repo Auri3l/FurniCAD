@@ -1,5 +1,8 @@
+use super::cabinet_engine::generate_cabinet_parts;
+use super::custom_solid::solid_to_cut_part;
 use super::i18n::is_en;
 use super::types::*;
+use serde::{Deserialize, Serialize};
 
 const MIN_OFFCUT_SHORT_MM: f32 = 400.0;
 const MIN_OFFCUT_LONG_MM: f32 = 600.0;
@@ -647,6 +650,82 @@ pub fn nest_parts_with_offcuts(
     result
 }
 
+/// Summary comparing individual per-project nesting against combined multi-project batch nesting.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BatchNestingSummary {
+    pub project_count: usize,
+    pub total_parts: usize,
+    pub individual_sheets_total: usize,
+    pub batched_sheets_total: usize,
+    pub sheets_saved: i32,
+    pub avg_utilization_pct: f32,
+}
+
+/// Runs nesting individually per project vs combined across all projects (prefixing part IDs/codes
+/// with each project's code), returning exact sheet savings alongside the combined `NestingResult`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn run_batch_nesting(
+    projects: &[&ProjectRecord],
+    materials: &[MaterialItem],
+    hw: &[HardwareItem],
+    kerf: f32,
+    trim: f32,
+    mode: NestingMode,
+    offcuts: &[OffcutItem],
+) -> (BatchNestingSummary, NestingResult) {
+    let mut individual_sheets_total = 0usize;
+    let mut combined_parts: Vec<CutPart> = Vec::new();
+    let mut total_parts = 0usize;
+
+    for (p_idx, proj) in projects.iter().enumerate() {
+        let prefix = if proj.code.trim().is_empty() {
+            format!("P{}", p_idx + 1)
+        } else {
+            proj.code.trim().to_string()
+        };
+
+        let mut proj_parts: Vec<CutPart> = Vec::new();
+        for (idx, cab) in proj.design.cabinets.iter().enumerate() {
+            let (parts, _hwr, _boxes, _notches) =
+                generate_cabinet_parts(cab, materials, hw, idx, Some(&proj.design));
+            proj_parts.extend(parts);
+        }
+        for (idx, sol) in proj.design.solids.iter().enumerate() {
+            if let Some(cp) = solid_to_cut_part(sol, materials, idx) {
+                proj_parts.push(cp);
+            }
+        }
+
+        let indiv_res = nest_parts_with_offcuts(&proj_parts, materials, kerf, trim, mode, offcuts);
+        individual_sheets_total += indiv_res.sheets.len();
+
+        for mut part in proj_parts {
+            total_parts += part.quantity;
+            part.id = format!("{}:{}", prefix, part.id);
+            part.code = format!("{}:{}", prefix, part.code);
+            if let Some(grp) = part.grain_group.take() {
+                part.grain_group = Some(format!("{}:{}", prefix, grp));
+            }
+            combined_parts.push(part);
+        }
+    }
+
+    let combined_res = nest_parts_with_offcuts(&combined_parts, materials, kerf, trim, mode, offcuts);
+    let batched_sheets_total = combined_res.sheets.len();
+    let sheets_saved = individual_sheets_total as i32 - batched_sheets_total as i32;
+
+    let summary = BatchNestingSummary {
+        project_count: projects.len(),
+        total_parts,
+        individual_sheets_total,
+        batched_sheets_total,
+        sheets_saved,
+        avg_utilization_pct: combined_res.avg_utilization_pct,
+    };
+    (summary, combined_res)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -924,5 +1003,85 @@ mod tests {
             assert!(o.width_mm >= 400.0 && o.length_mm >= 600.0);
         }
         assert!(res_harv.sheets[0].cut_sequence.len() >= 3);
+    }
+
+    #[test]
+    fn test_run_batch_nesting_saves_sheets_across_projects() {
+        use crate::core::cabinet_engine::create_cabinet_from_preset;
+        use crate::db::database::AppDatabase;
+
+        let tmp_db = std::env::temp_dir().join(format!("atolye_batch_{}.sqlite", gen_id("db")));
+        let db = AppDatabase::open(&tmp_db.to_string_lossy()).expect("open db");
+
+        let make_small_project = |code: &str| {
+            let mut design = RoomDesign::default();
+            design.cabinets.push(create_cabinet_from_preset(
+                "c_base",
+                CabinetCategory::Base,
+                75.0,
+                75.0,
+                "mat_beyaz_sunta",
+                "mat_antrasit_mdf",
+                "mat_arkalik_8",
+                "band_antrasit_08",
+            ));
+            ProjectRecord {
+                id: format!("id_{}", code),
+                code: code.into(),
+                title: format!("Small Job {}", code),
+                account_id: String::new(),
+                status: "taslak".into(),
+                revision: 1,
+                design,
+                rooms: vec![],
+                active_room_idx: 0,
+                profit_margin_pct: 30.0,
+                vat_rate_pct: 20.0,
+                labor_cost: 0.0,
+                assembly_cost: 0.0,
+                delivery_cost: 0.0,
+                extra_notes: String::new(),
+                grand_total: 0.0,
+                created_at: "2026-12-29".into(),
+                updated_at: "2026-12-29".into(),
+            }
+        };
+
+        let p1 = make_small_project("PRJ-A");
+        let p2 = make_small_project("PRJ-B");
+        let p3 = make_small_project("PRJ-C");
+
+        let (summary, combined) = run_batch_nesting(
+            &[&p1, &p2, &p3],
+            &db.materials,
+            &db.hardware,
+            4.0,
+            10.0,
+            NestingMode::MaxRects,
+            &[],
+        );
+
+        assert_eq!(summary.project_count, 3);
+        assert!(summary.total_parts > 0);
+        assert!(
+            summary.sheets_saved >= 2,
+            "combining 3 single-cabinet jobs must save sheets (indiv={}, batch={}, saved={})",
+            summary.individual_sheets_total,
+            summary.batched_sheets_total,
+            summary.sheets_saved
+        );
+        assert_eq!(combined.sheets.len(), summary.batched_sheets_total);
+        assert!(combined
+            .sheets
+            .iter()
+            .flat_map(|s| s.placements.iter())
+            .any(|p| p.part_code.starts_with("PRJ-A:")));
+        assert!(combined
+            .sheets
+            .iter()
+            .flat_map(|s| s.placements.iter())
+            .any(|p| p.part_code.starts_with("PRJ-B:")));
+
+        let _ = std::fs::remove_file(&tmp_db);
     }
 }

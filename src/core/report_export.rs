@@ -1,3 +1,4 @@
+use super::cabinet_engine::generate_cabinet_parts;
 use super::cam_export::{
     export_cutlist_csv, export_sheet_dxf, export_sheet_gcode, export_sheet_industrial_program,
 };
@@ -626,6 +627,429 @@ pub fn export_html_to_pdf(html: &str, out_pdf: &Path) -> bool {
     false
 }
 
+/// Compares two quote revisions and returns a structured `RevisionDiffReport`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn diff_revisions(a: &QuoteRevision, b: &QuoteRevision) -> RevisionDiffReport {
+    let rev_a_label = format!("Rev.{} ({})", a.revision_number, a.created_at);
+    let rev_b_label = format!("Rev.{} ({})", b.revision_number, b.created_at);
+    let price_delta = ((b.grand_total - a.grand_total) * 100.0).round() / 100.0;
+
+    let mut details = Vec::new();
+    let rev_step = b.revision_number - a.revision_number;
+    details.push(if is_en() {
+        format!(
+            "Revision step: {} -> {} ({:+} revision(s))",
+            a.revision_number, b.revision_number, rev_step
+        )
+    } else {
+        format!(
+            "Revizyon adımı: {} -> {} ({:+} revizyon)",
+            a.revision_number, b.revision_number, rev_step
+        )
+    });
+
+    let pct_str = if a.grand_total.abs() > 0.01 {
+        format!("{:+.1}%", (price_delta / a.grand_total) * 100.0)
+    } else {
+        "N/A".to_string()
+    };
+    details.push(if is_en() {
+        format!(
+            "Grand total change: {:.2} -> {:.2} ({:+.2}, {})",
+            a.grand_total, b.grand_total, price_delta, pct_str
+        )
+    } else {
+        format!(
+            "Genel toplam farkı: {:.2} -> {:.2} ({:+.2}, {})",
+            a.grand_total, b.grand_total, price_delta, pct_str
+        )
+    });
+
+    if a.created_at != b.created_at {
+        details.push(if is_en() {
+            format!("Date: {} -> {}", a.created_at, b.created_at)
+        } else {
+            format!("Tarih: {} -> {}", a.created_at, b.created_at)
+        });
+    }
+
+    let added_count = usize::from(price_delta > 0.01) + usize::from(b.revision_number > a.revision_number);
+    let removed_count = usize::from(price_delta < -0.01);
+
+    RevisionDiffReport {
+        rev_a_label,
+        rev_b_label,
+        added_count,
+        removed_count,
+        price_delta,
+        details,
+    }
+}
+
+/// Evaluates required sheet materials and hardware from `bundle` against warehouse stock,
+/// producing `ReorderAlert` entries for any item with insufficient stock or falling below min stock.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn compute_low_stock_alerts(
+    bundle: &ManufacturingBundle,
+    mats: &[MaterialItem],
+    hw: &[HardwareItem],
+) -> Vec<ReorderAlert> {
+    let mut alerts = Vec::new();
+    let sheet_unit = tr("plaka", "sheets").to_string();
+
+    for su in &bundle.sheet_usage {
+        let req = su.sheets as f32;
+        if req <= 0.0 {
+            continue;
+        }
+        if let Some(m) = mats.iter().find(|x| x.id == su.material_id) {
+            if req > m.stock_qty {
+                let deficit = ((req - m.stock_qty) * 100.0).round() / 100.0;
+                alerts.push(ReorderAlert {
+                    item_id: m.id.clone(),
+                    item_name: m.name.clone(),
+                    required_qty: req,
+                    stock_qty: m.stock_qty,
+                    deficit_qty: deficit,
+                    unit: sheet_unit.clone(),
+                });
+            } else if m.stock_qty - req < m.min_stock_qty {
+                let deficit = ((m.min_stock_qty - (m.stock_qty - req)) * 100.0).round() / 100.0;
+                alerts.push(ReorderAlert {
+                    item_id: m.id.clone(),
+                    item_name: m.name.clone(),
+                    required_qty: req,
+                    stock_qty: m.stock_qty,
+                    deficit_qty: deficit,
+                    unit: sheet_unit.clone(),
+                });
+            }
+        }
+    }
+
+    for hr in &bundle.hardware {
+        let req = hr.quantity;
+        if req <= 0.0 {
+            continue;
+        }
+        if let Some(h) = hw.iter().find(|x| x.id == hr.hardware_id) {
+            if req > h.stock_qty {
+                let deficit = ((req - h.stock_qty) * 100.0).round() / 100.0;
+                alerts.push(ReorderAlert {
+                    item_id: h.id.clone(),
+                    item_name: h.name.clone(),
+                    required_qty: req,
+                    stock_qty: h.stock_qty,
+                    deficit_qty: deficit,
+                    unit: h.unit.clone(),
+                });
+            } else if h.stock_qty - req < h.min_stock_qty {
+                let deficit = ((h.min_stock_qty - (h.stock_qty - req)) * 100.0).round() / 100.0;
+                alerts.push(ReorderAlert {
+                    item_id: h.id.clone(),
+                    item_name: h.name.clone(),
+                    required_qty: req,
+                    stock_qty: h.stock_qty,
+                    deficit_qty: deficit,
+                    unit: h.unit.clone(),
+                });
+            }
+        }
+    }
+
+    alerts.sort_by(|a, b| {
+        b.deficit_qty
+            .total_cmp(&a.deficit_qty)
+            .then_with(|| a.item_id.cmp(&b.item_id))
+    });
+    alerts
+}
+
+/// Builds a standalone offline mobile-responsive Installer Field Pack HTML with:
+/// - Recommended module installation sequence
+/// - Site MEP rough-in verification checklist
+/// - Aggregated site hardware summary
+/// - Interactive `localStorage`-persisted checkboxes and live progress meter
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn build_installer_field_pack_html(
+    project: &ProjectRecord,
+    mats: &[MaterialItem],
+    hw: &[HardwareItem],
+) -> String {
+    let en = is_en();
+    let storage_key = format!("furnicad_field_pack_{}", sanitize_filename_part(&project.id, "prj"));
+
+    // Sort cabinets in logical site installation order: Tall/Corner -> Base -> Wall/Upper -> Island/Other
+    let mut ordered_cabs: Vec<(usize, &CabinetModule)> =
+        project.design.cabinets.iter().enumerate().collect();
+    ordered_cabs.sort_by(|(_, a), (_, b)| {
+        let rank = |c: &CabinetModule| -> u8 {
+            if c.category.is_l_corner() {
+                0
+            } else if c.height >= 1600.0 {
+                1
+            } else if c.category.is_base_countertop() && c.category != CabinetCategory::Island {
+                2
+            } else if c.category.is_wall_hung() {
+                3
+            } else {
+                4
+            }
+        };
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| a.x.total_cmp(&b.x))
+            .then_with(|| a.z.total_cmp(&b.z))
+    });
+
+    // Aggregate hardware counts across all cabinets
+    let mut hw_totals: HashMap<String, (String, String, f32)> = HashMap::new();
+    for (idx, cab) in project.design.cabinets.iter().enumerate() {
+        let (_parts, hreqs, _boxes, _notches) =
+            generate_cabinet_parts(cab, mats, hw, idx, Some(&project.design));
+        for req in hreqs {
+            hw_totals
+                .entry(req.hardware_id)
+                .and_modify(|e| e.2 += req.quantity)
+                .or_insert((req.name, req.unit, req.quantity));
+        }
+    }
+    let mut hw_list: Vec<(String, String, f32)> = hw_totals.into_values().collect();
+    hw_list.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut h = String::with_capacity(12288);
+    let _ = write!(
+        h,
+        "<!doctype html><html lang='{}'><head><meta charset='utf-8'>\
+<meta name='viewport' content='width=device-width,initial-scale=1'>\
+<title>{} — {}</title>\
+<style>\
+*{{box-sizing:border-box;font-family:-apple-system,'Segoe UI',Roboto,sans-serif}}\
+body{{margin:0;padding:12px;background:#f1f5f9;color:#0f172a;font-size:14px}}\
+.wrap{{max-width:760px;margin:0 auto}}\
+.card{{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(15,23,42,.08)}}\
+h1{{margin:0 0 4px;font-size:18px}}h2{{margin:0 0 10px;font-size:15px;color:#0369a1;border-bottom:2px solid #e2e8f0;padding-bottom:6px}}\
+.meta{{color:#475569;font-size:12px}}\
+.prog-bg{{height:10px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin:8px 0}}\
+.prog-bar{{height:100%;background:#10b981;width:0%;transition:width .2s}}\
+.row{{display:flex;align-items:flex-start;gap:10px;padding:8px 4px;border-bottom:1px solid #f1f5f9}}\
+.row:last-child{{border-bottom:none}}\
+.row input[type=checkbox]{{width:20px;height:20px;margin-top:2px;accent-color:#10b981;flex-shrink:0}}\
+.row.done label{{text-decoration:line-through;color:#94a3b8}}\
+.badge{{display:inline-block;background:#e0f2fe;color:#0369a1;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700;margin-right:6px}}\
+.btn{{border:none;background:#334155;color:#fff;padding:7px 12px;border-radius:6px;font-size:12px;cursor:pointer}}\
+</style></head><body><div class='wrap'>",
+        if en { "en" } else { "tr" },
+        tr("Montaj Saha Paketi", "Installer Field Pack"),
+        esc_html(&project.code)
+    );
+
+    let _ = write!(
+        h,
+        "<div class='card'><h1>{} — {}</h1>\
+<div class='meta'>{}: {} | {}: {:.0}×{:.0}×{:.0} mm | REV.{}</div>\
+<div class='prog-bg'><div id='pbar' class='prog-bar'></div></div>\
+<div style='display:flex;justify-content:space-between;align-items:center'>\
+<span id='ptxt' class='meta'>0%</span>\
+<button class='btn' onclick='resetChecks()'>{}</button>\
+</div></div>",
+        esc_html(&project.code),
+        esc_html(&project.title),
+        tr("Durum", "Status"),
+        esc_html(&project.status),
+        tr("Oda", "Room"),
+        project.design.width,
+        project.design.depth,
+        project.design.height,
+        project.revision,
+        tr("Listeyi Sıfırla", "Reset Checklist")
+    );
+
+    // Section 1: Module Installation Order
+    let _ = write!(
+        h,
+        "<div class='card'><h2>1. {} ({})</h2>",
+        tr("Modül Montaj Sırası", "Module Installation Order"),
+        ordered_cabs.len()
+    );
+    for (step, (_, cab)) in ordered_cabs.iter().enumerate() {
+        let cb_id = format!("mod_{}", step + 1);
+        let _ = write!(
+            h,
+            "<div class='row'><input type='checkbox' id='{0}' data-k='{0}'>\
+<label for='{0}'><span class='badge'>#{1}</span><strong>{2}</strong><br>\
+<span class='meta'>{3:.0}×{4:.0}×{5:.0} mm | X:{6:.0} Y:{7:.0} Z:{8:.0} | Rot:{9:.0}°</span></label></div>",
+            cb_id,
+            step + 1,
+            esc_html(&cab.name),
+            cab.width,
+            cab.height,
+            cab.depth,
+            cab.x,
+            cab.y,
+            cab.z,
+            cab.rotation_y
+        );
+    }
+    h.push_str("</div>");
+
+    // Section 2: Rough-In / MEP Utility Points
+    let _ = write!(
+        h,
+        "<div class='card'><h2>2. {} ({})</h2>",
+        tr("Tesisat & Açıklık Kontrolleri", "Rough-In & Utility Checkpoints"),
+        project.design.fixtures.len()
+    );
+    if project.design.fixtures.is_empty() {
+        let _ = write!(
+            h,
+            "<p class='meta'>{}</p>",
+            tr("Tanımlı duvar tesisatı yok.", "No wall fixtures or rough-in points defined.")
+        );
+    } else {
+        for (i, fx) in project.design.fixtures.iter().enumerate() {
+            let cb_id = format!("fix_{}", i + 1);
+            let _ = write!(
+                h,
+                "<div class='row'><input type='checkbox' id='{0}' data-k='{0}'>\
+<label for='{0}'><span class='badge'>{1}</span><strong>{2}</strong><br>\
+<span class='meta'>{3}: {4:.0}mm | {5}: {6:.0}mm | {7:.0}×{8:.0}×{9:.0} mm</span></label></div>",
+                cb_id,
+                esc_html(fx.kind.label()),
+                esc_html(&fx.name),
+                tr("Ofset", "Offset"),
+                fx.offset_mm,
+                tr("Kot", "Elevation"),
+                fx.elevation_mm,
+                fx.width_mm,
+                fx.height_mm,
+                fx.depth_mm
+            );
+        }
+    }
+    h.push_str("</div>");
+
+    // Section 3: Hardware Count Summary
+    let _ = write!(
+        h,
+        "<div class='card'><h2>3. {} ({})</h2>",
+        tr("Saha Hırdavat Kontrol Listesi", "Hardware Count Summary"),
+        hw_list.len()
+    );
+    for (i, (name, unit, qty)) in hw_list.iter().enumerate() {
+        let cb_id = format!("hw_{}", i + 1);
+        let _ = write!(
+            h,
+            "<div class='row'><input type='checkbox' id='{0}' data-k='{0}'>\
+<label for='{0}'><strong>{1}</strong> — <span class='badge'>{2:.0} {3}</span></label></div>",
+            cb_id,
+            esc_html(name),
+            qty,
+            esc_html(unit)
+        );
+    }
+    h.push_str("</div>");
+
+    let _ = write!(
+        h,
+        "<script>\
+const KEY='{}';\
+function loadState(){{try{{return JSON.parse(localStorage.getItem(KEY)||'{{}}')}}catch(e){{return{{}}}}}}\
+function saveState(s){{try{{localStorage.setItem(KEY,JSON.stringify(s))}}catch(e){{}}}}\
+function updateUI(){{\
+const boxes=[...document.querySelectorAll('input[type=checkbox][data-k]')];\
+const done=boxes.filter(b=>b.checked).length;\
+const pct=boxes.length?Math.round(done*100/boxes.length):100;\
+document.getElementById('pbar').style.width=pct+'%';\
+document.getElementById('ptxt').textContent=done+'/'+boxes.length+' ('+pct+'%)';\
+boxes.forEach(b=>b.closest('.row').classList.toggle('done',b.checked));\
+}}\
+const st=loadState();\
+document.querySelectorAll('input[type=checkbox][data-k]').forEach(b=>{{\
+b.checked=!!st[b.dataset.k];\
+b.addEventListener('change',()=>{{st[b.dataset.k]=b.checked;saveState(st);updateUI();}});\
+}});\
+function resetChecks(){{localStorage.removeItem(KEY);document.querySelectorAll('input[type=checkbox][data-k]').forEach(b=>b.checked=false);updateUI();}}\
+updateUI();\
+</script></div></body></html>",
+        storage_key
+    );
+    h
+}
+
+/// Exports a structured UBL-TR 2.1 / accounting connector JSON document for ERP / e-Fatura integration.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn export_accounting_ubl_json(
+    project: &ProjectRecord,
+    cost: &CostBreakdown,
+    settings: &WorkshopSettings,
+) -> String {
+    let mut lines = Vec::new();
+    let mut line_no = 1usize;
+    let mut push_line = |desc: &str, qty: f32, unit: &str, amount: f32| {
+        if amount.abs() < 0.005 {
+            return;
+        }
+        lines.push(serde_json::json!({
+            "id": line_no,
+            "description": desc,
+            "invoiced_quantity": (qty * 100.0).round() / 100.0,
+            "unit_code": unit,
+            "line_extension_amount": (amount * 100.0).round() / 100.0
+        }));
+        line_no += 1;
+    };
+
+    push_line("Sheet Panel Materials", cost.total_sheets as f32, "C62", cost.sheets_cost);
+    push_line("Solid Wood / Custom Panels", 1.0, "C62", cost.custom_solid_cost);
+    push_line("Countertop & Backsplash", cost.countertop_meters, "MTR", cost.countertop_cost);
+    push_line("PVC Edge Banding", cost.total_edge_band_meters, "MTR", cost.edge_band_cost);
+    push_line("Hardware & Fittings", 1.0, "SET", cost.hardware_cost);
+    push_line("Imported Appliances / Fixtures", 1.0, "SET", cost.imported_cost);
+    push_line("Workshop Production Labor", 1.0, "HUR", cost.labor_cost);
+    push_line("Site Installation & Delivery", 1.0, "C62", cost.assembly_cost + cost.delivery_cost);
+    push_line("Margin / Commercial Adjustment", 1.0, "C62", cost.profit_amount);
+
+    let doc = serde_json::json!({
+        "ubl_version_id": "2.1",
+        "customization_id": "TR1.2",
+        "profile_id": "TICARIFATURA",
+        "invoice_id": format!("INV-{}-R{}", sanitize_filename_part(&project.code, "PRJ"), project.revision),
+        "issue_date": today_iso(),
+        "invoice_type_code": "SATIS",
+        "document_currency_code": settings.currency,
+        "accounting_supplier_party": {
+            "party_name": settings.company_name,
+            "tax_office": settings.tax_office,
+            "tax_number": settings.tax_number,
+            "phone": settings.phone,
+            "email": settings.email,
+            "address": settings.address
+        },
+        "project_reference": {
+            "project_id": project.id,
+            "project_code": project.code,
+            "project_title": project.title,
+            "revision": project.revision,
+            "account_id": project.account_id
+        },
+        "invoice_lines": lines,
+        "tax_total": {
+            "tax_scheme": "KDV",
+            "tax_percent": cost.vat_rate_pct,
+            "tax_amount": (cost.vat_amount * 100.0).round() / 100.0
+        },
+        "legal_monetary_total": {
+            "line_extension_amount": (cost.net_total * 100.0).round() / 100.0,
+            "tax_exclusive_amount": (cost.net_total * 100.0).round() / 100.0,
+            "tax_inclusive_amount": (cost.grand_total * 100.0).round() / 100.0,
+            "payable_amount": (cost.grand_total * 100.0).round() / 100.0
+        }
+    });
+
+    serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -736,6 +1160,108 @@ mod tests {
         assert_eq!(mod_entries.iter().filter(|n| n.ends_with(".dxf")).count(), cab_cnt);
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn test_diff_revisions_and_low_stock_reorder_alerts() {
+        let rev_a = QuoteRevision {
+            id: "rev_1".into(),
+            project_id: "proj_1".into(),
+            revision_number: 1,
+            grand_total: 42000.0,
+            created_at: "2026-12-01".into(),
+        };
+        let rev_b = QuoteRevision {
+            id: "rev_2".into(),
+            project_id: "proj_1".into(),
+            revision_number: 2,
+            grand_total: 48500.0,
+            created_at: "2026-12-10".into(),
+        };
+        let diff = diff_revisions(&rev_a, &rev_b);
+        assert!(diff.rev_a_label.contains("Rev.1"));
+        assert!(diff.rev_b_label.contains("Rev.2"));
+        assert!((diff.price_delta - 6500.0).abs() < 0.01);
+        assert!(diff.added_count >= 1);
+        assert_eq!(diff.removed_count, 0);
+        assert!(diff.details.len() >= 2);
+
+        let tmp_db = std::env::temp_dir().join(format!("atolye_lowstk_{}.sqlite", gen_id("db")));
+        let mut db = AppDatabase::open(&tmp_db.to_string_lossy()).unwrap();
+        let prj = db.projects[0].clone();
+        let bundle = build_manufacturing_bundle(
+            &prj,
+            &db.materials,
+            &db.bands,
+            &db.hardware,
+            &db.settings,
+            NestingMode::MaxRects,
+        );
+
+        // Force stock shortage on one cataloged material and one cataloged hardware item
+        let used_mat_id = bundle
+            .sheet_usage
+            .iter()
+            .find(|su| db.materials.iter().any(|m| m.id == su.material_id))
+            .expect("used catalog material")
+            .material_id
+            .clone();
+        let used_hw_id = bundle
+            .hardware
+            .iter()
+            .find(|hr| db.hardware.iter().any(|h| h.id == hr.hardware_id))
+            .expect("used catalog hardware")
+            .hardware_id
+            .clone();
+        for m in &mut db.materials {
+            if m.id == used_mat_id {
+                m.stock_qty = 0.0;
+            }
+        }
+        for h in &mut db.hardware {
+            if h.id == used_hw_id {
+                h.stock_qty = 0.0;
+            }
+        }
+
+        let alerts = compute_low_stock_alerts(&bundle, &db.materials, &db.hardware);
+        assert!(alerts.iter().any(|a| a.item_id == used_mat_id && a.deficit_qty > 0.0));
+        assert!(alerts.iter().any(|a| a.item_id == used_hw_id && a.deficit_qty > 0.0));
+
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn test_installer_field_pack_html_and_accounting_ubl_json() {
+        let tmp_db = std::env::temp_dir().join(format!("atolye_field_{}.sqlite", gen_id("db")));
+        let db = AppDatabase::open(&tmp_db.to_string_lossy()).unwrap();
+        let prj = &db.projects[0];
+        let bundle = build_manufacturing_bundle(
+            prj,
+            &db.materials,
+            &db.bands,
+            &db.hardware,
+            &db.settings,
+            NestingMode::MaxRects,
+        );
+
+        let html = build_installer_field_pack_html(prj, &db.materials, &db.hardware);
+        assert!(html.contains("viewport"));
+        assert!(html.contains("localStorage"));
+        assert!(html.contains("type='checkbox'"));
+        assert!(html.contains(&prj.code));
+        assert!(html.contains("resetChecks()"));
+
+        let ubl_str = export_accounting_ubl_json(prj, &bundle.cost, &db.settings);
+        let ubl: serde_json::Value = serde_json::from_str(&ubl_str).expect("valid UBL JSON");
+        assert_eq!(ubl["ubl_version_id"], "2.1");
+        assert_eq!(ubl["customization_id"], "TR1.2");
+        assert_eq!(ubl["tax_total"]["tax_scheme"], "KDV");
+        assert!(ubl["invoice_lines"].as_array().unwrap().len() >= 3);
+        let payable = ubl["legal_monetary_total"]["payable_amount"].as_f64().unwrap() as f32;
+        assert!((payable - bundle.cost.grand_total).abs() < 0.05);
+
         let _ = std::fs::remove_file(&tmp_db);
     }
 }

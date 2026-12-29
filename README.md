@@ -4,20 +4,20 @@
 
 # FurniCAD (`AtolyeCAD Rust Edition`)
 
-[![Version](https://img.shields.io/badge/version-v4.0.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v4.0.0)
+[![Version](https://img.shields.io/badge/version-v5.0.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v5.0.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Roadmap](https://img.shields.io/badge/Roadmap-62%20Features%20%7C%20v3.2%E2%86%92v5.0-0EA5E9.svg)](ROADMAP.md)
+[![Roadmap](https://img.shields.io/badge/Roadmap-54%2F62%20Shipped%20%7C%20v5.0-0EA5E9.svg)](ROADMAP.md)
 [![CI](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml/badge.svg)](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml)
-[![Languages](https://img.shields.io/badge/UI%20%26%20CAM-English%20%7C%20T%C3%BCrk%C3%A7e-0EA5E9.svg)](#live-bilingual-interface-en--tr)
+[![Languages](https://img.shields.io/badge/UI%20%26%20CAM-English%20%7C%20T%C3%BCrk%C3%A7e%20%7C%20JSON%20Packs-0EA5E9.svg)](#live-bilingual-interface-en--tr)
 [![Language](https://img.shields.io/badge/Rust-2021-orange.svg)](https://www.rust-lang.org/)
-[![Renderer](https://img.shields.io/badge/OpenGL-3.3%20(glow)-5586A4.svg)](https://github.com/grovesNL/glow)
+[![Renderer](https://img.shields.io/badge/OpenGL-3.3%20%2B%20Raytracer-5586A4.svg)](https://github.com/grovesNL/glow)
 [![UI](https://img.shields.io/badge/GUI-egui%20%2F%20eframe%200.31-3B82F6.svg)](https://github.com/emilk/egui)
-[![Database](https://img.shields.io/badge/SQLite-3%20(WAL%20%7C%20bundled)-003B57.svg)](https://www.sqlite.org/)
-[![MCP](https://img.shields.io/badge/MCP-20%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-server-ai-agent-integration)
+[![Database](https://img.shields.io/badge/SQLite-3%20(WAL%20%7C%20LAN%20Sync)-003B57.svg)](https://www.sqlite.org/)
+[![MCP](https://img.shields.io/badge/MCP-24%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-server-ai-agent-integration)
 
-**FurniCAD** is an open-source, single-binary **3D/2D Parametric Furniture CAD/CAM, Sheet Nesting, Technical Manufacturing Blueprints, Quoting/BOM, Workshop ERP, and Built-In MCP Server** desktop application written entirely in **pure Rust** for kitchen, wardrobe, and custom cabinetry workshops.
+**FurniCAD** is an open-source, single-binary **3D/2D Parametric Furniture CAD/CAM/BIM, Multi-Project Batch Nesting, CNC Dry-Run Simulator, Offline Studio Raytracer, Technical Manufacturing Blueprints, Quoting/BOM, Workshop ERP, and Built-In 24-Tool MCP Server** desktop application written entirely in **pure Rust** for kitchen, wardrobe, and custom cabinetry workshops.
 
-Zero installers, zero external database servers, and zero runtime dependencies: a single `AtolyeCAD.exe` bundles the OpenGL 3.3 3D engine (with enhanced Studio PBR wood-grain bump, hemisphere IBL, floor contact AO, true 3D Sink/Hob countertop cutouts, curved kerf-bending & 45° waterfall islands, brushed aluminum Gola rails, and LED light channels), offline single-file Interactive Web 3D Quote Viewer (`musteri_3d_sunum.html`) & standards-compliant glTF 2.0 export (`sahne_3d.gltf`), interactive 2D Plan/Elevation CAD + pure-Rust DXF room importer, manufacturer hardware drilling profiles (Blum, Hettich, Samet, Grass), multi-room projects, NKBA work-triangle ergonomics auditor, industrial CNC post-processors (GRBL/Mach3 `.nc`, WoodWOP `.mpr`, Biesse `.cix`, SCM `.xxl`, Felder `.tcn`), 5-face edge drilling, offcut sheet inventory, pure-Rust Vector PDF 1.4 blueprints & Stone Fabricator countertop DXF, embedded SQLite3 ERP with multi-currency FX (TRY/EUR/USD), 3-tier Eco/Std/Premium option quotes & shop-floor barcode station tracker, live **English / Turkish (`EN | TR`)** bilingual switching, an in-app **Natural-Language Design Copilot**, and a **20-tool stdio MCP server** with headless dual-panel PNG visual preview for AI agents.
+Zero installers, zero external database servers, and zero runtime dependencies: a single `AtolyeCAD.exe` bundles the OpenGL 3.3 3D engine + **built-in pure-Rust offline BVH software raytracer** (shadows, GI, Fresnel reflections, ACES tone mapping), self-contained **`.fcad` portable project archives** with FNV-1a checksums, **IFC 2x3 / BIM export**, offline single-file Interactive Web 3D Quote Viewer (`musteri_3d_sunum.html`) & glTF 2.0 export (`sahne_3d.gltf`), interactive 2D Plan/Elevation CAD + pure-Rust DXF room importer, user cabinet template library, safe **parametric JSON macro engine**, manufacturer hardware drilling profiles (Blum, Hettich, Samet, Grass), multi-room projects, NKBA work-triangle ergonomics auditor, **multi-project batch nesting optimizer**, **CNC collision-checked dry-run simulator** + 6 industrial post-processors (`.nc`, `.mpr`, `.cix`, `.xxl`, `.tcn`, DXF), 5-face edge drilling, offcut sheet inventory, pure-Rust Vector PDF 1.4 blueprints, mobile **Installer Field Pack (HTML)**, **UBL-TR 2.1 accounting JSON**, revision diff, low-stock auto-reorder PO alerts, workshop capacity schedule, **LAN shared-folder atomic sync**, live **English / Turkish (`EN | TR`) + external JSON language packs**, an in-app **Natural-Language Design Copilot**, and a **24-tool stdio MCP server** for AI agents.
 
 ---
 
@@ -74,8 +74,8 @@ Switch instantaneously between **English** and **Turkish** at runtime from the t
 
 ![Quote and Cost Analysis in Turkish](docs/screenshots/06-quote-bom.png)
 
-### 10. Built-In 20-Tool Rust MCP Server (AI Agent Integration, Web 3D/glTF & Design Copilot)
-*One-click copyable JSON-RPC 2.0 `stdio` configuration for Claude Desktop, Cursor, and Antigravity directly inside the desktop app, including headless dual-panel 2D/3D PNG visual preview (`capture_viewport_preview`), NKBA ergonomics auditing, Web 3D/glTF 2.0 export (`export_web3d_and_gltf`), and natural-language Design Copilot (`run_design_copilot`).*
+### 10. Built-In 24-Tool Rust MCP Server (AI Agent Integration, Raytracer, Batch Nesting, CNC Dry-Run & BIM)
+*One-click copyable JSON-RPC 2.0 `stdio` configuration for Claude Desktop, Cursor, and Antigravity directly inside the desktop app, including headless dual-panel 2D/3D PNG visual preview (`capture_viewport_preview`), built-in offline studio raytracer (`render_raytrace_studio`), `.fcad`/IFC/Field Pack/UBL-TR export (`export_fcad_and_ifc`), multi-project batch nesting (`run_batch_nesting`), CNC collision dry-run simulation (`simulate_cnc_dry_run`), NKBA ergonomics auditing, Web 3D/glTF 2.0 export, and natural-language Design Copilot.*
 
 ![Built-In MCP Server Window](docs/screenshots/07-mcp-server.png)
 
@@ -117,16 +117,22 @@ Switch instantaneously between **English** and **Turkish** at runtime from the t
    - **Multi-Currency FX (TRY/EUR/USD)** with configurable exchange rates (`fx_eur_try`, `fx_usd_try`) and side-by-side **3-Tier Option Quotes (`Eco | Standard | Premium`)**.
    - **Shop-Floor Barcode / QR Station Tracker:** Scan or enter part barcodes to advance work-in-progress through all 6 stations (`Cutting → Edgebanding → CNC → Assembly → QC → Delivery`) with live SQLite counts.
    - Quotes & revisions, Customers/Suppliers, Cash/Bank/Checks, Inventory + **Offcut Stock**, Purchasing, Personnel, and Work Orders.
-8. **In-App Design Copilot & Built-In 20-Tool Rust MCP Server (`--mcp`):**
+8. **Portable Ecosystem (`.fcad`), IFC/BIM, Offline Raytracer, Parametric Macro Engine & LAN Sync:**
+   - **`.fcad` Portable Project Archives & IFC 2x3 BIM Export:** Single-file checksum-verified project bundles (including materials, hardware, and saved user cabinet templates) plus ISO-10303-21 `.ifc` architectural coordination export.
+   - **User Cabinet Template Library & Safe Parametric Macro Engine:** Save customized cabinets into *"My Saved Templates"* for 1-click reuse, and evaluate formula-driven parametric cabinet macros safely with zero external runtime.
+   - **Built-In Offline Studio Raytracer:** BVH-accelerated pure-Rust software raytracer with shadows, hemisphere GI, Fresnel reflections, and ACES tone mapping outputting studio PNG renders from both GUI and MCP.
+   - **Multi-Project Batch Nesting & CNC Collision-Checked Dry-Run:** Combine sheets across multiple workshop orders to quantify sheet savings, and simulate sheet bounds, spoilboard Z-depth, vacuum/clamp zones, and cycle times before cutting.
+   - **Mobile Installer Field Pack, UBL-TR Accounting, Revision Diff, Auto-Reorder & LAN Sync:** Offline responsive mobile assembly checklist (`localStorage`), UBL-TR 2.1 invoice JSON, revision cost/cabinet diff, low-stock auto-reorder PO button, workshop capacity schedule, external JSON localization packs, and WAL-safe LAN shared-folder sync.
+9. **In-App Design Copilot & Built-In 24-Tool Rust MCP Server (`--mcp`):**
    - Sleek ribbon **Bilingual Design Copilot** bar (`TR | EN`) with quick action chips (`Blum`, `Gola`, `LED`, `Chrome Legs`, `Ergonomics`) and natural-language commands (`135 degree room`, `add waterfall island`, etc.) with undo & save.
-   - Zero external Python/Node runtime required — connect AI agents directly to `AtolyeCAD.exe --mcp` for full headless CAD, dual-panel 2D/3D PNG visual preview (`capture_viewport_preview`), Interactive Web 3D & glTF 2.0 export (`export_web3d_and_gltf`), Design Copilot (`run_design_copilot`), NKBA ergonomics audits, DXF room import, multi-room management, BOM/costing, pure-Rust PDF blueprints, and industrial CNC generation.
+   - Zero external Python/Node runtime required — connect AI agents directly to `AtolyeCAD.exe --mcp` for full headless CAD, studio raytracing (`render_raytrace_studio`), `.fcad`/IFC/Field Pack/UBL-TR export (`export_fcad_and_ifc`), multi-project batch nesting (`run_batch_nesting`), CNC dry-run collision checks (`simulate_cnc_dry_run`), dual-panel 2D/3D PNG visual preview, Web 3D & glTF 2.0 export, NKBA audits, DXF import, BOM/costing, PDF blueprints, and industrial CNC generation.
 
 ---
 
 ## Quick Start
 
 ### Download Prebuilt Windows x64 Binary (Recommended)
-1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v4.0.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v4.0.0).
+1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v5.0.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v5.0.0).
 2. Place it in any folder and double-click — no installation required.
 3. On first launch, a local `atolye-cad-rust.sqlite` database with a sample kitchen project is created automatically alongside the executable. Click **`EN`** or **`TR`** in the top-right header bar at any time to switch languages.
 
@@ -186,7 +192,7 @@ FurniCAD ships with a zero-dependency **Model Context Protocol (MCP) JSON-RPC 2.
 
 > Inside FurniCAD, open **File → MCP Server (AI Integration)...** to copy a ready-to-paste JSON snippet prefilled with your local executable and SQLite paths.
 
-### 20 Available MCP Tools
+### 24 Available MCP Tools
 | Tool | Description |
 | :--- | :--- |
 | `list_projects` | Lists all projects in SQLite with room dimensions and cabinet counts. |
@@ -209,6 +215,10 @@ FurniCAD ships with a zero-dependency **Model Context Protocol (MCP) JSON-RPC 2.
 | `manage_rooms` | Lists rooms, adds new rooms (Kitchen, Wardrobe, Bathroom, Living), or switches the active room in multi-room projects. |
 | `export_web3d_and_gltf` | Exports a self-contained offline Interactive Web 3D HTML viewer (`musteri_3d_sunum.html`) and standards-compliant glTF 2.0 3D scene (`sahne_3d.gltf`). |
 | `run_design_copilot` | Executes bilingual (TR/EN) natural-language Design Copilot commands (angled rooms, bulk hardware, Gola, LED, waterfall/curved styles, auto-layout, ergonomics) with optional SQLite persistence (`apply`). |
+| `export_fcad_and_ifc` | Exports portable `.fcad` project archive, ISO-10303-21 `.ifc` BIM model, mobile Installer Field Pack `.html`, and UBL-TR 2.1 accounting `.json`. |
+| `run_batch_nesting` | Combines parts across multiple projects onto shared sheets, reporting individual vs. batched sheet savings and combined utilization. |
+| `simulate_cnc_dry_run` | Runs CNC collision-checked dry-run simulation across all nested sheets checking sheet bounds, spoilboard Z-depth, clamp zones, and cycle times. |
+| `render_raytrace_studio` | Renders an offline studio-lit PNG image with BVH raytraced shadows, Fresnel reflections, and ACES tone mapping using the pure-Rust raytracer. |
 
 ### 4 Available MCP Resources
 - `furnicad://projects` — JSON summary of all saved FurniCAD projects
