@@ -1,5 +1,6 @@
 use super::{win_choice_button, win_ribbon_group, win_ribbon_separator, WinPalette};
 use crate::core::cabinet_engine::apply_global_style;
+use crate::core::copilot::execute_copilot_command;
 use crate::core::i18n::{is_en, tr};
 use crate::core::material_resolver::{
     apply_tier_style, remap_material_in_design, MaterialStatus, StyleTier,
@@ -228,7 +229,117 @@ pub(super) fn render_top_ribbon(
                     }
                 });
             });
+
+            // ---------------- SLEEK IN-APP DESIGN COPILOT BAR ----------------
+            ui.add_space(4.0);
+            let (div_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().rect_filled(div_rect, 0.0_f32, pal.border_subtle);
+            ui.add_space(4.0);
+
+            let mut run_cmd: Option<String> = None;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(5.0, 3.0);
+                ui.label(
+                    egui::RichText::new(tr("Asistan:", "Copilot:"))
+                        .strong()
+                        .size(11.5)
+                        .color(pal.accent),
+                );
+                let hint = tr(
+                    "135° oda yap, blum uygula, ada ekle...",
+                    "135° room, apply blum, add island...",
+                );
+                let input_w = (ui.available_width() * 0.34).clamp(180.0, 360.0);
+                let te_resp = ui.add(
+                    egui::TextEdit::singleline(&mut st.copilot_input)
+                        .desired_width(input_w)
+                        .hint_text(hint),
+                );
+                let enter_pressed =
+                    te_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let run_btn = egui::Button::new(
+                    egui::RichText::new(tr("Uygula", "Run"))
+                        .size(11.5)
+                        .strong()
+                        .color(pal.text_on_accent),
+                )
+                .fill(pal.accent)
+                .stroke(Stroke::new(1.0_f32, pal.accent))
+                .corner_radius(CornerRadius::same(3))
+                .min_size(Vec2::new(54.0, 22.0));
+                if (ui.add(run_btn).clicked() || enter_pressed)
+                    && !st.copilot_input.trim().is_empty()
+                {
+                    run_cmd = Some(st.copilot_input.trim().to_string());
+                }
+
+                // Quick bilingual action chips
+                for (chip_lbl, chip_cmd) in [
+                    ("Blum", "blum uygula"),
+                    ("Gola", "gola uygula"),
+                    ("LED", "led aç"),
+                    (tr("Krom Ayak", "Chrome Legs"), "krom ayak"),
+                    (tr("Ergonomi", "Ergonomics"), "ergonomi"),
+                ] {
+                    let cbtn = egui::Button::new(
+                        egui::RichText::new(chip_lbl)
+                            .size(11.0)
+                            .color(pal.text_primary),
+                    )
+                    .fill(pal.btn_bg)
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .corner_radius(CornerRadius::same(3))
+                    .min_size(Vec2::new(36.0, 21.0));
+                    if ui.add(cbtn).clicked() {
+                        run_cmd = Some(chip_cmd.to_string());
+                    }
+                }
+
+                if !st.copilot_last_reply.is_empty() {
+                    let reply_preview: String = st.copilot_last_reply.chars().take(72).collect();
+                    let suffix = if st.copilot_last_reply.chars().count() > 72 {
+                        "..."
+                    } else {
+                        ""
+                    };
+                    egui::Frame::new()
+                        .fill(pal.active_bg)
+                        .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                        .corner_radius(CornerRadius::same(3))
+                        .inner_margin(Margin::symmetric(6, 2))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(format!("{}{}", reply_preview, suffix))
+                                    .size(10.5)
+                                    .color(pal.accent),
+                            )
+                            .on_hover_text(&st.copilot_last_reply);
+                        });
+                }
+            });
+
+            if let Some(cmd) = run_cmd {
+                run_copilot_bar_command(st, &cmd, now);
+            }
         });
+}
+
+fn run_copilot_bar_command(st: &mut AppState, cmd: &str, now: f64) {
+    let mats = st.db.materials.clone();
+    let Some(mut design_draft) = st.active_project().map(|p| p.design.clone()) else {
+        return;
+    };
+    let res = execute_copilot_command(cmd, &mut design_draft, &mats);
+    st.copilot_last_reply = res.summary.clone();
+    if res.modified_design {
+        st.push_undo_named(format!("{}: {}", tr("Asistan", "Copilot"), cmd));
+        if let Some(p) = st.active_project_mut() {
+            p.design = design_draft;
+        }
+        st.gen_preview = None;
+        st.save_active_project();
+    }
+    st.notify(res.summary, now);
 }
 
 fn update_style_palette_tier(
@@ -599,6 +710,7 @@ pub(super) fn render_material_reconciliation_drawer(ui: &mut egui::Ui, pal: &Win
                             sale_price: 1950.0,
                             stock_qty: 20.0,
                             min_stock_qty: 5.0,
+                            currency: String::new(),
                         };
                         st.db.upsert_material(&new_mat);
                         st.mark_dirty();

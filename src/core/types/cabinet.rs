@@ -741,6 +741,10 @@ pub struct CabinetModule {
     pub hardware_brand: HardwareBrand,
     #[serde(default)]
     pub led_channel_enabled: bool,
+    #[serde(default)]
+    pub curved_radius_mm: f32,
+    #[serde(default)]
+    pub waterfall_sides: bool,
 }
 
 // ============================================================

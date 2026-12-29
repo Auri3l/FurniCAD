@@ -205,6 +205,9 @@ pub struct AppState {
     pub bulk_leg_style: LegStyle,
     pub bulk_crown_mode: TrimJoinMode,
     pub bulk_light_rail_mode: TrimJoinMode,
+    pub copilot_input: String,
+    pub copilot_last_reply: String,
+    pub barcode_scan_input: String,
     last_undo_coalesce: Option<(String, f64)>,
 }
 
@@ -277,6 +280,9 @@ impl AppState {
             bulk_leg_style: LegStyle::ChromeRound,
             bulk_crown_mode: TrimJoinMode::JoinedRun,
             bulk_light_rail_mode: TrimJoinMode::JoinedRun,
+            copilot_input: String::new(),
+            copilot_last_reply: String::new(),
+            barcode_scan_input: String::new(),
             last_undo_coalesce: None,
         };
         s.ensure_bundle();

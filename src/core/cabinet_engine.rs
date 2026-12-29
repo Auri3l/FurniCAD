@@ -173,6 +173,8 @@ pub fn create_cabinet_from_preset(
         corner_diagonal_front: false,
         hardware_brand: HardwareBrand::Generic,
         led_channel_enabled: false,
+        curved_radius_mm: 0.0,
+        waterfall_sides: false,
     }
 }
 
@@ -2855,6 +2857,171 @@ pub fn generate_cabinet_parts(
         ));
     }
 
+    // 45° Waterfall Island Side Countertop Panels (Full Height to Floor + Miter Bolts BOM)
+    if cab.category == CabinetCategory::Island && cab.waterfall_sides {
+        let lep_t = match cab.left_end_panel {
+            EndPanelMode::None => 0.0,
+            EndPanelMode::GlassSide => 6.0,
+            _ => t,
+        };
+        let rep_t = match cab.right_end_panel {
+            EndPanelMode::None => 0.0,
+            EndPanelMode::GlassSide => 6.0,
+            _ => t,
+        };
+        let wf_ct_t = design_opt
+            .map(|d| d.auto_trim.countertop_thickness)
+            .unwrap_or(38.0)
+            .clamp(20.0, 60.0);
+        let ct_oh = design_opt
+            .map(|d| d.auto_trim.countertop_overhang)
+            .unwrap_or(30.0)
+            .max(0.0);
+        let bar_oh = cab.bar_overhang_mm.max(0.0);
+        let wf_h = (cab.height + wf_ct_t).round();
+        let wf_d = (body_d + ct_oh + bar_oh).round().min(2000.0);
+        let wf_cz = (body_d + ct_oh - bar_oh) * 0.5;
+        let wf_cy = wf_h * 0.5;
+
+        push_part(
+            tr("45° Şelale Yan Tezgah Paneli", "45° Waterfall Countertop Side"),
+            fm_id,
+            fm_nm,
+            t,
+            wf_d,
+            wf_h,
+            1,
+            fgrain,
+            fall,
+            vec![],
+            tr(
+                "Sol yan — yere kadar, üstte 45° gönye tezgah birleşimi",
+                "Left side — full height to floor, 45° miter countertop join",
+            ),
+            vec![],
+        );
+        push_part(
+            tr("45° Şelale Yan Tezgah Paneli", "45° Waterfall Countertop Side"),
+            fm_id,
+            fm_nm,
+            t,
+            wf_d,
+            wf_h,
+            1,
+            fgrain,
+            fall,
+            vec![],
+            tr(
+                "Sağ yan — yere kadar, üstte 45° gönye tezgah birleşimi",
+                "Right side — full height to floor, 45° miter countertop join",
+            ),
+            vec![],
+        );
+        boxes.push(rect_box(
+            wf_ct_t,
+            wf_h,
+            wf_d,
+            -lep_t - wf_ct_t * 0.5,
+            wf_cy,
+            wf_cz,
+            fm_id,
+            Part3DRole::EndPanel,
+        ));
+        boxes.push(rect_box(
+            wf_ct_t,
+            wf_h,
+            wf_d,
+            cab.width + rep_t + wf_ct_t * 0.5,
+            wf_cy,
+            wf_cz,
+            fm_id,
+            Part3DRole::EndPanel,
+        ));
+        add_hw(
+            "hw_selale_gonye_civata",
+            tr("45° Şelale Gönye Birleştirme Cıvatası", "45° Waterfall Miter Bolt"),
+            "adet",
+            8.0,
+            95.0,
+        );
+    }
+
+    // Curved Kerf-Bending Front/Side Panel (parallel 16mm-pitch, 15mm-depth CNC kerf grooves + faceted 3D arc)
+    if cab.curved_radius_mm >= 40.0 {
+        let rad = cab.curved_radius_mm.clamp(40.0, 350.0);
+        let arc_len = std::f32::consts::FRAC_PI_2 * rad;
+        let dev_len = (arc_len + 60.0).round().max(120.0);
+        let cl_est = ((dev_len - fall.left - fall.right).max(20.0) * 10.0).round() / 10.0;
+        let cw_est = ((box_h - fall.top - fall.bottom).max(20.0) * 10.0).round() / 10.0;
+        let kerf_depth = 15.0_f32.min((t - 2.0).max(3.0));
+        let mut kerf_ops = Vec::new();
+        let mut gx = 24.0_f32;
+        let mut ki = 0usize;
+        while gx <= (cl_est - 24.0) {
+            kerf_ops.push(DrillingOperation {
+                id: format!("{}_kerf_{}", cab.id, ki),
+                op_type: DrillingType::Groove,
+                face: DrillingFace::Top,
+                x: gx,
+                y: 4.0,
+                x2: gx,
+                y2: (cw_est - 4.0).max(8.0),
+                diameter: 0.0,
+                width: 3.5,
+                depth: kerf_depth,
+                label: tr("Kerf Büküm Kanalı (16mm)", "Kerf Bending Groove (16mm)").into(),
+            });
+            gx += 16.0;
+            ki += 1;
+        }
+        let kerf_note = if is_en() {
+            format!(
+                "R{:.0}mm kerf bending ({} parallel grooves @ 16mm pitch, {:.0}mm depth)",
+                rad,
+                kerf_ops.len(),
+                kerf_depth
+            )
+        } else {
+            format!(
+                "R{:.0}mm kerf büküm ({} paralel kanal, 16mm ara, {:.0}mm derinlik)",
+                rad,
+                kerf_ops.len(),
+                kerf_depth
+            )
+        };
+        push_part(
+            tr("Kavisli Ön / Yan Panel (Kerf Büküm)", "Curved Panel (Kerf Bending)"),
+            fm_id,
+            fm_nm,
+            t,
+            dev_len,
+            box_h,
+            1,
+            fgrain,
+            fall,
+            kerf_ops,
+            &kerf_note,
+            vec![],
+        );
+
+        // 8 faceted 3D visualization panels sweeping a smooth 90° quarter-circle around the outer front-right corner
+        let segs = 8usize;
+        let r_mid = rad + t * 0.5;
+        let seg_w = (std::f32::consts::FRAC_PI_2 * r_mid / segs as f32) + 2.0;
+        let arc_cx = (cab.width - rad).max(0.0);
+        let arc_cz = (body_d - rad).max(0.0);
+        let arc_cy = cab.plinth_height + box_h * 0.5;
+        for si in 0..segs {
+            let theta = (si as f32 + 0.5) * (std::f32::consts::FRAC_PI_2 / segs as f32);
+            let fx = arc_cx + r_mid * theta.sin();
+            let fz = arc_cz + r_mid * theta.cos();
+            boxes.push(Part3DBox {
+                rot_y_deg: theta.to_degrees(),
+                ..rect_box(seg_w, box_h, t, fx, arc_cy, fz, fm_id, Part3DRole::EndPanel)
+            });
+        }
+    }
+
     // Appliances
     match cab.appliance {
         ApplianceType::Oven => boxes.push(Part3DBox { appliance: ApplianceType::Oven, ..rect_box(inner_w - 4.0, 595.0, 550.0, cab.width * 0.5, cab.plinth_height + 900.0, body_d - 259.0, "app_dark", Part3DRole::Appliance) }),
@@ -3367,13 +3534,13 @@ mod tests {
 
     fn test_materials(include_glass: bool) -> Vec<MaterialItem> {
         let mut mats = vec![
-            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18-BYZ".into(), name: "18mm Parlak Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 28.0, min_stock_qty: 10.0, color: [232, 234, 238, 255], has_grain: false },
-            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18-ANT".into(), name: "18mm Mat Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 16.0, min_stock_qty: 6.0, color: [60, 68, 80, 255], has_grain: false },
-            MaterialItem { id: "mat_arkalik_8".into(), code: "MDF-08-ARK".into(), name: "8mm Beyaz MDFLAM Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 22.0, min_stock_qty: 8.0, color: [217, 220, 226, 255], has_grain: false },
+            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18-BYZ".into(), name: "18mm Parlak Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 28.0, min_stock_qty: 10.0, color: [232, 234, 238, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18-ANT".into(), name: "18mm Mat Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 16.0, min_stock_qty: 6.0, color: [60, 68, 80, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_arkalik_8".into(), code: "MDF-08-ARK".into(), name: "8mm Beyaz MDFLAM Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 22.0, min_stock_qty: 8.0, color: [217, 220, 226, 255], has_grain: false, currency: String::new() },
         ];
         if include_glass {
-            mats.push(MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false });
-            mats.push(MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false });
+            mats.push(MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false, currency: String::new() });
+            mats.push(MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false, currency: String::new() });
         }
         mats
     }
@@ -3815,6 +3982,36 @@ mod tests {
             bc_left.blind_corner_side_right = false;
             let (mut bcl_parts, _, _, _) = generate_cabinet_parts(&bc_left, &mats, &[], 38, None);
             all_parts.append(&mut bcl_parts);
+
+            // Curved kerf-bending base cabinet + 45° waterfall island
+            let mut curved_base = create_cabinet_from_preset(
+                "curved_base_nest",
+                CabinetCategory::Base,
+                0.0,
+                0.0,
+                "mat_beyaz_sunta",
+                "mat_antrasit_mdf",
+                "mat_arkalik_8",
+                "band_antrasit_08",
+            );
+            curved_base.curved_radius_mm = 180.0;
+            let (mut cb_parts, _, _, _) = generate_cabinet_parts(&curved_base, &mats, &[], 39, None);
+            all_parts.append(&mut cb_parts);
+
+            let mut wf_island = create_cabinet_from_preset(
+                "wf_island_nest",
+                CabinetCategory::Island,
+                0.0,
+                0.0,
+                "mat_beyaz_sunta",
+                "mat_antrasit_mdf",
+                "mat_arkalik_8",
+                "band_antrasit_08",
+            );
+            wf_island.waterfall_sides = true;
+            wf_island.curved_radius_mm = 120.0;
+            let (mut wfi_parts, _, _, _) = generate_cabinet_parts(&wf_island, &mats, &[], 40, None);
+            all_parts.append(&mut wfi_parts);
 
             // Verify CutPart local invariants before nesting
             for cp in &all_parts {
@@ -4889,5 +5086,69 @@ mod tests {
             2
         );
         assert!(wrd_hw.iter().any(|h| h.name.contains("LED Trafo")));
+    }
+
+    #[test]
+    fn test_curved_kerf_bending_and_waterfall_island() {
+        let mats = test_materials(true);
+
+        // 1. Curved Kerf-Bending panel (R=160mm -> parallel 16mm-spaced 15mm-deep grooves + 8 faceted 3D boxes)
+        let mut cab = create_cabinet_from_preset(
+            "cab_curved",
+            CabinetCategory::Base,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        cab.curved_radius_mm = 160.0;
+        let (parts, _, boxes, _) = generate_cabinet_parts(&cab, &mats, &[], 0, None);
+        let curved_part = parts
+            .iter()
+            .find(|p| p.name.contains("Kerf"))
+            .expect("curved kerf-bending CutPart must be emitted");
+        let grooves: Vec<&DrillingOperation> = curved_part
+            .ops
+            .iter()
+            .filter(|o| o.op_type == DrillingType::Groove)
+            .collect();
+        assert!(grooves.len() >= 10, "R160mm must emit >= 10 parallel 16mm grooves, got {}", grooves.len());
+        for (idx, g) in grooves.iter().enumerate() {
+            assert!((g.depth - 15.0).abs() < 0.01);
+            assert!(g.x >= 0.0 && g.x <= curved_part.cut_length);
+            assert!(g.x2 >= 0.0 && g.x2 <= curved_part.cut_length);
+            assert!(g.y >= 0.0 && g.y <= curved_part.cut_width);
+            assert!(g.y2 >= 0.0 && g.y2 <= curved_part.cut_width);
+            if idx > 0 {
+                assert!(((g.x - grooves[idx - 1].x) - 16.0).abs() < 0.01);
+            }
+        }
+        let faceted_3d = boxes.iter().filter(|b| b.role == Part3DRole::EndPanel && b.rot_y_deg > 0.1).count();
+        assert_eq!(faceted_3d, 8, "curved panel must emit 8 faceted 3D arc boxes");
+
+        // 2. 45° Waterfall Island
+        let mut isl = create_cabinet_from_preset(
+            "cab_wf_island",
+            CabinetCategory::Island,
+            1200.0,
+            1200.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        isl.waterfall_sides = true;
+        let (iparts, ihw, iboxes, _) = generate_cabinet_parts(&isl, &mats, &[], 1, None);
+        let wf_parts: Vec<&CutPart> = iparts
+            .iter()
+            .filter(|p| p.name.contains("Şelale") || p.name.contains("Waterfall"))
+            .collect();
+        assert_eq!(wf_parts.len(), 2, "waterfall island must emit left & right side panels");
+        assert!(wf_parts.iter().all(|p| p.notes.contains("45°")));
+        assert!(wf_parts.iter().all(|p| p.net_width >= isl.height));
+        assert!(ihw.iter().any(|h| h.hardware_id == "hw_selale_gonye_civata" && (h.quantity - 8.0).abs() < 0.01));
+        assert!(iboxes.iter().filter(|b| b.role == Part3DRole::EndPanel && b.h >= isl.height + 30.0).count() == 2);
     }
 }

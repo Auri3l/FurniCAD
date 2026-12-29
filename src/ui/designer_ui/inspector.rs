@@ -882,6 +882,42 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                             let r = ui.add(egui::DragValue::new(&mut c.depth).range(180.0..=1200.0).speed(10.0).suffix(" mm"));
                             mark_drag!(&r, "cab_depth", tr("Derinlik Düzenlendi", "Depth Edited"), false);
                             ui.end_row();
+                            if matches!(
+                                c.category,
+                                CabinetCategory::Base
+                                    | CabinetCategory::Drawer
+                                    | CabinetCategory::Wall
+                                    | CabinetCategory::Island
+                                    | CabinetCategory::Custom
+                                    | CabinetCategory::Tall
+                                    | CabinetCategory::Bookshelf
+                                    | CabinetCategory::TvUnit
+                                    | CabinetCategory::Vanity
+                                    | CabinetCategory::Hallway
+                            ) {
+                                ui.label(
+                                    egui::RichText::new(tr("Kavisli Yan Radüsü (mm)", "Curved Radius (mm)"))
+                                        .color(pal.text_primary),
+                                );
+                                let r = ui
+                                    .add(
+                                        egui::DragValue::new(&mut c.curved_radius_mm)
+                                            .range(0.0..=350.0)
+                                            .speed(5.0)
+                                            .suffix(" mm"),
+                                    )
+                                    .on_hover_text(tr(
+                                        "40-350mm arası değerlerde CNC 16mm kerf büküm kanallı kavisli yan panel üretilir",
+                                        "Values 40-350mm generate a curved kerf-bending side panel with 16mm CNC grooves",
+                                    ));
+                                mark_drag!(
+                                    &r,
+                                    "cab_curved_rad",
+                                    tr("Kavisli Yan Radüsü Düzenlendi", "Curved Radius Edited"),
+                                    false
+                                );
+                                ui.end_row();
+                            }
                         });
 
                     ui.add_space(6.0);
@@ -1501,6 +1537,24 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                                 mark_drag!(&r, "cab_bar_overhang", tr("Bar Oturma Çıkıntısı Düzenlendi", "Bar Overhang Edited"), false);
                                 ui.end_row();
                             });
+                        ui.add_space(5.0);
+                        if ui
+                            .checkbox(
+                                &mut c.waterfall_sides,
+                                tr("45° Şelale Yan Tezgah", "45° Waterfall Sides"),
+                            )
+                            .on_hover_text(tr(
+                                "Adanın sol ve sağ yanlarına 45° gönye birleşimli şelale tezgah panelleri + gönye cıvata ekler",
+                                "Adds 45° mitered waterfall countertop side panels + miter bolts on both island ends",
+                            ))
+                            .changed()
+                        {
+                            changed = true;
+                            undo_key = Some((
+                                "cab_waterfall_sides",
+                                tr("45° Şelale Yan Tezgah Değiştirildi", "45° Waterfall Sides Toggled"),
+                            ));
+                        }
                         ui.add_space(5.0);
                         ui.label(
                             egui::RichText::new(tr("Ada Yüksekliği (mm):", "Island Height (mm):"))

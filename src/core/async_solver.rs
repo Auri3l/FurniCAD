@@ -181,6 +181,7 @@ mod tests {
                 min_stock_qty: 5.0,
                 color: [232, 234, 238, 255],
                 has_grain: false,
+                currency: String::new(),
             },
             MaterialItem {
                 id: "mat_antrasit_mdf".into(),
@@ -196,6 +197,7 @@ mod tests {
                 min_stock_qty: 5.0,
                 color: [60, 68, 80, 255],
                 has_grain: false,
+                currency: String::new(),
             },
             MaterialItem {
                 id: "mat_arkalik_8".into(),
@@ -211,6 +213,7 @@ mod tests {
                 min_stock_qty: 5.0,
                 color: [217, 220, 226, 255],
                 has_grain: false,
+                currency: String::new(),
             },
         ];
         let bands = vec![EdgeBandItem {
@@ -242,6 +245,8 @@ mod tests {
             default_cnc_bit_dia: 8.0,
             default_trim_margin: 10.0,
             currency: "TL".into(),
+            fx_eur_try: 37.5,
+            fx_usd_try: 35.0,
         };
         (project, mats, bands, hw, settings)
     }

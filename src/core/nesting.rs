@@ -666,6 +666,7 @@ mod tests {
             min_stock_qty: 5.0,
             color: [200, 200, 200, 255],
             has_grain,
+            currency: String::new(),
         }
     }
 

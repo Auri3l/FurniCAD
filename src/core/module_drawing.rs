@@ -4890,6 +4890,7 @@ mod tests {
                 min_stock_qty: 5.0,
                 color: [242, 242, 240, 255],
                 has_grain: false,
+                currency: String::new(),
             },
             MaterialItem {
                 id: "mat_antrasit_mdf".into(),
@@ -4905,6 +4906,7 @@ mod tests {
                 min_stock_qty: 4.0,
                 color: [72, 78, 86, 255],
                 has_grain: true,
+                currency: String::new(),
             },
             MaterialItem {
                 id: "mat_arkalik_8".into(),
@@ -4920,6 +4922,7 @@ mod tests {
                 min_stock_qty: 5.0,
                 color: [245, 245, 245, 255],
                 has_grain: false,
+                currency: String::new(),
             },
         ]
     }

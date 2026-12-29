@@ -442,6 +442,7 @@ fn synthesize_materials_for_pack(
                 min_stock_qty: 1.0,
                 color: snap.color,
                 has_grain: snap.has_grain,
+                currency: String::new(),
             },
         );
     }
@@ -460,6 +461,7 @@ fn synthesize_materials_for_pack(
             min_stock_qty: 1.0,
             color: [235, 235, 235, 255],
             has_grain: part.grain != GrainDirection::None,
+            currency: String::new(),
         });
     }
     map.into_values().collect()

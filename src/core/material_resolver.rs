@@ -429,9 +429,9 @@ mod tests {
             style_palette: ProjectStylePalette::default(),
         };
         let mats = vec![
-            MaterialItem { id: "mat_beyaz_sunta".into(), code: "S1".into(), name: "18mm Beyaz".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1000.0, sale_price: 1200.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [230, 230, 230, 255], has_grain: false },
-            MaterialItem { id: "mat_antrasit_mdf".into(), code: "M1".into(), name: "18mm Antrasit".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2000.0, sale_price: 2400.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [60, 68, 80, 255], has_grain: false },
-            MaterialItem { id: "mat_arkalik_8".into(), code: "A8".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 800.0, sale_price: 1000.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [215, 218, 222, 255], has_grain: false },
+            MaterialItem { id: "mat_beyaz_sunta".into(), code: "S1".into(), name: "18mm Beyaz".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1000.0, sale_price: 1200.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [230, 230, 230, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_antrasit_mdf".into(), code: "M1".into(), name: "18mm Antrasit".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2000.0, sale_price: 2400.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [60, 68, 80, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_arkalik_8".into(), code: "A8".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 800.0, sale_price: 1000.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [215, 218, 222, 255], has_grain: false, currency: String::new() },
         ];
         let bundle = ManufacturingBundle::default();
 
@@ -474,9 +474,9 @@ mod tests {
         };
 
         let initial_mats = vec![
-            MaterialItem { id: "mat_beyaz_sunta".into(), code: "S1".into(), name: "18mm Beyaz".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1000.0, sale_price: 1200.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [230, 230, 230, 255], has_grain: false },
-            MaterialItem { id: "mat_deleted_oak_30".into(), code: "O30".into(), name: "Özel Meşe Panel".into(), category: "masif".into(), thickness: 30.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 5000.0, sale_price: 6500.0, stock_qty: 5.0, min_stock_qty: 1.0, color: [165, 118, 66, 255], has_grain: true },
-            MaterialItem { id: "mat_arkalik_8".into(), code: "A8".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 800.0, sale_price: 1000.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [215, 218, 222, 255], has_grain: false },
+            MaterialItem { id: "mat_beyaz_sunta".into(), code: "S1".into(), name: "18mm Beyaz".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1000.0, sale_price: 1200.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [230, 230, 230, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_deleted_oak_30".into(), code: "O30".into(), name: "Özel Meşe Panel".into(), category: "masif".into(), thickness: 30.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 5000.0, sale_price: 6500.0, stock_qty: 5.0, min_stock_qty: 1.0, color: [165, 118, 66, 255], has_grain: true, currency: String::new() },
+            MaterialItem { id: "mat_arkalik_8".into(), code: "A8".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 800.0, sale_price: 1000.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [215, 218, 222, 255], has_grain: false, currency: String::new() },
         ];
         refresh_material_snapshots(&mut design, &initial_mats);
         assert!(design.material_snapshots.contains_key("mat_deleted_oak_30"));
@@ -495,9 +495,9 @@ mod tests {
             },
         );
         let updated_mats = vec![
-            MaterialItem { id: "mat_beyaz_sunta".into(), code: "S1".into(), name: "18mm Beyaz".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1000.0, sale_price: 1200.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [230, 230, 230, 255], has_grain: false },
-            MaterialItem { id: "mat_arkalik_8".into(), code: "A8".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 800.0, sale_price: 1000.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [215, 218, 222, 255], has_grain: false },
-            MaterialItem { id: "mat_thick_30".into(), code: "T30".into(), name: "30mm Doğal Meşe".into(), category: "masif".into(), thickness: 30.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 6000.0, sale_price: 7500.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [160, 110, 60, 255], has_grain: true },
+            MaterialItem { id: "mat_beyaz_sunta".into(), code: "S1".into(), name: "18mm Beyaz".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1000.0, sale_price: 1200.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [230, 230, 230, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_arkalik_8".into(), code: "A8".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 800.0, sale_price: 1000.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [215, 218, 222, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_thick_30".into(), code: "T30".into(), name: "30mm Doğal Meşe".into(), category: "masif".into(), thickness: 30.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 6000.0, sale_price: 7500.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [160, 110, 60, 255], has_grain: true, currency: String::new() },
         ];
 
         // Refreshing again must preserve the older missing snapshot!

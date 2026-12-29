@@ -229,6 +229,7 @@ mod tests {
             min_stock_qty: 2.0,
             color: [156, 107, 59, 255],
             has_grain: true,
+            currency: String::new(),
         }];
 
         // All 4 presets produce valid cut parts with positive area

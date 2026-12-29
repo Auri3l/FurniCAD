@@ -1,9 +1,11 @@
 use crate::core::cabinet_engine::{
     create_cabinet_from_preset, generate_cabinet_parts, preset_defaults,
 };
+use crate::core::copilot::execute_copilot_command;
 use crate::core::cost_engine::build_manufacturing_bundle;
 use crate::core::dxf_import::parse_dxf_room_plan;
 use crate::core::ergonomics::audit_room_ergonomics;
+use crate::core::gltf_export::export_room_gltf;
 use crate::core::i18n::{current_lang, is_en, set_lang, tr, AppLang, LangGuard};
 use crate::core::kitchen_generator::{
     generate_kitchen_layout, generate_wardrobe_layout, KitchenGeneratorConfig, WardrobeDoorMode,
@@ -23,6 +25,7 @@ use crate::core::room_engine::{
 };
 use crate::core::types::*;
 use crate::core::vector_pdf::export_roughin_pdf;
+use crate::core::web3d_export::export_interactive_web3d_html;
 use crate::db::database::AppDatabase;
 use glam::{Mat4, Vec3};
 use serde_json::{json, Value};
@@ -39,7 +42,7 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 
-/// Returns a localized summary of all 18 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
+/// Returns a localized summary of all 20 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
 pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
     vec![
         (
@@ -166,6 +169,20 @@ pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
             tr(
                 "Çok odalı projelerde odaları listeler, yeni oda ekler veya aktif odayı değiştirir.",
                 "Lists rooms, adds a new room from template, or switches the active room in multi-room projects.",
+            ),
+        ),
+        (
+            "export_web3d_and_gltf",
+            tr(
+                "Tek dosya çevrimdışı İnteraktif 3D Web Teklif HTML (musteri_3d_sunum.html) ve standart glTF 2.0 3D sahne (sahne_3d.gltf) dışa aktarır.",
+                "Exports a self-contained offline Interactive 3D Web Quote HTML (musteri_3d_sunum.html) and standards-compliant glTF 2.0 scene (sahne_3d.gltf).",
+            ),
+        ),
+        (
+            "run_design_copilot",
+            tr(
+                "Doğal dil (TR/EN) Tasarım Asistanı komutlarını çalıştırır (ör. '135 derece oda yap, blum uygula, ada ekle') ve isteğe bağlı SQLite'a kaydeder.",
+                "Executes bilingual (TR/EN) natural-language Design Copilot commands (e.g. '135 degree room, apply blum, add island') and optionally persists to SQLite.",
             ),
         ),
     ]
@@ -531,6 +548,14 @@ impl McpServer {
             }
             "import_dxf_room" => self.tool_import_dxf_room(args),
             "manage_rooms" => self.tool_manage_rooms(args),
+            "export_web3d_and_gltf" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_export_web3d_and_gltf(args)
+            }
+            "run_design_copilot" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_run_design_copilot(args)
+            }
             _ => Err(format!(
                 "{} '{}'. {}: {}",
                 tr("Bilinmeyen araç", "Unknown tool"),
@@ -1982,6 +2007,112 @@ impl McpServer {
             "added_room_index": added_room_idx,
             "room_count": rooms_json.len(),
             "rooms": rooms_json
+        }))
+    }
+
+    fn tool_export_web3d_and_gltf(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let output_dir = req_str(args, "output_dir")?;
+        let format_raw = opt_str(args, "format").unwrap_or("all");
+        let format_norm = normalize_token(format_raw);
+        let want_web3d = matches!(format_norm.as_str(), "all" | "web3d" | "html");
+        let want_gltf = matches!(format_norm.as_str(), "all" | "gltf" | "3d");
+        if !want_web3d && !want_gltf {
+            return Err(format!(
+                "Geçersiz format '{}'. Değerler: all, web3d, gltf.",
+                format_raw
+            ));
+        }
+
+        let out_path = Path::new(output_dir);
+        std::fs::create_dir_all(out_path)
+            .map_err(|e| format!("Çıktı klasörü oluşturulamadı: {}", e))?;
+
+        let mut files: Vec<String> = Vec::new();
+        let mut web3d_bytes: Option<usize> = None;
+        let mut gltf_bytes: Option<usize> = None;
+
+        if want_web3d {
+            let bundle = build_manufacturing_bundle(
+                &prj,
+                &self.db.materials,
+                &self.db.bands,
+                &self.db.hardware,
+                &self.db.settings,
+                NestingMode::MaxRects,
+            );
+            let html = export_interactive_web3d_html(
+                &prj,
+                &self.db.materials,
+                &self.db.hardware,
+                &bundle.cost,
+            );
+            let p = out_path.join("musteri_3d_sunum.html");
+            std::fs::write(&p, &html)
+                .map_err(|e| format!("Web 3D HTML yazılamadı: {}", e))?;
+            web3d_bytes = Some(html.len());
+            files.push(p.to_string_lossy().replace('\\', "/"));
+        }
+
+        if want_gltf {
+            let gltf_str =
+                export_room_gltf(&prj.design, &self.db.materials, &self.db.hardware);
+            let p = out_path.join("sahne_3d.gltf");
+            std::fs::write(&p, &gltf_str)
+                .map_err(|e| format!("glTF 2.0 dosyası yazılamadı: {}", e))?;
+            gltf_bytes = Some(gltf_str.len());
+            files.push(p.to_string_lossy().replace('\\', "/"));
+        }
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "output_dir": out_path.to_string_lossy().replace('\\', "/"),
+            "format": format_norm,
+            "cabinet_count": prj.design.cabinets.len(),
+            "file_count": files.len(),
+            "web3d_bytes": web3d_bytes,
+            "gltf_bytes": gltf_bytes,
+            "files": files
+        }))
+    }
+
+    fn tool_run_design_copilot(&mut self, args: &Value) -> Result<Value, String> {
+        let mut prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let command = req_str(args, "command")?;
+        let apply = opt_bool(args, "apply").unwrap_or(false);
+
+        let mut draft_design = prj.design.clone();
+        let res = execute_copilot_command(command, &mut draft_design, &self.db.materials);
+        let persisted = apply && res.modified_design;
+
+        if persisted {
+            prj.design = draft_design.clone();
+            prj.sync_active_room();
+            let bundle = build_manufacturing_bundle(
+                &prj,
+                &self.db.materials,
+                &self.db.bands,
+                &self.db.hardware,
+                &self.db.settings,
+                NestingMode::MaxRects,
+            );
+            prj.grand_total = bundle.cost.grand_total;
+            prj.updated_at = today_iso();
+            self.db.upsert_project(&prj);
+        }
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "command": command,
+            "handled": res.handled,
+            "modified_design": res.modified_design,
+            "applied": persisted,
+            "summary": res.summary,
+            "actions": res.actions,
+            "wall_count": draft_design.walls.len(),
+            "cabinet_count": draft_design.cabinets.len()
         }))
     }
 }
@@ -3746,7 +3877,7 @@ fn render_dual_viewport_preview_rgba(
 }
 
 // ============================================================
-// MCP Tools JSON Schema Definitions (All 18 Bilingual Tools)
+// MCP Tools JSON Schema Definitions (All 20 Bilingual Tools)
 // ============================================================
 
 fn build_tools_schema() -> Vec<Value> {
@@ -4033,6 +4164,34 @@ fn build_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "export_web3d_and_gltf",
+            "description": "Export a self-contained single-file offline Interactive 3D Web Quote HTML (musteri_3d_sunum.html) and/or a standards-compliant glTF 2.0 3D scene (sahne_3d.gltf) into output_dir. / İnteraktif 3D Web Teklif HTML ve glTF 2.0 sahne dosyalarını dışa aktarır.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
+                    "output_dir": { "type": "string", "description": "Target directory path for exported musteri_3d_sunum.html and sahne_3d.gltf files." },
+                    "format": { "type": "string", "enum": ["all", "web3d", "gltf"], "description": "Output format selection (default: all)." },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
+                }
+            }
+        }),
+        json!({
+            "name": "run_design_copilot",
+            "description": "Execute a bilingual (Turkish/English) natural-language Design Copilot command (e.g. '135 derece oda yap, blum uygula, ada ekle' or 'apply blum, enable led, add waterfall island') with optional SQLite persistence. / Doğal dil Tasarım Asistanı komutunu çalıştırır ve isteğe bağlı kaydeder.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["command"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code." },
+                    "command": { "type": "string", "description": "Natural-language Turkish or English design instruction (supports comma-separated compound clauses)." },
+                    "apply": { "type": "boolean", "description": "If true, persists design modifications to SQLite. Default: false (dry-run preview)." },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
+                }
+            }
+        }),
     ]
 }
 
@@ -4135,14 +4294,14 @@ mod tests {
             .expect("ping response");
         assert_eq!(ping_resp["result"], json!({}));
 
-        // 4. tools/list returns all 18 tools with valid object inputSchema
+        // 4. tools/list returns all 20 tools with valid object inputSchema
         let tools_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .expect("tools/list response");
         let tools = tools_resp["result"]["tools"]
             .as_array()
             .expect("tools array");
-        assert_eq!(tools.len(), 18, "Must expose exactly 18 FurniCAD MCP tools");
+        assert_eq!(tools.len(), 20, "Must expose exactly 20 FurniCAD MCP tools");
 
         let expected_names = [
             "list_projects",
@@ -4163,6 +4322,8 @@ mod tests {
             "audit_ergonomics",
             "import_dxf_room",
             "manage_rooms",
+            "export_web3d_and_gltf",
+            "run_design_copilot",
         ];
         for name in expected_names {
             let t = tools
@@ -4174,7 +4335,7 @@ mod tests {
         }
 
         // 5. Helper config JSON & summary consistency
-        assert_eq!(tool_catalog_summary().len(), 18);
+        assert_eq!(tool_catalog_summary().len(), 20);
         let cfg_str = mcp_client_config_json(
             r"C:\İşler\FurniCAD\atolye-cad-rs\AtolyeCAD.exe",
             Some(r"C:\data\test.sqlite"),
@@ -4678,6 +4839,121 @@ mod tests {
         );
         assert_eq!(r_sw["active_room_idx"].as_u64(), Some(0));
         assert!(r_sw["rooms"][0]["cabinet_count"].as_u64().unwrap_or(0) >= 6);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn test_mcp_v40_web3d_gltf_and_design_copilot() {
+        let (mut srv, db_path) = temp_server("v40");
+
+        let projects = call_tool_ok(&mut srv, 1, "list_projects", json!({}));
+        let project_id = projects["projects"][0]["id"]
+            .as_str()
+            .expect("project_id")
+            .to_string();
+
+        // 1. Tool 19: export_web3d_and_gltf (format = "all")
+        let out_dir = std::env::temp_dir().join(format!("furnicad_v40_3d_{}", gen_id("3d")));
+        let exp = call_tool_ok(
+            &mut srv,
+            2,
+            "export_web3d_and_gltf",
+            json!({
+                "project_id": project_id,
+                "output_dir": out_dir.to_string_lossy(),
+                "format": "all"
+            }),
+        );
+        assert_eq!(exp["file_count"].as_u64(), Some(2));
+        assert!(exp["web3d_bytes"].as_u64().unwrap_or(0) > 2000);
+        assert!(exp["gltf_bytes"].as_u64().unwrap_or(0) > 1000);
+
+        let html_path = out_dir.join("musteri_3d_sunum.html");
+        let gltf_path = out_dir.join("sahne_3d.gltf");
+        let html = std::fs::read_to_string(&html_path).expect("read musteri_3d_sunum.html");
+        assert!(html.contains("<!DOCTYPE html>"));
+        assert!(html.contains("<canvas"));
+        assert!(!html.contains("cdn."));
+
+        let gltf_raw = std::fs::read_to_string(&gltf_path).expect("read sahne_3d.gltf");
+        let gltf_json: Value = serde_json::from_str(&gltf_raw).expect("valid glTF 2.0 JSON");
+        assert_eq!(gltf_json["asset"]["version"], "2.0");
+        assert!(gltf_json["nodes"].as_array().is_some_and(|n| !n.is_empty()));
+        assert!(gltf_json["buffers"][0]["uri"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("data:application/octet-stream;base64,")));
+
+        let _ = std::fs::remove_dir_all(&out_dir);
+
+        // 2. Tool 20: run_design_copilot (dry-run preview then persisted apply)
+        let before_cnt = call_tool_ok(
+            &mut srv,
+            3,
+            "get_project_summary",
+            json!({ "project_id": project_id }),
+        )["cabinet_count"]
+            .as_u64()
+            .unwrap_or(0);
+
+        let cop_dry = call_tool_ok(
+            &mut srv,
+            4,
+            "run_design_copilot",
+            json!({
+                "project_id": project_id,
+                "command": "blum uygula, gola uygula, şelale ada ekle",
+                "apply": false
+            }),
+        );
+        assert_eq!(cop_dry["handled"], true);
+        assert_eq!(cop_dry["modified_design"], true);
+        assert_eq!(cop_dry["applied"], false);
+        assert_eq!(cop_dry["cabinet_count"].as_u64(), Some(before_cnt + 1));
+
+        // Dry run must NOT have modified SQLite
+        let still_cnt = call_tool_ok(
+            &mut srv,
+            5,
+            "get_project_summary",
+            json!({ "project_id": project_id }),
+        )["cabinet_count"]
+            .as_u64()
+            .unwrap_or(0);
+        assert_eq!(still_cnt, before_cnt);
+
+        // Now apply: true -> persists to SQLite!
+        let cop_apply = call_tool_ok(
+            &mut srv,
+            6,
+            "run_design_copilot",
+            json!({
+                "project_id": project_id,
+                "command": "add waterfall island, apply blum, ergonomics",
+                "apply": true,
+                "lang": "en"
+            }),
+        );
+        assert_eq!(cop_apply["handled"], true);
+        assert_eq!(cop_apply["modified_design"], true);
+        assert_eq!(cop_apply["applied"], true);
+        assert!(cop_apply["actions"].as_array().is_some_and(|a| a.len() >= 3));
+
+        let after_summary = call_tool_ok(
+            &mut srv,
+            7,
+            "get_project_summary",
+            json!({ "project_id": project_id }),
+        );
+        assert_eq!(
+            after_summary["cabinet_count"].as_u64(),
+            Some(before_cnt + 1)
+        );
+        assert!(after_summary["cabinets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["hardware_brand"] == "Blum"));
 
         let _ = std::fs::remove_file(db_path);
     }

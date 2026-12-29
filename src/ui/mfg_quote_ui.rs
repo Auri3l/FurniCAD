@@ -3,6 +3,8 @@ use crate::core::cam_export::{
     export_cutlist_csv, export_sheet_dxf, export_sheet_gcode, export_sheet_industrial_program,
     import_cutlist_csv,
 };
+use crate::core::cost_engine::{calculate_tiered_option_quotes, OptionQuoteTier};
+use crate::core::gltf_export::export_room_gltf;
 use crate::core::i18n::{is_en, tr};
 use crate::core::material_resolver::MaterialStatus;
 use crate::core::module_drawing::{
@@ -15,6 +17,7 @@ use crate::core::report_export::{
 use crate::core::room_engine::export_countertop_fabricator_dxf;
 use crate::core::types::*;
 use crate::core::vector_pdf::{export_module_drawings_pdf, export_quote_pdf, export_roughin_pdf};
+use crate::core::web3d_export::export_interactive_web3d_html;
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use std::collections::BTreeMap;
 
@@ -3580,9 +3583,168 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     let mut approve_id: Option<String> = None;
     let mut rev_snap: Option<QuoteRevision> = None;
     let mut export_pdf_req = false;
+    let mut export_web3d_req = false;
+    let mut export_gltf_req = false;
     let mut export_pack_req = false;
 
-    ui.horizontal_top(|ui| {
+    // Cache 3-tier option quotes in egui temp data so UI stays 60+ FPS while always fresh on changes
+    let tiered_quotes: Option<[OptionQuoteTier; 3]> = st.active_project().map(|prj| {
+        let cache_key = (
+            prj.id.clone(),
+            prj.updated_at.clone(),
+            c.grand_total.to_bits(),
+            c.total_parts_count,
+            st.nesting_mode as u8,
+            st.lang.code().to_string(),
+            st.db.settings.currency.clone(),
+            st.db.settings.fx_eur_try.to_bits(),
+            st.db.settings.fx_usd_try.to_bits(),
+        );
+        let mem_id = egui::Id::new("quote_tiered_options_cache_v4");
+        type TierCache = (
+            (String, String, u32, usize, u8, String, String, u32, u32),
+            [OptionQuoteTier; 3],
+        );
+        let cached = ui
+            .ctx()
+            .data_mut(|d| d.get_temp::<TierCache>(mem_id))
+            .and_then(|(k, tiers)| if k == cache_key { Some(tiers) } else { None });
+        if let Some(tiers) = cached {
+            tiers
+        } else {
+            let tiers = calculate_tiered_option_quotes(
+                prj,
+                &st.db.materials,
+                &st.db.bands,
+                &st.db.hardware,
+                &st.db.settings,
+                st.nesting_mode,
+            );
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(mem_id, (cache_key, tiers.clone())));
+            tiers
+        }
+    });
+
+    egui::ScrollArea::vertical()
+        .id_salt("quoting_main_scroll")
+        .show(ui, |ui| {
+            // ---------------- 3-TIER OPTION QUOTES COMPARISON PANEL ----------------
+            if let Some(ref tiers) = tiered_quotes {
+                let dark = ui.visuals().dark_mode;
+                let card_bg = if dark {
+                    Color32::from_rgb(35, 40, 49)
+                } else {
+                    Color32::WHITE
+                };
+                let std_bg = if dark {
+                    Color32::from_rgb(26, 46, 70)
+                } else {
+                    Color32::from_rgb(240, 247, 255)
+                };
+                let muted_col = if dark {
+                    Color32::from_rgb(154, 165, 180)
+                } else {
+                    Color32::from_rgb(90, 101, 119)
+                };
+                let accents = [
+                    if dark { Color32::from_rgb(148, 163, 184) } else { Color32::from_rgb(71, 85, 105) },
+                    if dark { Color32::from_rgb(76, 194, 255) } else { Color32::from_rgb(0, 103, 192) },
+                    if dark { Color32::from_rgb(245, 158, 11) } else { Color32::from_rgb(180, 83, 9) },
+                ];
+                ui.label(
+                    egui::RichText::new(tr(
+                        "Opsiyonlu Teklif Karşılaştırması (Ekonomik | Standart | Premium)",
+                        "Tiered Option Quotes Comparison (Economic | Standard | Premium)",
+                    ))
+                    .strong()
+                    .size(13.0),
+                );
+                ui.add_space(4.0_f32);
+                ui.columns(3, |cols| {
+                    for (idx, tier) in tiers.iter().enumerate() {
+                        let col_ui = &mut cols[idx];
+                        let is_mid = idx == 1;
+                        let accent = accents[idx];
+                        egui::Frame::group(col_ui.style())
+                            .fill(if is_mid { std_bg } else { card_bg })
+                            .stroke(Stroke::new(if is_mid { 1.5_f32 } else { 1.0_f32 }, accent))
+                            .corner_radius(4.0_f32)
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(col_ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.colored_label(
+                                        accent,
+                                        egui::RichText::new(&tier.tier_name).strong().size(13.5),
+                                    );
+                                    if is_mid {
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.colored_label(
+                                                    accent,
+                                                    egui::RichText::new(tr("Önerilen", "Recommended"))
+                                                        .small()
+                                                        .strong(),
+                                                );
+                                            },
+                                        );
+                                    }
+                                });
+                                ui.add_space(3.0_f32);
+                                ui.colored_label(
+                                    muted_col,
+                                    egui::RichText::new(&tier.material_summary).size(11.0),
+                                );
+                                ui.colored_label(
+                                    muted_col,
+                                    egui::RichText::new(format!(
+                                        "{}: {}",
+                                        tr("Tezgah", "Countertop"),
+                                        tier.countertop_summary
+                                    ))
+                                    .size(11.0),
+                                );
+                                ui.colored_label(
+                                    muted_col,
+                                    egui::RichText::new(format!(
+                                        "{}: {}",
+                                        tr("Donanım", "Hardware"),
+                                        tier.hardware_brand.label()
+                                    ))
+                                    .size(11.0),
+                                );
+                                ui.separator();
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{}: {:.2} {}",
+                                        tr("KDV Hariç", "Excl. VAT"),
+                                        tier.subtotal,
+                                        cur
+                                    ))
+                                    .size(11.0)
+                                    .color(muted_col),
+                                );
+                                ui.colored_label(
+                                    accent,
+                                    egui::RichText::new(format!(
+                                        "{:.2} {} ({})",
+                                        tier.total_with_vat,
+                                        cur,
+                                        tr("KDV Dahil", "Incl. VAT")
+                                    ))
+                                    .strong()
+                                    .size(15.5),
+                                );
+                            });
+                    }
+                });
+                ui.add_space(8.0_f32);
+                ui.separator();
+            }
+
+            ui.horizontal_top(|ui| {
         // Left: cost breakdown table
         ui.vertical(|ui| {
             ui.set_min_width(420.0_f32);
@@ -3743,6 +3905,48 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     }
                 });
 
+                ui.add_space(4.0_f32);
+                ui.horizontal_wrapped(|ui| {
+                    let web_btn_bg = if ui.visuals().dark_mode {
+                        Color32::from_rgb(0, 120, 215)
+                    } else {
+                        Color32::from_rgb(0, 103, 192)
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(tr(
+                                    "İnteraktif 3D Web Teklif (HTML)",
+                                    "Interactive 3D Web Quote (HTML)",
+                                ))
+                                .strong()
+                                .color(Color32::WHITE),
+                            )
+                            .fill(web_btn_bg),
+                        )
+                        .on_hover_text(tr(
+                            "Müşterinin tarayıcısında internetsiz açabileceği 3D dönen mutfak & canlı teklif HTML dosyası",
+                            "Self-contained offline HTML5 3D client presentation with orbit, door open slider & live quote",
+                        ))
+                        .clicked()
+                    {
+                        export_web3d_req = true;
+                    }
+                    if ui
+                        .button(tr(
+                            "3D Sahne Dışa Aktar (.gltf)",
+                            "Export 3D Scene (.gltf)",
+                        ))
+                        .on_hover_text(tr(
+                            "Blender, Twinmotion, Unreal ve web görüntüleyiciler için standart glTF 2.0 3D sahne",
+                            "Standards-compliant glTF 2.0 3D scene for Blender, Twinmotion, Unreal, and web viewers",
+                        ))
+                        .clicked()
+                    {
+                        export_gltf_req = true;
+                    }
+                });
+
                 ui.separator();
 
                 let prod_gate_ok = render_material_safety_gate(ui, st, "quote_prod_safety_gate");
@@ -3793,8 +3997,73 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         });
     });
 
+    if !st.db.revisions.is_empty() {
+        ui.separator();
+        ui.strong(tr("Teklif Revizyon Geçmişi", "Quote Revision History"));
+        for r in &st.db.revisions {
+            ui.label(format!(
+                "Rev.{} — {:.2} {} ({})",
+                r.revision_number, r.grand_total, cur, r.created_at
+            ));
+        }
+    }
+        });
+
     if export_pack_req {
         trigger_workshop_pack_export(st, now);
+    }
+    if export_web3d_req {
+        if let Some(p) = st.active_project().cloned() {
+            let def_name = format!("{}_3d_sunum.html", p.code.to_lowercase());
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("HTML", &["html", "htm"])
+                .save_file()
+            {
+                let html = export_interactive_web3d_html(
+                    &p,
+                    &st.db.materials,
+                    &st.db.hardware,
+                    &st.bundle.cost,
+                );
+                let ok = std::fs::write(&path, html).is_ok();
+                st.notify(
+                    if ok {
+                        tr(
+                            "İnteraktif 3D Web Teklif (HTML) kaydedildi.",
+                            "Interactive 3D Web Quote (HTML) saved.",
+                        )
+                    } else {
+                        tr("3D Web HTML yazılamadı.", "Failed to write 3D Web HTML.")
+                    },
+                    now,
+                );
+            }
+        }
+    }
+    if export_gltf_req {
+        if let Some(p) = st.active_project().cloned() {
+            let def_name = format!("{}_3d_sahne.gltf", p.code.to_lowercase());
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("glTF 2.0", &["gltf"])
+                .save_file()
+            {
+                let gltf_json = export_room_gltf(&p.design, &st.db.materials, &st.db.hardware);
+                let ok = std::fs::write(&path, gltf_json).is_ok();
+                st.notify(
+                    if ok {
+                        tr(
+                            "3D Sahne (.gltf 2.0) dışa aktarıldı.",
+                            "3D Scene (.gltf 2.0) exported.",
+                        )
+                    } else {
+                        tr("glTF dosyası yazılamadı.", "Failed to write glTF file.")
+                    },
+                    now,
+                );
+            }
+        }
     }
     if export_pdf_req {
         if let Some(p) = st.active_project() {
@@ -3859,17 +4128,6 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                 }
             };
             st.notify(msg, now);
-        }
-    }
-
-    if !st.db.revisions.is_empty() {
-        ui.separator();
-        ui.strong(tr("Teklif Revizyon Geçmişi", "Quote Revision History"));
-        for r in &st.db.revisions {
-            ui.label(format!(
-                "Rev.{} — {:.2} {} ({})",
-                r.revision_number, r.grand_total, cur, r.created_at
-            ));
         }
     }
 }

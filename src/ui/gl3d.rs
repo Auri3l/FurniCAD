@@ -373,24 +373,35 @@ void main() {
         return;
     }
 
-    // Studio Render mode (u_mode == 2): procedural materials + 3-pt lighting + Fresnel + AO + ACES
+    // Studio Render mode (u_mode == 2): enhanced PBR + micro-bump wood + marble vein roughness + hemisphere IBL + contact AO + ACES
     vec3 albedo = v_col.rgb;
     float roughness = clamp(v_mat.x, 0.06, 0.95);
     float metallic = clamp(v_mat.y, 0.0, 1.0);
     float pat = v_mat.z;
 
     if (pat > 0.5 && pat < 1.5) {
-        // Procedural wood grain
+        // Procedural wood grain + micro-bump normal perturbation & subtle roughness variation
         float coord = (abs(n.y) > 0.6) ? (v_world.x * 1.4 + v_world.z * 0.15) : (v_world.x * 1.3 + v_world.z * 1.3);
-        float w1 = sin((coord * 28.0 + sin(v_world.y * 5.0 + coord * 4.0) * 0.9));
+        float phase = coord * 28.0 + sin(v_world.y * 5.0 + coord * 4.0) * 0.9;
+        float w1 = sin(phase);
         float w2 = sin(coord * 72.0 + v_world.y * 3.0) * 0.4;
         float g = (w1 * 0.65 + w2 * 0.35) * 0.075;
         albedo = clamp(albedo * (1.0 + g) + vec3(g * 0.08, g * 0.03, -g * 0.05), 0.0, 1.0);
+        // Micro-bump derivative perpendicular to grain fibers
+        float dg = cos(phase) * 0.65 + cos(coord * 72.0 + v_world.y * 3.0) * 0.55;
+        vec3 ref_axis = (abs(n.y) > 0.6) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+        vec3 tangent = normalize(cross(ref_axis, n));
+        n = normalize(n + tangent * (dg * 0.048));
+        roughness = clamp(roughness - g * 0.38, 0.14, 0.88);
     } else if (pat >= 1.5 && pat < 2.5) {
-        // Procedural quartz/marble countertop veining
+        // Procedural quartz/marble countertop veining with roughness contrast (polished stone vs. matte mineral vein)
         float u = v_world.x * 2.2 + v_world.z * 1.7 + v_world.y * 0.8;
-        float vein = pow(abs(sin(u * 3.8 + sin(u * 8.5) * 0.7)), 14.0);
-        albedo = mix(albedo, albedo * 0.78, vein * 0.55);
+        float vein_wave = sin(u * 3.8 + sin(u * 8.5) * 0.7);
+        float vein = pow(abs(vein_wave), 14.0);
+        float fine_vein = pow(abs(sin(u * 9.2 - sin(u * 4.1) * 1.1)), 22.0) * 0.45;
+        float vein_mask = clamp(vein + fine_vein, 0.0, 1.0);
+        albedo = mix(albedo, albedo * 0.76, vein_mask * 0.58);
+        roughness = clamp(mix(max(roughness - 0.05, 0.08), min(roughness + 0.28, 0.68), vein_mask * 0.82), 0.07, 0.85);
     } else if (pat >= 2.5 && pat < 3.5) {
         // Procedural 60x60cm porcelain floor tile grid
         vec2 tcoord = v_world.xz / 0.60;
@@ -408,7 +419,7 @@ void main() {
     float albedo_luma = dot(albedo, vec3(0.299, 0.587, 0.114));
     vec3 eff_albedo = albedo * mix(1.0, 0.85, smoothstep(0.74, 0.97, albedo_luma));
 
-    // 3-point studio lighting (warm key, cool window fill, subtle rim)
+    // 3-point studio lighting (warm key, cool window fill, subtle architectural rim)
     vec3 L_fill = normalize(vec3(-0.70, 0.48, 0.25));
     vec3 L_rim = normalize(vec3(0.05, 0.55, -0.85));
 
@@ -416,26 +427,34 @@ void main() {
     float fill_d = max(dot(n, L_fill), 0.0);
     float rim_d = max(dot(n, L_rim), 0.0);
 
-    vec3 key_col = vec3(1.04, 0.98, 0.90) * key_d * 0.74;
-    vec3 fill_col = vec3(0.76, 0.86, 1.02) * fill_d * 0.34;
-    vec3 rim_col = vec3(0.95, 0.97, 1.00) * rim_d * 0.20;
-    vec3 interior_bounce = vec3(0.96, 0.97, 1.00) * max(dot(n, V), 0.0) * 0.18;
-    vec3 hemi = mix(vec3(0.32, 0.31, 0.29), vec3(0.46, 0.49, 0.54), n.y * 0.5 + 0.5);
+    vec3 key_col = vec3(1.05, 0.98, 0.89) * key_d * 0.74;
+    vec3 fill_col = vec3(0.75, 0.86, 1.03) * fill_d * 0.34;
+    vec3 rim_col = vec3(0.96, 0.97, 1.00) * rim_d * 0.20;
+    vec3 interior_bounce = vec3(0.96, 0.97, 1.00) * max(dot(n, V), 0.0) * 0.16;
 
-    // PBR-inspired Blinn-Phong specular + Fresnel + subtle metal environment bounce
-    float shininess = mix(128.0, 12.0, roughness * roughness);
+    // Warm sky / cool floor hemisphere IBL bounce for architectural depth
+    float hemi_t = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 cool_floor_ibl = vec3(0.27, 0.31, 0.37);
+    vec3 warm_sky_ibl = vec3(0.52, 0.49, 0.45);
+    vec3 hemi = mix(cool_floor_ibl, warm_sky_ibl, hemi_t);
+
+    // PBR-inspired specular + Fresnel + reflected warm-sky/cool-floor IBL bounce
+    float shininess = mix(148.0, 12.0, roughness * roughness);
     vec3 H = normalize(L + V);
     float spec_term = pow(max(dot(n, H), 0.0), shininess);
-    float spec_str = mix(0.04, 0.88, metallic) * (1.0 - roughness * 0.65);
+    float spec_str = mix(0.05, 0.90, metallic) * (1.0 - roughness * 0.65);
     vec3 spec_tint = mix(vec3(1.0, 0.98, 0.94), eff_albedo, metallic);
-    vec3 spec = spec_tint * spec_term * spec_str * 1.10;
+    vec3 spec = spec_tint * spec_term * spec_str * 1.12;
 
-    float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0) * (0.12 + 0.35 * metallic) * (1.0 - roughness * 0.6);
-    vec3 fres_col = mix(vec3(0.85, 0.90, 0.98), eff_albedo, metallic) * fres;
-    vec3 env_metal = mix(vec3(0.40, 0.44, 0.50), vec3(0.84, 0.88, 0.94), n.y * 0.5 + 0.5) * metallic * 0.36;
+    vec3 R = reflect(-V, n);
+    float r_t = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 ibl_refl = mix(vec3(0.32, 0.37, 0.45), vec3(0.98, 0.93, 0.86), r_t);
+    float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0) * (0.12 + 0.36 * metallic) * (1.0 - roughness * 0.62);
+    vec3 fres_col = mix(ibl_refl, eff_albedo, metallic) * fres;
+    vec3 env_metal = ibl_refl * metallic * (0.38 * (1.0 - roughness * 0.45));
 
-    // Soft floor-contact & ceiling-cove AO
-    float ao_floor = mix(0.78, 1.0, smoothstep(0.0, 0.18, v_world.y));
+    // Soft height-based floor-contact AO (grounds base cabinets & plinths) + ceiling-cove AO
+    float ao_floor = mix(0.70, 1.0, smoothstep(0.0, 0.14, v_world.y));
     float ao_ceil = mix(0.86, 1.0, smoothstep(u_room_h, u_room_h - 0.20, v_world.y));
     float ao = ao_floor * ao_ceil;
 

@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 // ERP & Database Records
 // ============================================================
 
+fn default_fx_eur() -> f32 {
+    37.5
+}
+
+fn default_fx_usd() -> f32 {
+    35.0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WorkshopSettings {
     pub company_name: String,
@@ -23,6 +31,10 @@ pub struct WorkshopSettings {
     pub default_cnc_bit_dia: f32,
     pub default_trim_margin: f32,
     pub currency: String,
+    #[serde(default = "default_fx_eur")]
+    pub fx_eur_try: f32,
+    #[serde(default = "default_fx_usd")]
+    pub fx_usd_try: f32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -40,6 +52,8 @@ pub struct MaterialItem {
     pub min_stock_qty: f32,
     pub color: [u8; 4],
     pub has_grain: bool,
+    #[serde(default)]
+    pub currency: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -67,6 +81,63 @@ pub struct HardwareItem {
     pub sale_price: f32,
     pub stock_qty: f32,
     pub min_stock_qty: f32,
+    #[serde(default)]
+    pub currency: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PartTrackStage {
+    #[default]
+    Queued,
+    Cut,
+    EdgeBanded,
+    CncMachined,
+    Assembled,
+    Shipped,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl PartTrackStage {
+    pub const ALL: [PartTrackStage; 6] = [
+        Self::Queued,
+        Self::Cut,
+        Self::EdgeBanded,
+        Self::CncMachined,
+        Self::Assembled,
+        Self::Shipped,
+    ];
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Queued => Self::Cut,
+            Self::Cut => Self::EdgeBanded,
+            Self::EdgeBanded => Self::CncMachined,
+            Self::CncMachined => Self::Assembled,
+            Self::Assembled => Self::Shipped,
+            Self::Shipped => Self::Shipped,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Queued => tr("Sırada", "Queued"),
+            Self::Cut => tr("Kesildi", "Cut"),
+            Self::EdgeBanded => tr("Bantlandı", "Edge Banded"),
+            Self::CncMachined => tr("CNC İşlendi", "CNC Machined"),
+            Self::Assembled => tr("Montajlandı", "Assembled"),
+            Self::Shipped => tr("Sevk Edildi", "Shipped"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PartTrackRecord {
+    pub part_code: String,
+    pub project_id: String,
+    pub module_name: String,
+    pub part_name: String,
+    pub stage: PartTrackStage,
+    pub updated_at: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

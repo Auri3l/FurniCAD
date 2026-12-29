@@ -192,44 +192,231 @@ pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         tr("Teslim", "Delivered"),
     ];
     let mut upd_wo = None;
-    egui::Grid::new("wo_grid")
-        .striped(true)
-        .spacing([14.0, 5.0])
+    let mut advance_code: Option<String> = None;
+    let mut delete_track_code: Option<String> = None;
+
+    egui::ScrollArea::vertical()
+        .id_salt("dashboard_main_scroll")
         .show(ui, |ui| {
-            for h in [
-                tr("Kod", "Code"),
-                tr("Proje", "Project"),
-                tr("Aşama", "Stage"),
-                tr("Termin", "Due Date"),
-                tr("Not", "Notes"),
-            ] {
-                ui.strong(h);
-            }
-            ui.end_row();
-            for wo in &st.db.work_orders {
-                ui.label(&wo.project_code);
-                ui.label(&wo.project_title);
-                let mut stg = wo.stage;
-                egui::ComboBox::from_id_salt(format!("wo_{}", wo.id))
-                    .selected_text(stages.get(stg as usize).copied().unwrap_or(stages[0]))
-                    .show_ui(ui, |ui| {
-                        for (i, s) in stages.iter().enumerate() {
-                            if ui.selectable_value(&mut stg, i as i32, *s).changed() {
-                                let mut c = wo.clone();
-                                c.stage = stg;
-                                upd_wo = Some(c);
-                            }
+            egui::Grid::new("wo_grid")
+                .striped(true)
+                .spacing([14.0, 5.0])
+                .show(ui, |ui| {
+                    for h in [
+                        tr("Kod", "Code"),
+                        tr("Proje", "Project"),
+                        tr("Aşama", "Stage"),
+                        tr("Termin", "Due Date"),
+                        tr("Not", "Notes"),
+                    ] {
+                        ui.strong(h);
+                    }
+                    ui.end_row();
+                    for wo in &st.db.work_orders {
+                        ui.label(&wo.project_code);
+                        ui.label(&wo.project_title);
+                        let mut stg = wo.stage;
+                        egui::ComboBox::from_id_salt(format!("wo_{}", wo.id))
+                            .selected_text(stages.get(stg as usize).copied().unwrap_or(stages[0]))
+                            .show_ui(ui, |ui| {
+                                for (i, s) in stages.iter().enumerate() {
+                                    if ui.selectable_value(&mut stg, i as i32, *s).changed() {
+                                        let mut c = wo.clone();
+                                        c.stage = stg;
+                                        upd_wo = Some(c);
+                                    }
+                                }
+                            });
+                        ui.label(&wo.due_date);
+                        ui.label(&wo.notes);
+                        ui.end_row();
+                    }
+                });
+
+            ui.separator();
+            ui.strong(tr(
+                "Atölye Barkod / İstasyon Takibi",
+                "Shop-Floor Barcode Tracking",
+            ));
+            ui.add_space(4.0_f32);
+
+            // Live station count summary pills across all 6 PartTrackStage stages
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::new(6.0, 4.0);
+                for stg in PartTrackStage::ALL {
+                    let cnt = st
+                        .db
+                        .part_tracks
+                        .iter()
+                        .filter(|r| r.stage == stg)
+                        .count();
+                    let pill_col = match stg {
+                        PartTrackStage::Queued => muted,
+                        PartTrackStage::Cut => amber,
+                        PartTrackStage::EdgeBanded => blue,
+                        PartTrackStage::CncMachined => Color32::from_rgb(139, 92, 246),
+                        PartTrackStage::Assembled => Color32::from_rgb(14, 165, 233),
+                        PartTrackStage::Shipped => green,
+                    };
+                    egui::Frame::group(ui.style())
+                        .fill(card_bg)
+                        .stroke(egui::Stroke::new(1.0_f32, if cnt > 0 { pill_col } else { card_brd }))
+                        .corner_radius(3.0_f32)
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(stg.label()).size(11.5).color(muted));
+                                ui.colored_label(
+                                    pill_col,
+                                    egui::RichText::new(format!("{}", cnt)).strong().size(13.0),
+                                );
+                            });
+                        });
+                }
+            });
+
+            ui.add_space(6.0_f32);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("Barkod / Parça Kodu:", "Barcode / Part Code:"));
+                let te_resp = ui.add(
+                    egui::TextEdit::singleline(&mut st.barcode_scan_input)
+                        .desired_width(220.0_f32)
+                        .hint_text(tr(
+                            "Ör: P-001 (Enter ile ilerlet)...",
+                            "e.g. P-001 (Enter to advance)...",
+                        )),
+                );
+                let enter_hit =
+                    te_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if (ui
+                    .button(
+                        egui::RichText::new(tr("İstasyon İlerlet →", "Advance Station →")).strong(),
+                    )
+                    .clicked()
+                    || enter_hit)
+                    && !st.barcode_scan_input.trim().is_empty()
+                {
+                    advance_code = Some(st.barcode_scan_input.trim().to_string());
+                    st.barcode_scan_input.clear();
+                    te_resp.request_focus();
+                }
+            });
+
+            ui.add_space(6.0_f32);
+            if st.db.part_tracks.is_empty() {
+                ui.colored_label(
+                    muted,
+                    tr(
+                        "Henüz okutulan parça barkodu yok. Yukarıya parça kodu yazıp Enter'a basarak istasyon akışını başlatabilirsiniz.",
+                        "No scanned parts yet. Enter or scan a part code above and press Enter to start station tracking.",
+                    ),
+                );
+            } else {
+                let mut recent: Vec<PartTrackRecord> = st.db.part_tracks.clone();
+                recent.sort_by(|a, b| {
+                    b.updated_at
+                        .cmp(&a.updated_at)
+                        .then_with(|| a.part_code.cmp(&b.part_code))
+                });
+                egui::Grid::new("part_tracks_grid")
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        for h in [
+                            tr("Barkod / Kod", "Barcode / Code"),
+                            tr("Modül", "Module"),
+                            tr("Parça", "Part"),
+                            tr("İstasyon", "Station"),
+                            tr("Son İşlem", "Updated"),
+                            tr("İşlem", "Action"),
+                        ] {
+                            ui.strong(h);
+                        }
+                        ui.end_row();
+                        for rec in recent.iter().take(25) {
+                            let stg_col = match rec.stage {
+                                PartTrackStage::Queued => muted,
+                                PartTrackStage::Cut => amber,
+                                PartTrackStage::EdgeBanded => blue,
+                                PartTrackStage::CncMachined => Color32::from_rgb(139, 92, 246),
+                                PartTrackStage::Assembled => Color32::from_rgb(14, 165, 233),
+                                PartTrackStage::Shipped => green,
+                            };
+                            ui.monospace(&rec.part_code);
+                            ui.label(if rec.module_name.is_empty() {
+                                "—"
+                            } else {
+                                &rec.module_name
+                            });
+                            ui.label(if rec.part_name.is_empty() {
+                                "—"
+                            } else {
+                                &rec.part_name
+                            });
+                            ui.colored_label(
+                                stg_col,
+                                egui::RichText::new(rec.stage.label()).strong(),
+                            );
+                            ui.colored_label(muted, &rec.updated_at);
+                            ui.horizontal(|ui| {
+                                if rec.stage != PartTrackStage::Shipped
+                                    && ui
+                                        .small_button("→")
+                                        .on_hover_text(tr(
+                                            "Sonraki istasyona geçir",
+                                            "Advance to next station",
+                                        ))
+                                        .clicked()
+                                {
+                                    advance_code = Some(rec.part_code.clone());
+                                }
+                                if ui
+                                    .small_button("×")
+                                    .on_hover_text(tr("Kaydı sil", "Delete record"))
+                                    .clicked()
+                                {
+                                    delete_track_code = Some(rec.part_code.clone());
+                                }
+                            });
+                            ui.end_row();
                         }
                     });
-                ui.label(&wo.due_date);
-                ui.label(&wo.notes);
-                ui.end_row();
             }
         });
+
     if let Some(w) = upd_wo {
         st.db.upsert_work_order(&w);
         st.notify(
             tr("İş emri aşaması güncellendi.", "Work order stage updated."),
+            now,
+        );
+    }
+    if let Some(code) = advance_code {
+        let proj_id = st
+            .active_project()
+            .map(|p| p.id.clone())
+            .unwrap_or_default();
+        let (mod_name, part_name) = st
+            .bundle
+            .parts
+            .iter()
+            .find(|p| p.code.eq_ignore_ascii_case(&code))
+            .map(|p| (p.module_name.clone(), p.name.clone()))
+            .unwrap_or_default();
+        let rec = st
+            .db
+            .advance_part_barcode(&code, &proj_id, &mod_name, &part_name);
+        let msg = if is_en() {
+            format!("Barcode {} -> {}", rec.part_code, rec.stage.label())
+        } else {
+            format!("Barkod {} -> {}", rec.part_code, rec.stage.label())
+        };
+        st.notify(msg, now);
+    }
+    if let Some(code) = delete_track_code {
+        st.db.delete_part_track(&code);
+        st.notify(
+            tr("Barkod takip kaydı silindi.", "Barcode tracking record deleted."),
             now,
         );
     }
@@ -771,6 +958,44 @@ pub fn render_settings(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             ui.label(tr("Plaka Kenar Trim (mm):", "Sheet Trim Margin (mm):"));
             changed |= ui
                 .add(egui::DragValue::new(&mut s.default_trim_margin).range(0.0..=40.0))
+                .changed();
+            ui.end_row();
+            ui.label(tr("Para Birimi:", "Currency:"));
+            egui::ComboBox::from_id_salt("set_currency_combo")
+                .selected_text(s.currency.as_str())
+                .show_ui(ui, |ui| {
+                    for code in ["TRY", "EUR", "USD"] {
+                        if ui
+                            .selectable_label(s.currency == code, code)
+                            .clicked()
+                            && s.currency != code
+                        {
+                            s.currency = code.to_string();
+                            changed = true;
+                        }
+                    }
+                });
+            ui.end_row();
+            ui.label(tr("EUR / TRY Kuru:", "EUR / TRY Rate:"));
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut s.fx_eur_try)
+                        .range(1.0..=500.0)
+                        .speed(0.1)
+                        .fixed_decimals(2)
+                        .suffix(" ₺"),
+                )
+                .changed();
+            ui.end_row();
+            ui.label(tr("USD / TRY Kuru:", "USD / TRY Rate:"));
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut s.fx_usd_try)
+                        .range(1.0..=500.0)
+                        .speed(0.1)
+                        .fixed_decimals(2)
+                        .suffix(" ₺"),
+                )
                 .changed();
             ui.end_row();
         });

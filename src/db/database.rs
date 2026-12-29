@@ -28,6 +28,7 @@ pub struct AppDatabase {
     pub emp_logs: Vec<EmployeeLog>,
     pub work_orders: Vec<WorkOrder>,
     pub offcuts: Vec<OffcutItem>,
+    pub part_tracks: Vec<PartTrackRecord>,
 }
 
 const PRAGMA_INIT: &str = r#"
@@ -88,6 +89,7 @@ impl AppDatabase {
             emp_logs: vec![],
             work_orders: vec![],
             offcuts: vec![],
+            part_tracks: vec![],
         };
         db.run_migrations()?;
         db.load_all();
@@ -183,15 +185,15 @@ impl AppDatabase {
 
     fn ensure_catalog_defaults(&mut self) {
         let glass_mats = [
-            MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false },
-            MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false },
+            MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false, currency: String::new() },
         ];
         let missing_mats: Vec<MaterialItem> = glass_mats
             .into_iter()
             .filter(|m| !self.materials.iter().any(|x| x.id == m.id))
             .collect();
 
-        let glass_hw = HardwareItem { id: "hw_cam_raf_tutucu".into(), code: "CMR-06".into(), name: "Cam Raf Tutucu Pimi".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 10.0, sale_price: 18.0, stock_qty: 200.0, min_stock_qty: 50.0 };
+        let glass_hw = HardwareItem { id: "hw_cam_raf_tutucu".into(), code: "CMR-06".into(), name: "Cam Raf Tutucu Pimi".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 10.0, sale_price: 18.0, stock_qty: 200.0, min_stock_qty: 50.0, currency: String::new() };
         let missing_hw = !self.hardware.iter().any(|x| x.id == glass_hw.id);
 
         if missing_mats.is_empty() && !missing_hw {
@@ -285,6 +287,7 @@ impl AppDatabase {
         self.emp_logs = self.get_all("emp_logs");
         self.work_orders = self.get_all("work_orders");
         self.offcuts = self.get_all("offcuts");
+        self.part_tracks = self.get_all("part_tracks");
     }
 
     pub fn seed_defaults(&mut self) {
@@ -292,14 +295,14 @@ impl AppDatabase {
         let settings = default_settings();
 
         let mats = vec![
-            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18-BYZ".into(), name: "18mm Parlak Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 28.0, min_stock_qty: 10.0, color: [232, 234, 238, 255], has_grain: false },
-            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18-ANT".into(), name: "18mm Mat Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 16.0, min_stock_qty: 6.0, color: [60, 68, 80, 255], has_grain: false },
-            MaterialItem { id: "mat_mese_mdf".into(), code: "MDF-18-MSE".into(), name: "18mm Doğal Meşe MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2250.0, sale_price: 2700.0, stock_qty: 12.0, min_stock_qty: 5.0, color: [184, 139, 88, 255], has_grain: true },
-            MaterialItem { id: "mat_arkalik_8".into(), code: "MDF-08-ARK".into(), name: "8mm Beyaz MDFLAM Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 22.0, min_stock_qty: 8.0, color: [217, 220, 226, 255], has_grain: false },
-            MaterialItem { id: "mat_masif_mese".into(), code: "MSF-36-MSE".into(), name: "36mm Masif Meşe Lamine Panel".into(), category: "masif".into(), thickness: 36.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 8900.0, sale_price: 11200.0, stock_qty: 5.0, min_stock_qty: 2.0, color: [156, 107, 59, 255], has_grain: true },
-            MaterialItem { id: "mat_kontrplak_18".into(), code: "KNT-18-HUS".into(), name: "18mm Huş Kontrplak (Marin)".into(), category: "kontrplak".into(), thickness: 18.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 2650.0, sale_price: 3200.0, stock_qty: 9.0, min_stock_qty: 4.0, color: [213, 178, 131, 255], has_grain: true },
-            MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false },
-            MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false },
+            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18-BYZ".into(), name: "18mm Parlak Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 28.0, min_stock_qty: 10.0, color: [232, 234, 238, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18-ANT".into(), name: "18mm Mat Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 16.0, min_stock_qty: 6.0, color: [60, 68, 80, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_mese_mdf".into(), code: "MDF-18-MSE".into(), name: "18mm Doğal Meşe MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2250.0, sale_price: 2700.0, stock_qty: 12.0, min_stock_qty: 5.0, color: [184, 139, 88, 255], has_grain: true, currency: String::new() },
+            MaterialItem { id: "mat_arkalik_8".into(), code: "MDF-08-ARK".into(), name: "8mm Beyaz MDFLAM Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 22.0, min_stock_qty: 8.0, color: [217, 220, 226, 255], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_masif_mese".into(), code: "MSF-36-MSE".into(), name: "36mm Masif Meşe Lamine Panel".into(), category: "masif".into(), thickness: 36.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 8900.0, sale_price: 11200.0, stock_qty: 5.0, min_stock_qty: 2.0, color: [156, 107, 59, 255], has_grain: true, currency: String::new() },
+            MaterialItem { id: "mat_kontrplak_18".into(), code: "KNT-18-HUS".into(), name: "18mm Huş Kontrplak (Marin)".into(), category: "kontrplak".into(), thickness: 18.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 2650.0, sale_price: 3200.0, stock_qty: 9.0, min_stock_qty: 4.0, color: [213, 178, 131, 255], has_grain: true, currency: String::new() },
+            MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false, currency: String::new() },
         ];
 
         let bands = vec![
@@ -309,15 +312,15 @@ impl AppDatabase {
         ];
 
         let hws = vec![
-            HardwareItem { id: "hw_mentese_frenli".into(), code: "MNT-35".into(), name: "Frenli Tas Menteşe (Ø35)".into(), category: "mentese".into(), unit: "adet".into(), purchase_price: 48.0, sale_price: 80.0, stock_qty: 240.0, min_stock_qty: 60.0 },
-            HardwareItem { id: "hw_mentese_kose_165".into(), code: "MNT-165".into(), name: "Köşe / Katlanır Menteşe (165°)".into(), category: "mentese".into(), unit: "adet".into(), purchase_price: 72.0, sale_price: 110.0, stock_qty: 40.0, min_stock_qty: 12.0 },
-            HardwareItem { id: "hw_tandem_ray".into(), code: "RAY-50".into(), name: "Frenli Gizli Tandem Ray".into(), category: "ray".into(), unit: "takim".into(), purchase_price: 410.0, sale_price: 620.0, stock_qty: 45.0, min_stock_qty: 15.0 },
-            HardwareItem { id: "hw_minifix".into(), code: "MNF-15".into(), name: "Minifix Bağlantı Takımı".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 6.5, sale_price: 12.0, stock_qty: 1200.0, min_stock_qty: 300.0 },
-            HardwareItem { id: "hw_kavela".into(), code: "KVL-08".into(), name: "Ahşap Kavela (8×35mm)".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 1.2, sale_price: 2.5, stock_qty: 2500.0, min_stock_qty: 500.0 },
-            HardwareItem { id: "hw_raf_pimi".into(), code: "RFP-05".into(), name: "Metal Raf Pimi (Ø5mm)".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 2.0, sale_price: 4.0, stock_qty: 800.0, min_stock_qty: 200.0 },
-            HardwareItem { id: "hw_cam_raf_tutucu".into(), code: "CMR-06".into(), name: "Cam Raf Tutucu Pimi".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 10.0, sale_price: 18.0, stock_qty: 200.0, min_stock_qty: 50.0 },
-            HardwareItem { id: "hw_kulp_160".into(), code: "KLP-160".into(), name: "Mat Siyah Profil Kulp (160mm)".into(), category: "kulp".into(), unit: "adet".into(), purchase_price: 65.0, sale_price: 110.0, stock_qty: 90.0, min_stock_qty: 25.0 },
-            HardwareItem { id: "hw_baza_ayagi".into(), code: "AYK-10".into(), name: "Ayarlı Baza Ayağı (10cm)".into(), category: "ayak".into(), unit: "adet".into(), purchase_price: 14.0, sale_price: 25.0, stock_qty: 300.0, min_stock_qty: 80.0 },
+            HardwareItem { id: "hw_mentese_frenli".into(), code: "MNT-35".into(), name: "Frenli Tas Menteşe (Ø35)".into(), category: "mentese".into(), unit: "adet".into(), purchase_price: 48.0, sale_price: 80.0, stock_qty: 240.0, min_stock_qty: 60.0, currency: String::new() },
+            HardwareItem { id: "hw_mentese_kose_165".into(), code: "MNT-165".into(), name: "Köşe / Katlanır Menteşe (165°)".into(), category: "mentese".into(), unit: "adet".into(), purchase_price: 72.0, sale_price: 110.0, stock_qty: 40.0, min_stock_qty: 12.0, currency: String::new() },
+            HardwareItem { id: "hw_tandem_ray".into(), code: "RAY-50".into(), name: "Frenli Gizli Tandem Ray".into(), category: "ray".into(), unit: "takim".into(), purchase_price: 410.0, sale_price: 620.0, stock_qty: 45.0, min_stock_qty: 15.0, currency: String::new() },
+            HardwareItem { id: "hw_minifix".into(), code: "MNF-15".into(), name: "Minifix Bağlantı Takımı".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 6.5, sale_price: 12.0, stock_qty: 1200.0, min_stock_qty: 300.0, currency: String::new() },
+            HardwareItem { id: "hw_kavela".into(), code: "KVL-08".into(), name: "Ahşap Kavela (8×35mm)".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 1.2, sale_price: 2.5, stock_qty: 2500.0, min_stock_qty: 500.0, currency: String::new() },
+            HardwareItem { id: "hw_raf_pimi".into(), code: "RFP-05".into(), name: "Metal Raf Pimi (Ø5mm)".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 2.0, sale_price: 4.0, stock_qty: 800.0, min_stock_qty: 200.0, currency: String::new() },
+            HardwareItem { id: "hw_cam_raf_tutucu".into(), code: "CMR-06".into(), name: "Cam Raf Tutucu Pimi".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 10.0, sale_price: 18.0, stock_qty: 200.0, min_stock_qty: 50.0, currency: String::new() },
+            HardwareItem { id: "hw_kulp_160".into(), code: "KLP-160".into(), name: "Mat Siyah Profil Kulp (160mm)".into(), category: "kulp".into(), unit: "adet".into(), purchase_price: 65.0, sale_price: 110.0, stock_qty: 90.0, min_stock_qty: 25.0, currency: String::new() },
+            HardwareItem { id: "hw_baza_ayagi".into(), code: "AYK-10".into(), name: "Ayarlı Baza Ayağı (10cm)".into(), category: "ayak".into(), unit: "adet".into(), purchase_price: 14.0, sale_price: 25.0, stock_qty: 300.0, min_stock_qty: 80.0, currency: String::new() },
         ];
 
         let tools = vec![
@@ -490,6 +493,73 @@ impl AppDatabase {
             true
         } else {
             false
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn upsert_part_track(&mut self, rec: &PartTrackRecord) {
+        if self.put_checked("part_tracks", &rec.part_code, rec).is_ok() {
+            upsert_sorted(&mut self.part_tracks, rec.clone(), |x| &x.part_code);
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn advance_part_barcode(
+        &mut self,
+        part_code: &str,
+        project_id: &str,
+        module_name: &str,
+        part_name: &str,
+    ) -> PartTrackRecord {
+        let code = part_code.trim().to_string();
+        let now = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+        let mut rec = if let Some(existing) = self
+            .part_tracks
+            .iter()
+            .find(|r| r.part_code.eq_ignore_ascii_case(&code))
+            .cloned()
+        {
+            let mut upd = existing;
+            upd.stage = upd.stage.next();
+            upd.updated_at = now;
+            if upd.project_id.is_empty() && !project_id.is_empty() {
+                upd.project_id = project_id.to_string();
+            }
+            if upd.module_name.is_empty() && !module_name.is_empty() {
+                upd.module_name = module_name.to_string();
+            }
+            if upd.part_name.is_empty() && !part_name.is_empty() {
+                upd.part_name = part_name.to_string();
+            }
+            upd
+        } else {
+            PartTrackRecord {
+                part_code: code,
+                project_id: project_id.to_string(),
+                module_name: module_name.to_string(),
+                part_name: part_name.to_string(),
+                stage: PartTrackStage::Queued.next(),
+                updated_at: now,
+            }
+        };
+        if !rec.part_code.is_empty() {
+            self.upsert_part_track(&rec);
+        } else {
+            rec.stage = PartTrackStage::Queued;
+        }
+        rec
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn delete_part_track(&mut self, part_code: &str) {
+        if self
+            .exec_checked(
+                "DELETE FROM kv_json WHERE table_name=?1 AND id=?2",
+                params!["part_tracks", part_code],
+            )
+            .is_ok()
+        {
+            self.part_tracks.retain(|x| x.part_code != part_code);
         }
     }
 
@@ -839,6 +909,8 @@ pub fn default_settings() -> WorkshopSettings {
         default_cnc_bit_dia: 8.0,
         default_trim_margin: 10.0,
         currency: "TRY".into(),
+        fx_eur_try: 37.5,
+        fx_usd_try: 35.0,
     }
 }
 
@@ -1240,6 +1312,67 @@ mod tests {
             assert!(db2.offcuts[0].used);
             assert!((db2.offcuts[0].length_mm - 1200.0).abs() < 0.01);
             assert!((db2.offcuts[0].width_mm - 750.0).abs() < 0.01);
+        }
+
+        cleanup_sqlite_files(&path);
+    }
+
+    #[test]
+    fn test_db_shop_floor_part_barcode_tracking() {
+        let path = temp_db_path("part_tracks");
+        let path_str = path.to_string_lossy().to_string();
+
+        {
+            let mut db = AppDatabase::open(&path_str).expect("open barcode db");
+            assert!(db.part_tracks.is_empty());
+
+            // Verify all 6 shop-floor stages and bilingual labels
+            assert_eq!(PartTrackStage::ALL.len(), 6);
+            for st in PartTrackStage::ALL {
+                assert!(!st.label().is_empty());
+            }
+
+            // Pre-seed a queued record and step through every station
+            let rec = PartTrackRecord {
+                part_code: "M1-P1".into(),
+                project_id: "proj_demo_1".into(),
+                module_name: "Evye Alt Dolabı".into(),
+                part_name: "Sol Yan".into(),
+                stage: PartTrackStage::Queued,
+                updated_at: "2026-12-29 10:00".into(),
+            };
+            db.upsert_part_track(&rec);
+            assert_eq!(db.part_tracks.len(), 1);
+            assert_eq!(db.part_tracks[0].stage, PartTrackStage::Queued);
+
+            let r1 = db.advance_part_barcode("M1-P1", "proj_demo_1", "", "");
+            assert_eq!(r1.stage, PartTrackStage::Cut);
+            let r2 = db.advance_part_barcode("M1-P1", "proj_demo_1", "", "");
+            assert_eq!(r2.stage, PartTrackStage::EdgeBanded);
+            let r3 = db.advance_part_barcode("M1-P1", "proj_demo_1", "", "");
+            assert_eq!(r3.stage, PartTrackStage::CncMachined);
+            let r4 = db.advance_part_barcode("M1-P1", "proj_demo_1", "", "");
+            assert_eq!(r4.stage, PartTrackStage::Assembled);
+            let r5 = db.advance_part_barcode("M1-P1", "proj_demo_1", "", "");
+            assert_eq!(r5.stage, PartTrackStage::Shipped);
+            let r6 = db.advance_part_barcode("M1-P1", "proj_demo_1", "", "");
+            assert_eq!(r6.stage, PartTrackStage::Shipped);
+
+            // Brand new barcode scan starts directly at Cut
+            let fresh = db.advance_part_barcode("M2-P4", "proj_demo_1", "Çekmece", "Kapak");
+            assert_eq!(fresh.stage, PartTrackStage::Cut);
+            assert_eq!(db.part_tracks.len(), 2);
+
+            db.delete_part_track("M2-P4");
+            assert_eq!(db.part_tracks.len(), 1);
+        }
+
+        // Reopen from disk and confirm SQLite persistence
+        {
+            let db2 = AppDatabase::open(&path_str).expect("reopen barcode db");
+            assert_eq!(db2.part_tracks.len(), 1);
+            assert_eq!(db2.part_tracks[0].part_code, "M1-P1");
+            assert_eq!(db2.part_tracks[0].stage, PartTrackStage::Shipped);
         }
 
         cleanup_sqlite_files(&path);

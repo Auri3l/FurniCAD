@@ -15,3 +15,6 @@ pub mod vector_pdf;
 pub mod hardware_profiles;
 pub mod dxf_import;
 pub mod ergonomics;
+pub mod web3d_export;
+pub mod gltf_export;
+pub mod copilot;
