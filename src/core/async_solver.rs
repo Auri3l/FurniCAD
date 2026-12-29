@@ -154,6 +154,8 @@ mod tests {
             status: "taslak".into(),
             revision: 1,
             design,
+            rooms: Vec::new(),
+            active_room_idx: 0,
             profit_margin_pct: 30.0,
             vat_rate_pct: 20.0,
             labor_cost: 0.0,

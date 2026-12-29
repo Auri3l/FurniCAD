@@ -3,6 +3,7 @@ use super::{
     win_group_box, win_tab_button, WinPalette,
 };
 use crate::core::cabinet_engine::convert_cabinet_category;
+use crate::core::hardware_profiles::profile_for;
 use crate::core::i18n::{is_en, tr};
 use crate::core::material_resolver::effective_tier_style;
 use crate::core::room_engine::{
@@ -2050,6 +2051,27 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                             mark_drag!(&r, "cab_board_thick", tr("Gövde Kalınlığı Düzenlendi", "Board Thickness Edited"), false);
                             ui.end_row();
                         });
+                    ui.add_space(5.0);
+                    if ui
+                        .checkbox(
+                            &mut c.led_channel_enabled,
+                            tr(
+                                "LED Alüminyum Kanal (16x8 CNC)",
+                                "LED Aluminum Channel (16x8 CNC)",
+                            ),
+                        )
+                        .on_hover_text(tr(
+                            "Alt tabla veya iç yanlara 16×8 mm CNC LED kanalı açar; alüminyum profil, sıcak LED şerit ve trafo BOM'a eklenir.",
+                            "Mills a 16×8 mm CNC LED channel into bottom or wardrobe side panels; adds aluminum channel, warm LED strip & driver to BOM.",
+                        ))
+                        .changed()
+                    {
+                        changed = true;
+                        undo_key = Some((
+                            "cab_led_channel",
+                            tr("LED Kanalı Değiştirildi", "LED Channel Toggled"),
+                        ));
+                    }
                 });
             }
             _ => {
@@ -2320,6 +2342,52 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                 ui.add_space(6.0);
 
                 win_group_box(ui, pal, tr("CNC & Donanım", "CNC & Hardware"), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(tr("Hırdavat Markası", "Hardware Brand"))
+                                .size(11.0)
+                                .strong()
+                                .color(pal.text_primary),
+                        );
+                        egui::ComboBox::from_id_salt("ins_hw_brand")
+                            .width(ui.available_width().min(165.0))
+                            .selected_text(c.hardware_brand.label())
+                            .show_ui(ui, |ui| {
+                                for brand in HardwareBrand::ALL {
+                                    if ui
+                                        .selectable_value(
+                                            &mut c.hardware_brand,
+                                            brand,
+                                            brand.label(),
+                                        )
+                                        .changed()
+                                    {
+                                        changed = true;
+                                        undo_key = Some((
+                                            "cab_hw_brand",
+                                            tr(
+                                                "Hırdavat Markası Düzenlendi",
+                                                "Hardware Brand Edited",
+                                            ),
+                                        ));
+                                    }
+                                }
+                            });
+                    });
+                    let hp = profile_for(c.hardware_brand);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Ø35mm {:.1}mm · {:.0}/{:.1}mm · {} {:.1}mm",
+                            hp.hinge_cup_setback_mm,
+                            hp.hinge_screw_spacing_mm,
+                            hp.hinge_screw_offset_mm,
+                            tr("Ray boşluğu", "Slide clr."),
+                            hp.slide_clearance_per_side_mm
+                        ))
+                        .size(10.0)
+                        .color(pal.text_muted),
+                    );
+                    ui.add_space(4.0);
                     if ui
                         .checkbox(
                             &mut c.auto_notch,

@@ -4,7 +4,7 @@
 
 # FurniCAD (`AtolyeCAD Rust Edition`)
 
-[![Sürüm](https://img.shields.io/badge/version-v3.3.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.3.0)
+[![Sürüm](https://img.shields.io/badge/version-v3.4.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.4.0)
 [![Lisans: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Yol Haritası](https://img.shields.io/badge/Yol%20Haritas%C4%B1-62%20%C3%96zellik%20%7C%20v3.2%E2%86%92v5.0-0EA5E9.svg)](ROADMAP.md)
 [![CI](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml/badge.svg)](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml)
@@ -13,11 +13,11 @@
 [![Renderer](https://img.shields.io/badge/OpenGL-3.3%20(glow)-5586A4.svg)](https://github.com/grovesNL/glow)
 [![UI](https://img.shields.io/badge/GUI-egui%20%2F%20eframe%200.31-3B82F6.svg)](https://github.com/emilk/egui)
 [![Veritabanı](https://img.shields.io/badge/SQLite-3%20(WAL%20%7C%20bundled)-003B57.svg)](https://www.sqlite.org/)
-[![MCP](https://img.shields.io/badge/MCP-14%20Ara%C3%A7%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-sunucusu-ai-ajan-entegrasyonu)
+[![MCP](https://img.shields.io/badge/MCP-18%20Ara%C3%A7%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-sunucusu-ai-ajan-entegrasyonu)
 
 **FurniCAD**, mobilya ve mutfak/gardırop atölyeleri için tamamen **saf Rust** ile geliştirilmiş açık kaynaklı, tek dosya (standalone) çalışan **3D/2D Parametrik CAD/CAM, Plaka Nesting, Teknik İmalat Resmi, Maliyet/Teklif (BOM), Atölye ERP ve Dahili MCP Sunucusu** masaüstü uygulamasıdır.
 
-Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı gerektirmez: tek bir `AtolyeCAD.exe` dosyası içinde OpenGL 3.3 3D motoru, 2D Plan/Cephe çizim motoru, endüstriyel CNC post-işlemcileri (GRBL/Mach3 `.nc`, WoodWOP `.mpr`, Biesse `.cix`, SCM `.xxl`, Felder `.tcn`), 5 yüzeyli delik motoru, fire/artık plaka stoğu, saf Rust Vektör PDF 1.4 teknik resimleri & tesisat aplikasyon paftaları, gömülü SQLite3 ERP veritabanı, canlı **Türkçe / İngilizce (`TR | EN`)** dil desteği ve AI ajanları için 14 araçlı MCP sunucusu yer alır.
+Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı gerektirmez: tek bir `AtolyeCAD.exe` dosyası içinde OpenGL 3.3 3D motoru (gerçek 3D Evye/Ocak tezgah boşlukları, fırçalanmış alüminyum Gola profilleri ve LED kanalları ile), 2D Plan/Cephe çizim motoru + saf Rust DXF oda planı içe aktarıcı, üretici hırdavat delik profilleri (Blum, Hettich, Samet, Grass), çok odalı proje yönetimi, NKBA iş üçgeni ergonomi denetçisi, endüstriyel CNC post-işlemcileri (GRBL/Mach3 `.nc`, WoodWOP `.mpr`, Biesse `.cix`, SCM `.xxl`, Felder `.tcn`), 5 yüzeyli delik motoru, fire/artık plaka stoğu, saf Rust Vektör PDF 1.4 teknik resimleri & Tezgah Mermerci DXF çıktısı, gömülü SQLite3 ERP veritabanı, canlı **Türkçe / İngilizce (`TR | EN`)** dil desteği ve AI ajanları için headless PNG görsel önizlemeli **18 araçlı MCP sunucusu** yer alır.
 
 ---
 
@@ -59,8 +59,8 @@ Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı ge
 
 ![Teklif ve Maliyet Analizi Ekranı](docs/screenshots/06-quote-bom.png)
 
-### 7. Dahili 14 Araçlı Rust MCP Sunucusu (AI Ajan Entegrasyonu)
-*Claude Desktop, Cursor ve Antigravity gibi AI ajanları için tek tıkla kopyalanabilir JSON-RPC 2.0 `stdio` yapılandırması ve 14 canlı CAD/CAM/BOM aracı.*
+### 7. Dahili 18 Araçlı Rust MCP Sunucusu (AI Ajan Entegrasyonu & PNG Görsel Önizleme)
+*Claude Desktop, Cursor ve Antigravity gibi AI ajanları için tek tıkla kopyalanabilir JSON-RPC 2.0 `stdio` yapılandırması, headless 2D/3D PNG görsel önizleme (`capture_viewport_preview`), NKBA ergonomi denetimi ve 18 canlı CAD/CAM/BOM aracı.*
 
 ![Dahili MCP Sunucusu Penceresi](docs/screenshots/07-mcp-server.png)
 
@@ -85,13 +85,16 @@ Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı ge
    - **2D Plan:** Pencere (Window) & Kesişim (Crossing) çoklu seçim, çoklu sürükleme, kenardan boyutlandırma tutamakları ve canlı mesafe/boşluk kılavuzları.
    - **2D Cephe:** 3D + Sağ Denetçi ile canlı senkron seçim, 3 kademeli otomatik CAD ölçü zinciri, kapak açılış yönü çizgileri ve kolon kertme (`KERTME`) rozeti.
    - **3D Araçlar:** Doğrudan raycast seçim/taşıma (`Shift` ile Y kotu), eksen kısıtlı **3D Transform Gizmo**, **İç Röntgen (`X`)**, katı çarpışma kilidi, sağ tık **Interchangeable** anlık modül dönüşümü ve 4 görüntüleme modu (*Tel Kafes, CAD, Tam 3D, Stüdyo Render + PNG dışa aktarım*).
-3. **45°–175° Serbest Açılı Odalar & Parametrik Köşe Modülleri:**
-   - I / L / U / 45° Pahlı oda şablonları ve `45°–175°` aralığında özel duvar köşe açısı tanımlama.
+3. **45°–175° Serbest Açılı Odalar, DXF Kat Planı İçe Aktarım & Çok Odalı Projeler:**
+   - I / L / U / 45° Pahlı oda şablonları, `45°–175°` özel duvar köşe açısı düzenleme ve saf Rust **AutoCAD DXF Oda Planı İçe Aktarıcı** (`LINE`/`LWPOLYLINE`/`POLYLINE`, otomatik birim ölçekleme).
+   - **Çok Odalı Proje Hiyerarşisi:** Mutfak, Gardırop, Banyo ve TV Ünitesi odalarını tek müşteri projesi altında yönetin; üst çubuktaki oda seçici (`+ Oda`) ile anında geçiş yapın.
    - İç duvar köşelerini otomatik algılama, 90° ve açılı (`120°`, `135°` vb.) L-Köşe ve çapraz ön kapaklı köşe modüllerini manyetik hizalama.
-4. **Gerçek Dünya Mutfak & Gardırop Standartları + Otomatik Yerleşim:**
-   - Buzdolabı nişi + arka havalandırma bacalı üst dolap, ankastre fırın boy dolabı, bulaşık makinesi nişi, önden ahşaplı + 2 kayıtlı davlumbaz, tek üst datum hizalaması, baza/ayak/taç/tezgah standartları.
-   - Su/gider, doğalgaz borusu/vana, elektrik prizi, pencere/kapı, kolon/kiriş ve kombi kurallarına uyan **Otomatik Mutfak/Gardırop Yerleşimi** ve onay öncesi canlı **hayalet (ghost) önizleme**.
-   - **3 Kademeli Yüzey Stilleri** (*Tüm Mutfak / Alt / Üst / Boy*), görsel renk kartelaları, **Malzeme Uzlaştırma Çekmecesi** ve **Adlandırılmış Geri Al / İleri Al Geçmişi**.
+4. **Üretici Hırdavat Profilleri, Gerçek Gola & LED Kanalları, 3D Tezgah Kesimleri & NKBA Denetçisi:**
+   - **Blum, Hettich, Samet, Grass & Genel** JSON hırdavat profilleri ile markaya özel CNC menteşe tası ekseni, vida aralığı, ray boşluğu ve marka BOM dökümü.
+   - **Gerçek Gömme Gola & CNC LED Kanalları:** 28mm kapak/üst çekmece Gola düşümü + fırçalanmış alüminyum 3D profil + profil/tapa BOM; CNC `16×8mm` LED kanalı + sıcak ışık 3D önizleme + şerit/trafo BOM.
+   - **Gerçek 3D Evye/Ocak Tezgah Kesimleri & Tezgah Mermerci DXF:** 4 şeritli gerçek 3D tezgah kesim açıklığı, gömme çelik evye/cam ocak ve AutoCAD R12 Mermerci DXF (`TEZGAH_DIS`, `EVYE_KESIM`, `OCAK_KESIM`, `BATARYA_DELIK`, `OLCU`).
+   - **Canlı NKBA İş Üçgeni & Ergonomi Denetçisi:** Evye–Ocak–Buzdolabı üçgen çevresi/kenarları, bulaşık makinesi mesafesi, davlumbaz yüksekliği ve koridor genişliği için anlık `0–100` puanlama.
+   - Tesisata duyarlı **Otomatik Mutfak/Gardırop Yerleşimi** (hayalet önizlemeli), **3 Kademeli Yüzey Stilleri**, **Malzeme Uzlaştırma Çekmecesi** ve **Adlandırılmış Geri Al / İleri Al Geçmişi**.
 5. **Modül Bazlı 4 Görünüşlü Teknik İmalat Resimleri, Tesisat Aplikasyon & Saf Rust PDF 1.4:**
    - Her modül için Ön Görünüş, Yan Kesit A-A, Üst Kesit B-B, İzometrik Montaj & Parça No balonları, ISO/TS teknik antet ve 4 kenar PVC kenar bandı tablosu.
    - Şantiye öncesi **Tesisat Ön Hazırlık (Rough-In) Aplikasyon Paftası** (duvar bazlı su, gider, elektrik, doğalgaz ve davlumbaz baca koordinatları).
@@ -104,15 +107,15 @@ Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı ge
 7. **Teklif, Maliyet Analizi (BOM) & Gömülü Atölye ERP (SQLite):**
    - Özel 2D→3D parça CAD (radyus/pah), otomatik kolon/kiriş kertme, tezgah/taç/süpürgelik metrajı.
    - Teklif/revizyon, cari hesaplar, kasa/çek, stok + **Fire Plaka Stoğu**, satın alma, personel ve iş emri takibi.
-8. **Dahili 14 Araçlı Rust MCP Sunucusu (`--mcp`):**
-   - Harici Python/Node servisi olmadan doğrudan `AtolyeCAD.exe --mcp` üzerinden AI ajanlarına tam tasarım, dil seçimi, sağlık denetimi, BOM, endüstriyel CNC, saf Rust PDF tesisat aplikasyon ve teknik resim otomasyonu sunar.
+8. **Dahili 18 Araçlı Rust MCP Sunucusu (`--mcp`):**
+   - Harici Python/Node servisi olmadan doğrudan `AtolyeCAD.exe --mcp` üzerinden AI ajanlarına tam tasarım, headless 2D/3D PNG görsel önizleme (`capture_viewport_preview`), NKBA ergonomi denetimi, DXF oda içe aktarım, çoklu oda yönetimi, dil seçimi, BOM, endüstriyel CNC, saf Rust PDF ve teknik resim otomasyonu sunar.
 
 ---
 
 ## Hızlı Başlangıç
 
 ### Hazır Windows x64 Sürümünü İndirin (Önerilen)
-1. [GitHub Releases (`v3.3.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.3.0) sayfasından **`AtolyeCAD.exe`** dosyasını indirin.
+1. [GitHub Releases (`v3.4.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.4.0) sayfasından **`AtolyeCAD.exe`** dosyasını indirin.
 2. Herhangi bir klasöre koyup çift tıklayın — kurulum gerekmez.
 3. İlk açılışta çalıştırılan klasörde örnek mutfak projesiyle birlikte yerel `atolye-cad-rust.sqlite` veritabanı otomatik oluşturulur. Üst sağdaki **`EN | TR`** düğmesinden istediğiniz an dil değiştirebilirsiniz.
 
@@ -172,15 +175,15 @@ FurniCAD, dış bağımlılık gerektirmeyen dahili **Model Context Protocol (MC
 
 > Uygulama içinden **Dosya → MCP Sunucusu (AI Bağlantısı)...** penceresini açarak kendi makinenize göre hazır JSON yapılandırmasını tek tıkla kopyalayabilirsiniz.
 
-### Sunulan 14 MCP Aracı
+### Sunulan 18 MCP Aracı
 | Araç | Açıklama |
 | :--- | :--- |
 | `list_projects` | SQLite veritabanındaki tüm projeleri, oda ölçülerini ve dolap sayılarını listeler. |
 | `get_project_summary` | Duvar, tesisat, kolon/kiriş, dolap (baza/ayak/taç/davlumbaz dahil) ve stil özetini döner. |
 | `list_catalog_categories` | 28 modüllü mutfak, gardırop ve yaşam alanı kataloğunu varsayılan ölçülerle listeler (`lang: "en" \| "tr"` destekli). |
 | `list_materials` | Stoktaki plaka malzemeleri (MDFLAM, Suntalam, Cam, Masif) ve PVC kenar bantlarını listeler. |
-| `add_cabinet` | Katalogdan yeni dolap oluşturur, otomatik duvar/köşe hizalaması yapar ve SQLite'a kaydeder. |
-| `update_cabinet` | Ölçü, konum, raf, yan kapama, baza/ayak, taç ve davlumbaz ayarlarını günceller; çarpışmaları çözer. |
+| `add_cabinet` | Katalogdan yeni dolap oluşturur (`hardware_brand` ve `led_channel_enabled` destekli), otomatik duvar/köşe hizalaması yapar ve SQLite'a kaydeder. |
+| `update_cabinet` | Ölçü, konum, raf, yan kapama, baza/ayak, taç, davlumbaz, `hardware_brand` ve `led_channel_enabled` ayarlarını günceller; çarpışmaları çözer. |
 | `remove_cabinet` | Belirtilen dolabı projeden siler ve veritabanına kaydeder. |
 | `generate_auto_layout` | Oda duvar ve tesisatlarına göre otomatik Mutfak/Gardırop yerleşimi üretir (önizleme veya uygulama). |
 | `calculate_cutlist_bom` | Kesim listesi, hırdavat BOM, plaka nesting verimliliği, metraj ve tam maliyet dökümü hesaplar (`lang: "en" \| "tr"`). |
@@ -189,6 +192,10 @@ FurniCAD, dış bağımlılık gerektirmeyen dahili **Model Context Protocol (MC
 | `export_module_drawings` | Tek bir modül veya tüm proje için 4 görünüşlü teknik imalat resimlerini (SVG, DXF, HTML) dışa aktarır (`lang: "en" \| "tr"`). |
 | `set_language` | Uygulama ve MCP sunucusu dilini Türkçe (`"tr"`) veya İngilizce (`"en"`) olarak değiştirir ve SQLite'a kaydeder. |
 | `export_roughin_blueprint` | Su, gider, elektrik, doğalgaz ve davlumbaz baca tesisat ön hazırlık paftasını (saf Rust Vektör PDF 1.4 ve HTML) dışa aktarır (`lang: "en" \| "tr"`). |
+| `capture_viewport_preview` | AI görsel denetimi için saf Rust ile çift panelli **2D Mimari Plan + Z-buffer'lı 3D İzometrik Görünüm** PNG önizlemesi üretir. |
+| `audit_ergonomics` | NKBA iş üçgeni (Evye–Ocak–Buzdolabı), tezgah çalışma mesafeleri, davlumbaz yüksekliği ve koridor genişliği denetimini `0–100` puanla raporlar (`lang: "en" \| "tr"`). |
+| `import_dxf_room` | ASCII AutoCAD DXF (`LINE`/`LWPOLYLINE`/`POLYLINE`) duvarlarını otomatik birim ölçekleme ile içe aktarır ve isteğe bağlı projeye uygular. |
+| `manage_rooms` | Çok odalı projelerde odaları listeler, yeni oda ekler (Mutfak, Gardırop, Banyo, Salon) veya aktif odayı değiştirir. |
 
 ### Sunulan 4 MCP Kaynağı
 - `furnicad://projects` — Kayıtlı tüm FurniCAD projelerinin JSON özeti

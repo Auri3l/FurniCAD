@@ -2383,6 +2383,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
                     color: cfg.countertop_color_rgba,
                     cutout,
                     poly: ct_poly,
+                    cutout_rect: None,
                 });
                 let wing_b_extra = (cg.eff_wb - (cg.da + cfg.countertop_overhang)).max(100.0);
                 total_mm += cg.eff_wa + wing_b_extra;
@@ -2402,6 +2403,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
                         color: cfg.countertop_color_rgba,
                         cutout: ApplianceType::None,
                         poly: Vec::new(),
+                        cutout_rect: None,
                     });
                     let bs_b_mid_x = cg.u_b.x * (cg.eff_wb * 0.5) + cg.n_b.x * 9.0;
                     let bs_b_mid_z = cg.u_b.y * (cg.eff_wb * 0.5) + cg.n_b.y * 9.0;
@@ -2420,6 +2422,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
                         color: cfg.countertop_color_rgba,
                         cutout: ApplianceType::None,
                         poly: Vec::new(),
+                        cutout_rect: None,
                     });
                 }
                 continue;
@@ -2440,6 +2443,21 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
             } else {
                 ct_d * 0.5
             };
+            let cutout_rect = match cutout {
+                ApplianceType::Sink => Some([
+                    0.0,
+                    0.0,
+                    (ct_w * 0.66).min(560.0),
+                    (ct_d * 0.60).min(410.0),
+                ]),
+                ApplianceType::Hob => Some([
+                    0.0,
+                    0.0,
+                    (ct_w * 0.72).min(560.0),
+                    (ct_d * 0.72).min(480.0),
+                ]),
+                _ => None,
+            };
             res.boxes.push(TrimBox3D {
                 kind: 0,
                 w: ct_w,
@@ -2454,6 +2472,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
                 color: cfg.countertop_color_rgba,
                 cutout,
                 poly: Vec::new(),
+                cutout_rect,
             });
             total_mm += ct_w;
             if cfg.backsplash_height > 0.0 && !is_island {
@@ -2471,6 +2490,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
                     color: cfg.countertop_color_rgba,
                     cutout: ApplianceType::None,
                     poly: Vec::new(),
+                    cutout_rect: None,
                 });
             }
         }
@@ -2632,6 +2652,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
             color: [52, 58, 68, 255],
             cutout: ApplianceType::None,
             poly: Vec::new(),
+            cutout_rect: None,
         });
         plinth_mm += span;
     }
@@ -2663,6 +2684,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
             color: [62, 70, 84, 255],
             cutout: ApplianceType::None,
             poly: Vec::new(),
+            cutout_rect: None,
         });
         crown_mm += span;
 
@@ -2685,6 +2707,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
                 color: [62, 70, 84, 255],
                 cutout: ApplianceType::None,
                 poly: Vec::new(),
+                cutout_rect: None,
             });
             crown_mm += ret_d;
         }
@@ -2706,6 +2729,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
                 color: [62, 70, 84, 255],
                 cutout: ApplianceType::None,
                 poly: Vec::new(),
+                cutout_rect: None,
             });
             crown_mm += ret_d;
         }
@@ -2731,6 +2755,7 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
             color: [64, 72, 86, 255],
             cutout: ApplianceType::None,
             poly: Vec::new(),
+            cutout_rect: None,
         });
     }
 
@@ -2739,6 +2764,163 @@ pub fn generate_auto_trim(design: &RoomDesign) -> AutoTrimResult {
     res.joined_plinth_meters = (plinth_mm / 1000.0 * 100.0).round() / 100.0;
     res.joined_crown_meters = (crown_mm / 1000.0 * 100.0).round() / 100.0;
     res
+}
+
+/// Exports a clean AutoCAD R12 DXF countertop fabrication sheet for marble/quartz stone fabricators
+/// with dedicated layers `TEZGAH_DIS`, `EVYE_KESIM`, `OCAK_KESIM`, `BATARYA_DELIK`, and `OLCU`.
+pub fn export_countertop_fabricator_dxf(design: &RoomDesign) -> String {
+    let mut temp_design = design.clone();
+    temp_design.auto_trim.enabled = true;
+    let trim = generate_auto_trim(&temp_design);
+
+    let mut dxf = String::with_capacity(8192);
+    // HEADER (AutoCAD R12 AC1009, mm)
+    dxf.push_str(
+        "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n",
+    );
+    // TABLES -> LAYER
+    dxf.push_str("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n5\n");
+    for (name, color) in [
+        ("TEZGAH_DIS", 7),
+        ("EVYE_KESIM", 5),
+        ("OCAK_KESIM", 1),
+        ("BATARYA_DELIK", 3),
+        ("OLCU", 2),
+    ] {
+        dxf.push_str(&format!(
+            "0\nLAYER\n2\n{}\n70\n0\n62\n{}\n6\nCONTINUOUS\n",
+            name, color
+        ));
+    }
+    dxf.push_str("0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
+
+    let push_line = |out: &mut String, layer: &str, x1: f32, y1: f32, x2: f32, y2: f32| {
+        out.push_str(&format!(
+            "0\nLINE\n8\n{}\n10\n{:.2}\n20\n{:.2}\n11\n{:.2}\n21\n{:.2}\n",
+            layer, x1, y1, x2, y2
+        ));
+    };
+    let push_circle = |out: &mut String, layer: &str, cx: f32, cy: f32, r: f32| {
+        out.push_str(&format!(
+            "0\nCIRCLE\n8\n{}\n10\n{:.2}\n20\n{:.2}\n40\n{:.2}\n",
+            layer, cx, cy, r
+        ));
+    };
+    let push_text = |out: &mut String, layer: &str, x: f32, y: f32, h: f32, txt: &str| {
+        out.push_str(&format!(
+            "0\nTEXT\n8\n{}\n10\n{:.2}\n20\n{:.2}\n40\n{:.1}\n1\n{}\n",
+            layer, x, y, h, txt
+        ));
+    };
+
+    let to_world = |tb: &TrimBox3D, lx: f32, lz: f32| -> (f32, f32) {
+        let rad = tb.rotation_y.to_radians();
+        let cs = rad.cos();
+        let sn = rad.sin();
+        (tb.x + lx * cs + lz * sn, tb.z - lx * sn + lz * cs)
+    };
+
+    for tb in trim.boxes.iter().filter(|b| b.kind == 0) {
+        if !tb.poly.is_empty() {
+            let n = tb.poly.len();
+            for i in 0..n {
+                let a = to_world(tb, tb.poly[i].x, tb.poly[i].y);
+                let b = to_world(tb, tb.poly[(i + 1) % n].x, tb.poly[(i + 1) % n].y);
+                push_line(&mut dxf, "TEZGAH_DIS", a.0, a.1, b.0, b.1);
+            }
+            let mid = to_world(tb, tb.cx, tb.cz);
+            push_text(
+                &mut dxf,
+                "OLCU",
+                mid.0 - 120.0,
+                mid.1,
+                32.0,
+                &format!("KOSE {:.0}x{:.0}mm", tb.w, tb.d),
+            );
+        } else {
+            let hw = tb.w * 0.5;
+            let hd = tb.d * 0.5;
+            let corners = [
+                to_world(tb, tb.cx - hw, tb.cz - hd),
+                to_world(tb, tb.cx + hw, tb.cz - hd),
+                to_world(tb, tb.cx + hw, tb.cz + hd),
+                to_world(tb, tb.cx - hw, tb.cz + hd),
+            ];
+            for i in 0..4 {
+                let a = corners[i];
+                let b = corners[(i + 1) % 4];
+                push_line(&mut dxf, "TEZGAH_DIS", a.0, a.1, b.0, b.1);
+            }
+            let lbl_pt = to_world(tb, tb.cx, tb.cz + hd + 45.0);
+            push_text(
+                &mut dxf,
+                "OLCU",
+                lbl_pt.0 - 90.0,
+                lbl_pt.1,
+                30.0,
+                &format!("{:.0}x{:.0}mm", tb.w, tb.d),
+            );
+        }
+
+        if let Some([rcx, rcz, cw, cd]) = tb.cutout_rect {
+            let layer = match tb.cutout {
+                ApplianceType::Sink => "EVYE_KESIM",
+                ApplianceType::Hob => "OCAK_KESIM",
+                _ => "TEZGAH_DIS",
+            };
+            let cx = tb.cx + rcx;
+            let cz = tb.cz + rcz;
+            let hw = cw * 0.5;
+            let hd = cd * 0.5;
+            let pts = [
+                to_world(tb, cx - hw, cz - hd),
+                to_world(tb, cx + hw, cz - hd),
+                to_world(tb, cx + hw, cz + hd),
+                to_world(tb, cx - hw, cz + hd),
+            ];
+            for i in 0..4 {
+                let a = pts[i];
+                let b = pts[(i + 1) % 4];
+                push_line(&mut dxf, layer, a.0, a.1, b.0, b.1);
+            }
+            let mid = to_world(tb, cx, cz);
+            let tag = match tb.cutout {
+                ApplianceType::Sink => "EVYE",
+                ApplianceType::Hob => "OCAK",
+                _ => "KESIM",
+            };
+            push_text(
+                &mut dxf,
+                "OLCU",
+                mid.0 - 110.0,
+                mid.1,
+                28.0,
+                &format!("{} {:.0}x{:.0}", tag, cw, cd),
+            );
+
+            // Standard Ø35mm faucet hole centered 45mm behind rear edge of Sink cutout
+            if tb.cutout == ApplianceType::Sink {
+                let tap_lz = (cz - hd - 45.0).max(tb.cz - tb.d * 0.5 + 35.0);
+                let tap_w = to_world(tb, cx, tap_lz);
+                push_circle(&mut dxf, "BATARYA_DELIK", tap_w.0, tap_w.1, 17.5);
+                push_text(&mut dxf, "OLCU", tap_w.0 + 25.0, tap_w.1, 22.0, "D35 BATARYA");
+            }
+        }
+    }
+
+    push_text(
+        &mut dxf,
+        "OLCU",
+        0.0,
+        -120.0,
+        40.0,
+        &format!(
+            "TEZGAH TOPLAM: {:.2} mt | KALINLIK: {:.0}mm",
+            trim.total_countertop_meters, design.auto_trim.countertop_thickness
+        ),
+    );
+    dxf.push_str("0\nENDSEC\n0\nEOF\n");
+    dxf
 }
 
 #[cfg(test)]
@@ -3449,5 +3631,67 @@ mod tests {
             "Expected 75° after edit, got {}",
             after_75[0].angle_deg
         );
+    }
+
+    #[test]
+    fn test_countertop_cutout_rect_and_stone_fabricator_dxf() {
+        let mut design = make_l_room();
+        let sink = create_cabinet_from_preset(
+            "s1",
+            CabinetCategory::Sink,
+            75.0,
+            75.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        let hob = create_cabinet_from_preset(
+            "h1",
+            CabinetCategory::Hob,
+            875.0,
+            75.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        let base = create_cabinet_from_preset(
+            "b1",
+            CabinetCategory::Base,
+            1675.0,
+            75.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        design.cabinets = vec![sink, hob, base];
+
+        let trim = generate_auto_trim(&design);
+        let cts: Vec<&TrimBox3D> = trim.boxes.iter().filter(|b| b.kind == 0).collect();
+        assert_eq!(cts.len(), 3);
+
+        let sink_ct = cts.iter().find(|b| b.cutout == ApplianceType::Sink).expect("sink ct");
+        let [scx, scz, scw, scd] = sink_ct.cutout_rect.expect("sink cutout_rect");
+        assert!(scx.abs() < 0.01 && scz.abs() < 0.01);
+        assert!((scw - 528.0).abs() < 1.0 && (scd - 354.0).abs() < 1.0);
+
+        let hob_ct = cts.iter().find(|b| b.cutout == ApplianceType::Hob).expect("hob ct");
+        let [_, _, hcw, hcd] = hob_ct.cutout_rect.expect("hob cutout_rect");
+        assert!((hcw - 560.0).abs() < 1.0 && (hcd - 424.8).abs() < 1.0);
+
+        let base_ct = cts.iter().find(|b| b.cutout == ApplianceType::None).expect("base ct");
+        assert!(base_ct.cutout_rect.is_none());
+
+        let dxf = export_countertop_fabricator_dxf(&design);
+        assert!(dxf.contains("AC1009"));
+        assert!(dxf.contains("TEZGAH_DIS"));
+        assert!(dxf.contains("EVYE_KESIM"));
+        assert!(dxf.contains("OCAK_KESIM"));
+        assert!(dxf.contains("BATARYA_DELIK"));
+        assert!(dxf.contains("OLCU"));
+        assert!(dxf.contains("CIRCLE"));
+        assert!(dxf.contains("EOF"));
     }
 }

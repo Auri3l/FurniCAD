@@ -12,3 +12,6 @@ pub mod kitchen_generator;
 pub mod async_solver;
 pub mod module_drawing;
 pub mod vector_pdf;
+pub mod hardware_profiles;
+pub mod dxf_import;
+pub mod ergonomics;

@@ -4,7 +4,7 @@
 
 # FurniCAD (`AtolyeCAD Rust Edition`)
 
-[![Version](https://img.shields.io/badge/version-v3.3.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.3.0)
+[![Version](https://img.shields.io/badge/version-v3.4.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.4.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Roadmap](https://img.shields.io/badge/Roadmap-62%20Features%20%7C%20v3.2%E2%86%92v5.0-0EA5E9.svg)](ROADMAP.md)
 [![CI](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml/badge.svg)](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml)
@@ -13,11 +13,11 @@
 [![Renderer](https://img.shields.io/badge/OpenGL-3.3%20(glow)-5586A4.svg)](https://github.com/grovesNL/glow)
 [![UI](https://img.shields.io/badge/GUI-egui%20%2F%20eframe%200.31-3B82F6.svg)](https://github.com/emilk/egui)
 [![Database](https://img.shields.io/badge/SQLite-3%20(WAL%20%7C%20bundled)-003B57.svg)](https://www.sqlite.org/)
-[![MCP](https://img.shields.io/badge/MCP-14%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-server-ai-agent-integration)
+[![MCP](https://img.shields.io/badge/MCP-18%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-server-ai-agent-integration)
 
 **FurniCAD** is an open-source, single-binary **3D/2D Parametric Furniture CAD/CAM, Sheet Nesting, Technical Manufacturing Blueprints, Quoting/BOM, Workshop ERP, and Built-In MCP Server** desktop application written entirely in **pure Rust** for kitchen, wardrobe, and custom cabinetry workshops.
 
-Zero installers, zero external database servers, and zero runtime dependencies: a single `AtolyeCAD.exe` bundles the OpenGL 3.3 3D engine, interactive 2D Plan/Elevation CAD, industrial CNC post-processors (GRBL/Mach3 `.nc`, WoodWOP `.mpr`, Biesse `.cix`, SCM `.xxl`, Felder `.tcn`), 5-face edge drilling, offcut sheet inventory, pure-Rust Vector PDF 1.4 blueprints & rough-in sheets, embedded SQLite3 ERP database, live **English / Turkish (`EN | TR`)** bilingual switching, and a 14-tool stdio MCP server for AI agents.
+Zero installers, zero external database servers, and zero runtime dependencies: a single `AtolyeCAD.exe` bundles the OpenGL 3.3 3D engine (with true 3D Sink/Hob countertop cutouts, brushed aluminum Gola rails, and LED light channels), interactive 2D Plan/Elevation CAD + pure-Rust DXF room importer, manufacturer hardware drilling profiles (Blum, Hettich, Samet, Grass), multi-room projects, NKBA work-triangle ergonomics auditor, industrial CNC post-processors (GRBL/Mach3 `.nc`, WoodWOP `.mpr`, Biesse `.cix`, SCM `.xxl`, Felder `.tcn`), 5-face edge drilling, offcut sheet inventory, pure-Rust Vector PDF 1.4 blueprints & Stone Fabricator countertop DXF, embedded SQLite3 ERP database, live **English / Turkish (`EN | TR`)** bilingual switching, and an **18-tool stdio MCP server** with headless dual-panel PNG visual preview for AI agents.
 
 ---
 
@@ -74,8 +74,8 @@ Switch instantaneously between **English** and **Turkish** at runtime from the t
 
 ![Quote and Cost Analysis in Turkish](docs/screenshots/06-quote-bom.png)
 
-### 10. Built-In 14-Tool Rust MCP Server (AI Agent Integration)
-*One-click copyable JSON-RPC 2.0 `stdio` configuration for Claude Desktop, Cursor, and Antigravity directly inside the desktop app.*
+### 10. Built-In 18-Tool Rust MCP Server (AI Agent Integration & Headless PNG Preview)
+*One-click copyable JSON-RPC 2.0 `stdio` configuration for Claude Desktop, Cursor, and Antigravity directly inside the desktop app, including headless dual-panel 2D/3D PNG visual preview (`capture_viewport_preview`) and NKBA ergonomics auditing.*
 
 ![Built-In MCP Server Window](docs/screenshots/07-mcp-server.png)
 
@@ -91,13 +91,16 @@ Switch instantaneously between **English** and **Turkish** at runtime from the t
    - **2D Plan:** Window & Crossing box multi-selection, group move, resize handles, clickable wall corners, and live clearance guides.
    - **2D Elevation:** Live selection synced with 3D + Inspector, 3-tier automatic CAD dimension chains, door swing indicators, and column notch (`NOTCH` / `KERTME`) badges.
    - **3D Tools:** Direct raycast pick & drag (`Shift` for Y elevation), axis-constrained **3D Transform Gizmo**, **Interior X-Ray (`X`)**, solid collision lock, right-click **Interchangeable** module conversion, and 4 render modes (*Wire, CAD, Full 3D, Studio Render + PNG export*).
-3. **45°–175° Angled Rooms & Parametric Corner Modules:**
-   - I / L / U / 45° Chamfered room templates plus custom `45°–175°` wall corner editing.
+3. **45°–175° Angled Rooms, DXF Floorplan Import & Multi-Room Projects:**
+   - I / L / U / 45° Chamfered room templates, custom `45°–175°` wall corner editing, and pure-Rust **AutoCAD DXF Room Importer** (`LINE`/`LWPOLYLINE`/`POLYLINE`, unit auto-scaling).
+   - **Multi-Room Project Hierarchy:** Manage Kitchen, Master Wardrobe, Bathroom Vanity, and Living rooms under one client project via the top-bar room switcher (`+ Room`).
    - Automatic inner corner detection and magnetic snapping for 90° and angled (`120°`, `135°`, etc.) L-corner and diagonal-front corner modules.
-4. **Real-World Kitchen & Wardrobe Standards + Dual-Mode Auto-Layout:**
-   - Fridge housing + ventilated upper cabinet, built-in oven/microwave tower, dishwasher niche, range hood with front wood fascia & 2 mounting rails, continuous plinth/legs/crown/countertop standards.
-   - MEP-aware **Kitchen & Wardrobe Auto-Layout** respecting plumbing, gas, outlets, windows/doors, columns/beams, and boilers — with live ghost preview before applying.
-   - **3-Tier Finish Presets** (*All / Base / Upper / Tall*), visual swatches, **Material Reconciliation Drawer**, and **Named Undo / Redo History**.
+4. **Manufacturer Hardware Profiles, Real Gola & LED Channels, True 3D Countertop Cutouts & NKBA Auditor:**
+   - **Blum, Hettich, Samet, Grass & Generic** JSON hardware profiles driving exact CNC hinge cup setback, screw spacing, runner clearances, and brand BOMs.
+   - **Real Recessed Gola & Integrated CNC LED Channels:** 28mm door/top-drawer Gola deduction + brushed aluminum 3D rail + profile/end-cap BOM; CNC `16×8mm` milled LED grooves + warm light-rail 3D preview + strip/driver BOM.
+   - **True 3D Countertop Sink/Hob Cutouts & Stone Fabricator DXF:** 4-strip physical 3D countertop openings with recessed stainless sink/hob plus AutoCAD R12 stone fabricator DXF (`TEZGAH_DIS`, `EVYE_KESIM`, `OCAK_KESIM`, `BATARYA_DELIK`, `OLCU`).
+   - **Live NKBA Work-Triangle & Ergonomics Auditor:** Real-time `0–100` scoring for Sink–Hob–Fridge triangle legs/perimeter, dishwasher proximity, hood height, and aisle clearances.
+   - MEP-aware **Kitchen & Wardrobe Auto-Layout** with ghost preview, **3-Tier Finish Presets**, **Material Reconciliation Drawer**, and **Named Undo / Redo History**.
 5. **Per-Module 4-View Manufacturing Blueprints, Site Rough-In & Pure-Rust PDF 1.4:**
    - Front Elevation, Side Section A-A, Top Section B-B, Isometric Assembly with Part No balloons, Manufacturing Notes, ISO Title Block, and 4-Edge PVC Banding + Hardware tables.
    - Dedicated **Contractor Site Rough-In Blueprint** (plumbing, drain, electrical, gas, and hood exhaust coordinates per wall).
@@ -110,15 +113,15 @@ Switch instantaneously between **English** and **Turkish** at runtime from the t
 7. **Quoting, BOM & Embedded Workshop ERP (SQLite):**
    - Custom 2D→3D Part CAD (radius/chamfer), automatic column/beam notching, countertop/plinth/crown linear meterage.
    - Quotes & revisions, Customers/Suppliers, Cash/Bank/Checks, Inventory + **Offcut Stock**, Purchasing, Personnel, and Work Orders.
-8. **Built-In 14-Tool Rust MCP Server (`--mcp`):**
-   - Zero external Python/Node runtime required — connect AI agents directly to `AtolyeCAD.exe --mcp` for full headless CAD, health audits, BOM/costing, pure-Rust PDF rough-in/module blueprints, and industrial CNC generation.
+8. **Built-In 18-Tool Rust MCP Server (`--mcp`):**
+   - Zero external Python/Node runtime required — connect AI agents directly to `AtolyeCAD.exe --mcp` for full headless CAD, dual-panel 2D/3D PNG visual preview (`capture_viewport_preview`), NKBA ergonomics audits, DXF room import, multi-room management, BOM/costing, pure-Rust PDF blueprints, and industrial CNC generation.
 
 ---
 
 ## Quick Start
 
 ### Download Prebuilt Windows x64 Binary (Recommended)
-1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v3.3.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.3.0).
+1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v3.4.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.4.0).
 2. Place it in any folder and double-click — no installation required.
 3. On first launch, a local `atolye-cad-rust.sqlite` database with a sample kitchen project is created automatically alongside the executable. Click **`EN`** or **`TR`** in the top-right header bar at any time to switch languages.
 
@@ -178,15 +181,15 @@ FurniCAD ships with a zero-dependency **Model Context Protocol (MCP) JSON-RPC 2.
 
 > Inside FurniCAD, open **File → MCP Server (AI Integration)...** to copy a ready-to-paste JSON snippet prefilled with your local executable and SQLite paths.
 
-### 14 Available MCP Tools
+### 18 Available MCP Tools
 | Tool | Description |
 | :--- | :--- |
 | `list_projects` | Lists all projects in SQLite with room dimensions and cabinet counts. |
 | `get_project_summary` | Returns walls, MEP fixtures, columns/beams, cabinets (plinth/legs/crown/hood), and finish styles. |
 | `list_catalog_categories` | Lists the 28-module kitchen, wardrobe, and living catalog with defaults (supports optional `lang: "en" \| "tr"`). |
 | `list_materials` | Lists stock sheet materials (MDFLAM, Particleboard, Glass, Solid Wood) and PVC edge bands. |
-| `add_cabinet` | Creates a new parametric cabinet from the catalog with automatic wall/corner snapping and saves to SQLite. |
-| `update_cabinet` | Updates dimensions, placement, shelves, end panels, plinth/legs, crown, and hood settings with collision resolution. |
+| `add_cabinet` | Creates a new parametric cabinet from the catalog (with optional `hardware_brand` & `led_channel_enabled`), auto-snaps to walls/corners, and saves to SQLite. |
+| `update_cabinet` | Updates dimensions, placement, shelves, end panels, plinth/legs, crown, hood, `hardware_brand`, and `led_channel_enabled` with collision resolution. |
 | `remove_cabinet` | Removes the specified cabinet from the project and persists to SQLite. |
 | `generate_auto_layout` | Generates an automatic Kitchen or Wardrobe layout honoring walls & MEP rules (preview or apply). |
 | `calculate_cutlist_bom` | Computes cutlist, hardware BOM, sheet nesting yield, meterage, and full cost breakdown (`lang: "en" \| "tr"`). |
@@ -195,6 +198,10 @@ FurniCAD ships with a zero-dependency **Model Context Protocol (MCP) JSON-RPC 2.
 | `export_module_drawings` | Exports 4-view technical manufacturing blueprints (SVG, AutoCAD DXF, printable HTML book) (`lang: "en" \| "tr"`). |
 | `set_language` | Switches the active desktop UI and MCP server language between English (`"en"`) and Turkish (`"tr"`) and persists it to SQLite. |
 | `export_roughin_blueprint` | Exports contractor-ready Site Plumbing, Electrical, Gas & Hood Rough-In Blueprint (pure-Rust Vector PDF 1.4 & HTML) (`lang: "en" \| "tr"`). |
+| `capture_viewport_preview` | Renders a headless dual-panel **2D Architectural Plan + Z-buffered 3D Isometric Perspective** PNG snapshot in pure Rust for AI visual inspection. |
+| `audit_ergonomics` | Runs bilingual NKBA work-triangle (Sink–Hob–Fridge), appliance landing, hood clearance, and walkway aisle audits with `0–100` score (`lang: "en" \| "tr"`). |
+| `import_dxf_room` | Parses ASCII AutoCAD DXF (`LINE`/`LWPOLYLINE`/`POLYLINE`) walls with automatic unit scaling and optionally applies them to a project. |
+| `manage_rooms` | Lists rooms, adds new rooms (Kitchen, Wardrobe, Bathroom, Living), or switches the active room in multi-room projects. |
 
 ### 4 Available MCP Resources
 - `furnicad://projects` — JSON summary of all saved FurniCAD projects

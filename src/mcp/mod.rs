@@ -1,5 +1,9 @@
-use crate::core::cabinet_engine::{create_cabinet_from_preset, preset_defaults};
+use crate::core::cabinet_engine::{
+    create_cabinet_from_preset, generate_cabinet_parts, preset_defaults,
+};
 use crate::core::cost_engine::build_manufacturing_bundle;
+use crate::core::dxf_import::parse_dxf_room_plan;
+use crate::core::ergonomics::audit_room_ergonomics;
 use crate::core::i18n::{current_lang, is_en, set_lang, tr, AppLang, LangGuard};
 use crate::core::kitchen_generator::{
     generate_kitchen_layout, generate_wardrobe_layout, KitchenGeneratorConfig, WardrobeDoorMode,
@@ -12,15 +16,17 @@ use crate::core::module_drawing::{
 };
 use crate::core::report_export::{export_workshop_pack, sanitize_filename_part};
 use crate::core::room_engine::{
-    cabinet_world_aabb, detect_wall_corners, find_available_corner, generate_auto_trim,
-    placement_reconcile_notice, reconcile_cabinet_after_edit, resolve_cabinet_placement,
-    wall_fixture_world_box, wall_geom_info, wall_inner_span, wall_length, PlacementResolution,
+    cabinet_world_aabb, compute_room_floor_polygon, corner_local_geometry, detect_wall_corners,
+    find_available_corner, generate_auto_trim, placement_reconcile_notice,
+    reconcile_cabinet_after_edit, resolve_cabinet_placement, wall_fixture_world_box,
+    wall_geom_info, wall_inner_span, wall_length, PlacementResolution, RoomShape,
 };
 use crate::core::types::*;
 use crate::core::vector_pdf::export_roughin_pdf;
 use crate::db::database::AppDatabase;
+use glam::{Mat4, Vec3};
 use serde_json::{json, Value};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, BufWriter, Write};
 use std::path::Path;
 
 pub const MCP_SERVER_NAME: &str = "furnicad-mcp";
@@ -33,7 +39,7 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 
-/// Returns a localized summary of all 14 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
+/// Returns a localized summary of all 18 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
 pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
     vec![
         (
@@ -132,6 +138,34 @@ pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
             tr(
                 "Su, gider, elektrik, doğalgaz ve davlumbaz baca tesisat ön hazırlık paftasını (PDF ve HTML) dışa aktarır.",
                 "Exports contractor-ready Site Plumbing, Electrical, Gas & Hood Rough-In Blueprint (pure-Rust PDF & HTML).",
+            ),
+        ),
+        (
+            "capture_viewport_preview",
+            tr(
+                "Oda 2D mimari planı ve 3D izometrik görünümünü yan yana saf-Rust PNG önizleme olarak dışa aktarır (AI görsel denetimi).",
+                "Renders a dual-panel pure-Rust PNG preview (2D architectural plan + 3D isometric view) for headless AI visual inspection.",
+            ),
+        ),
+        (
+            "audit_ergonomics",
+            tr(
+                "NKBA iş üçgeni (Evye-Ocak-Buzdolabı), tezgah mesafeleri, davlumbaz yüksekliği ve koridor genişliği ergonomi denetimi yapar.",
+                "Runs an NKBA kitchen ergonomics & work-triangle audit (score/100, triangle legs, warnings, and passed checks).",
+            ),
+        ),
+        (
+            "import_dxf_room",
+            tr(
+                "ASCII AutoCAD DXF dosyasından veya metninden oda duvarlarını (LINE/LWPOLYLINE) içe aktarır ve isteğe bağlı projeye uygular.",
+                "Parses ASCII AutoCAD DXF room walls (LINE/LWPOLYLINE) from file or text and optionally applies them to the project.",
+            ),
+        ),
+        (
+            "manage_rooms",
+            tr(
+                "Çok odalı projelerde odaları listeler, yeni oda ekler veya aktif odayı değiştirir.",
+                "Lists rooms, adds a new room from template, or switches the active room in multi-room projects.",
             ),
         ),
     ]
@@ -490,6 +524,13 @@ impl McpServer {
                 self.tool_export_roughin_blueprint(args)
             }
             "set_language" => self.tool_set_language(args),
+            "capture_viewport_preview" => self.tool_capture_viewport_preview(args),
+            "audit_ergonomics" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_audit_ergonomics(args)
+            }
+            "import_dxf_room" => self.tool_import_dxf_room(args),
+            "manage_rooms" => self.tool_manage_rooms(args),
             _ => Err(format!(
                 "{} '{}'. {}: {}",
                 tr("Bilinmeyen araç", "Unknown tool"),
@@ -902,6 +943,12 @@ impl McpServer {
         if let Some(s) = opt_str(args, "hood_style") {
             cab.hood_config.style = parse_hood_style(s)?;
         }
+        if let Some(s) = opt_str(args, "hardware_brand") {
+            cab.hardware_brand = parse_hardware_brand(s)?;
+        }
+        if let Some(b) = opt_bool(args, "led_channel_enabled") {
+            cab.led_channel_enabled = b;
+        }
         let explicit_corner_angle = opt_f32(args, "corner_angle_deg");
         if let Some(ang) = explicit_corner_angle {
             cab.corner_angle_deg = ang.clamp(45.0, 175.0);
@@ -944,6 +991,7 @@ impl McpServer {
 
         let created_json = cabinet_summary_json(&cab);
         prj.design.cabinets.push(cab);
+        prj.sync_active_room();
         prj.updated_at = today_iso();
         self.db.upsert_project(&prj);
 
@@ -1049,6 +1097,12 @@ impl McpServer {
         if let Some(b) = opt_bool(args, "hood_show_chimney_box") {
             cab.hood_config.show_chimney_box = b;
         }
+        if let Some(s) = opt_str(args, "hardware_brand") {
+            cab.hardware_brand = parse_hardware_brand(s)?;
+        }
+        if let Some(b) = opt_bool(args, "led_channel_enabled") {
+            cab.led_channel_enabled = b;
+        }
         if let Some(ang) = opt_f32(args, "corner_angle_deg") {
             cab.corner_angle_deg = ang.clamp(45.0, 175.0);
         }
@@ -1074,6 +1128,7 @@ impl McpServer {
         let notice = placement_reconcile_notice(pre_pos, &res);
 
         let updated_json = cabinet_summary_json(final_cab);
+        prj.sync_active_room();
         prj.updated_at = today_iso();
         self.db.upsert_project(&prj);
 
@@ -1104,6 +1159,7 @@ impl McpServer {
             .position(|c| c.id == cab_id)
             .ok_or_else(|| format!("Silinecek dolap bulunamadı: '{}'", cab_id))?;
         let removed = prj.design.cabinets.remove(pos);
+        prj.sync_active_room();
         prj.updated_at = today_iso();
         self.db.upsert_project(&prj);
 
@@ -1172,6 +1228,7 @@ impl McpServer {
         let preview: Vec<Value> = generated.iter().map(cabinet_summary_json).collect();
         if apply {
             prj.design.cabinets = generated;
+            prj.sync_active_room();
             prj.updated_at = today_iso();
             self.db.upsert_project(&prj);
         }
@@ -1749,6 +1806,184 @@ impl McpServer {
             "points": pts_json
         }))
     }
+
+    fn tool_capture_viewport_preview(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let output_path = req_str(args, "output_path")?;
+        let width = opt_i32(args, "width").unwrap_or(1280).clamp(640, 2560) as u32;
+        let height = opt_i32(args, "height").unwrap_or(720).clamp(360, 1600) as u32;
+
+        let out_p = Path::new(output_path);
+        if let Some(parent) = out_p.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Çıktı klasörü oluşturulamadı: {}", e))?;
+            }
+        }
+
+        let rgba = render_dual_viewport_preview_rgba(
+            &prj,
+            &self.db.materials,
+            &self.db.hardware,
+            width,
+            height,
+        );
+        write_rgba_png(out_p, width, height, &rgba)?;
+        let file_size_bytes = std::fs::metadata(out_p).map(|m| m.len()).unwrap_or(0);
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "output_path": out_p.to_string_lossy().replace('\\', "/"),
+            "width": width,
+            "height": height,
+            "file_size_bytes": file_size_bytes,
+            "cabinet_count": prj.design.cabinets.len(),
+            "wall_count": prj.design.walls.len(),
+            "panels": ["2d_architectural_plan", "3d_isometric_perspective"]
+        }))
+    }
+
+    fn tool_audit_ergonomics(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let report = audit_room_ergonomics(&prj.design);
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "lang": current_lang().code(),
+            "score": report.score,
+            "work_triangle_legs_mm": report.work_triangle_legs_mm,
+            "work_triangle_perimeter_mm": report.work_triangle_perimeter_mm,
+            "issues": report.issues,
+            "passed_checks": report.passed_checks
+        }))
+    }
+
+    fn tool_import_dxf_room(&mut self, args: &Value) -> Result<Value, String> {
+        let mut prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let apply = opt_bool(args, "apply").unwrap_or(false);
+        let def_h = opt_f32(args, "height_mm").unwrap_or(prj.design.height);
+        let def_th = opt_f32(args, "thickness_mm").unwrap_or(150.0);
+
+        let dxf_text = if let Some(content) = opt_str(args, "dxf_content") {
+            if !content.trim().is_empty() {
+                content.to_string()
+            } else {
+                return Err("dxf_content boş olamaz.".to_string());
+            }
+        } else if let Some(path) = opt_str(args, "dxf_path") {
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("DXF dosyası okunamadı ('{}'): {}", path, e))?
+        } else {
+            return Err("dxf_path veya dxf_content parametrelerinden biri zorunludur.".to_string());
+        };
+
+        let imp = parse_dxf_room_plan(&dxf_text, def_h, def_th)?;
+        if apply {
+            prj.design.walls = imp.walls.clone();
+            prj.design.width = imp.width;
+            prj.design.depth = imp.depth;
+            prj.sync_active_room();
+            prj.updated_at = today_iso();
+            self.db.upsert_project(&prj);
+        }
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "applied": apply,
+            "source_segments": imp.source_segments,
+            "wall_count": imp.walls.len(),
+            "width_mm": imp.width,
+            "depth_mm": imp.depth,
+            "walls": imp.walls
+        }))
+    }
+
+    fn tool_manage_rooms(&mut self, args: &Value) -> Result<Value, String> {
+        let mut prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let action_raw = req_str(args, "action")?;
+        let action = normalize_token(action_raw);
+        prj.ensure_rooms_initialized();
+
+        let mut added_room_idx: Option<usize> = None;
+        match action.as_str() {
+            "list" => {}
+            "add" => {
+                let shape = match opt_str(args, "shape") {
+                    Some(s) => parse_room_shape(s)?,
+                    None => RoomShape::L,
+                };
+                let w = opt_f32(args, "width").unwrap_or(3800.0).clamp(1800.0, 12000.0);
+                let d = opt_f32(args, "depth").unwrap_or(3200.0).clamp(1800.0, 12000.0);
+                let h = opt_f32(args, "height").unwrap_or(2700.0).clamp(2200.0, 4500.0);
+                let default_name = format!("{} {}", tr("Oda", "Room"), prj.rooms.len() + 1);
+                let name = opt_str(args, "name")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .unwrap_or(default_name);
+                let new_idx = prj.add_room(name, shape, w, d, h);
+                added_room_idx = Some(new_idx);
+                prj.updated_at = today_iso();
+                self.db.upsert_project(&prj);
+            }
+            "switch" => {
+                let target_idx = opt_i32(args, "room_index")
+                    .ok_or_else(|| "switch işlemi için 'room_index' zorunludur.".to_string())?;
+                if target_idx < 0 || (target_idx as usize) >= prj.rooms.len() {
+                    return Err(format!(
+                        "Geçersiz room_index '{}'. Geçerli aralık: 0..{}",
+                        target_idx,
+                        prj.rooms.len().saturating_sub(1)
+                    ));
+                }
+                prj.switch_active_room(target_idx as usize);
+                prj.updated_at = today_iso();
+                self.db.upsert_project(&prj);
+            }
+            _ => {
+                return Err(format!(
+                    "Geçersiz action '{}'. Değerler: list, add, switch.",
+                    action_raw
+                ));
+            }
+        }
+
+        let rooms_json: Vec<Value> = prj
+            .rooms
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let d = if i == prj.active_room_idx {
+                    &prj.design
+                } else {
+                    &r.design
+                };
+                json!({
+                    "index": i,
+                    "id": r.id,
+                    "name": r.name,
+                    "is_active": i == prj.active_room_idx,
+                    "width_mm": d.width,
+                    "depth_mm": d.depth,
+                    "height_mm": d.height,
+                    "wall_count": d.walls.len(),
+                    "cabinet_count": d.cabinets.len()
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "action": action,
+            "active_room_idx": prj.active_room_idx,
+            "added_room_index": added_room_idx,
+            "room_count": rooms_json.len(),
+            "rooms": rooms_json
+        }))
+    }
 }
 
 /// Runs the blocking MCP JSON-RPC 2.0 server loop over `stdin` -> `stdout`.
@@ -2005,6 +2240,8 @@ fn cabinet_summary_json(c: &CabinetModule) -> Value {
         "corner_diagonal_front": c.corner_diagonal_front,
         "corner_width_b": c.corner_width_b,
         "corner_depth_b": c.corner_depth_b,
+        "hardware_brand": format!("{:?}", c.hardware_brand),
+        "led_channel_enabled": c.led_channel_enabled,
         "materials": {
             "body_material_id": c.body_material_id,
             "front_material_id": c.front_material_id,
@@ -2118,8 +2355,1398 @@ fn parse_wardrobe_door_mode(raw: &str) -> Result<WardrobeDoorMode, String> {
     }
 }
 
+fn parse_hardware_brand(raw: &str) -> Result<HardwareBrand, String> {
+    match normalize_token(raw).as_str() {
+        "generic" | "standart" | "standard" | "genel" => Ok(HardwareBrand::Generic),
+        "blum" => Ok(HardwareBrand::Blum),
+        "hettich" => Ok(HardwareBrand::Hettich),
+        "samet" => Ok(HardwareBrand::Samet),
+        "grass" => Ok(HardwareBrand::Grass),
+        _ => Err(format!(
+            "Geçersiz hardware_brand '{}'. Değerler: Generic, Blum, Hettich, Samet, Grass.",
+            raw
+        )),
+    }
+}
+
+fn parse_room_shape(raw: &str) -> Result<RoomShape, String> {
+    match normalize_token(raw).as_str() {
+        "i" | "straight" | "duz" => Ok(RoomShape::I),
+        "l" => Ok(RoomShape::L),
+        "u" => Ok(RoomShape::U),
+        "angled" | "45" | "acili" | "kose" => Ok(RoomShape::Angled),
+        _ => Err(format!(
+            "Geçersiz oda şekli '{}'. Değerler: I, L, U, Angled.",
+            raw
+        )),
+    }
+}
+
 // ============================================================
-// MCP Tools JSON Schema Definitions (All 14 Bilingual Tools)
+// Pure-Rust Software Rasterizer for `capture_viewport_preview`
+// (Dual-Panel 2D Architectural Plan + 3D Isometric Perspective)
+// ============================================================
+
+struct PixelCanvas {
+    w: usize,
+    h: usize,
+    rgba: Vec<u8>,
+}
+
+impl PixelCanvas {
+    fn new(w: u32, h: u32, bg: [u8; 4]) -> Self {
+        let wu = w as usize;
+        let hu = h as usize;
+        let mut rgba = vec![0u8; wu * hu * 4];
+        for px in rgba.chunks_exact_mut(4) {
+            px.copy_from_slice(&bg);
+        }
+        Self { w: wu, h: hu, rgba }
+    }
+
+    #[inline]
+    fn blend_px(&mut self, x: i32, y: i32, col: [u8; 4]) {
+        if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 || col[3] == 0 {
+            return;
+        }
+        let idx = (y as usize * self.w + x as usize) * 4;
+        if col[3] == 255 {
+            self.rgba[idx] = col[0];
+            self.rgba[idx + 1] = col[1];
+            self.rgba[idx + 2] = col[2];
+            self.rgba[idx + 3] = 255;
+        } else {
+            let a = col[3] as u32;
+            let inv = 255 - a;
+            self.rgba[idx] = ((col[0] as u32 * a + self.rgba[idx] as u32 * inv) / 255) as u8;
+            self.rgba[idx + 1] =
+                ((col[1] as u32 * a + self.rgba[idx + 1] as u32 * inv) / 255) as u8;
+            self.rgba[idx + 2] =
+                ((col[2] as u32 * a + self.rgba[idx + 2] as u32 * inv) / 255) as u8;
+            self.rgba[idx + 3] = 255;
+        }
+    }
+
+    fn fill_rect(&mut self, x0: i32, y0: i32, w: i32, h: i32, col: [u8; 4]) {
+        let sx = x0.max(0);
+        let sy = y0.max(0);
+        let ex = (x0 + w).min(self.w as i32);
+        let ey = (y0 + h).min(self.h as i32);
+        for y in sy..ey {
+            for x in sx..ex {
+                self.blend_px(x, y, col);
+            }
+        }
+    }
+
+    fn stroke_rect(&mut self, x0: i32, y0: i32, w: i32, h: i32, col: [u8; 4]) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let x1 = x0 + w - 1;
+        let y1 = y0 + h - 1;
+        self.draw_line(x0 as f32, y0 as f32, x1 as f32, y0 as f32, col, 1);
+        self.draw_line(x1 as f32, y0 as f32, x1 as f32, y1 as f32, col, 1);
+        self.draw_line(x1 as f32, y1 as f32, x0 as f32, y1 as f32, col, 1);
+        self.draw_line(x0 as f32, y1 as f32, x0 as f32, y0 as f32, col, 1);
+    }
+
+    fn draw_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, col: [u8; 4], thickness: i32) {
+        let mut ix0 = x0.round() as i32;
+        let mut iy0 = y0.round() as i32;
+        let ix1 = x1.round() as i32;
+        let iy1 = y1.round() as i32;
+        let dx = (ix1 - ix0).abs();
+        let dy = -(iy1 - iy0).abs();
+        let sx = if ix0 < ix1 { 1 } else { -1 };
+        let sy = if iy0 < iy1 { 1 } else { -1 };
+        let mut err = dx + dy;
+        let r = (thickness - 1).max(0) / 2;
+        loop {
+            if r == 0 {
+                self.blend_px(ix0, iy0, col);
+            } else {
+                for oy in -r..=r {
+                    for ox in -r..=r {
+                        self.blend_px(ix0 + ox, iy0 + oy, col);
+                    }
+                }
+            }
+            if ix0 == ix1 && iy0 == iy1 {
+                break;
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                ix0 += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                iy0 += sy;
+            }
+        }
+    }
+
+    fn draw_circle_outline(&mut self, cx: f32, cy: f32, radius: f32, col: [u8; 4]) {
+        let steps = ((radius * 6.0).ceil() as i32).clamp(12, 48);
+        for i in 0..steps {
+            let a0 = (i as f32 / steps as f32) * std::f32::consts::TAU;
+            let a1 = ((i + 1) as f32 / steps as f32) * std::f32::consts::TAU;
+            self.draw_line(
+                cx + radius * a0.cos(),
+                cy + radius * a0.sin(),
+                cx + radius * a1.cos(),
+                cy + radius * a1.sin(),
+                col,
+                1,
+            );
+        }
+    }
+
+    fn fill_polygon(&mut self, pts: &[(f32, f32)], col: [u8; 4], clip: (i32, i32, i32, i32)) {
+        if pts.len() < 3 || col[3] == 0 {
+            return;
+        }
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        for &(_, y) in pts {
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+        let sy = (min_y.floor() as i32).max(clip.1).max(0);
+        let ey = (max_y.ceil() as i32).min(clip.3).min(self.h as i32 - 1);
+        let n = pts.len();
+        let mut xs: Vec<f32> = Vec::with_capacity(n);
+
+        for y in sy..=ey {
+            let fy = y as f32 + 0.5;
+            xs.clear();
+            for i in 0..n {
+                let (x1, y1) = pts[i];
+                let (x2, y2) = pts[(i + 1) % n];
+                if (y1 <= fy && y2 > fy) || (y2 <= fy && y1 > fy) {
+                    let t = (fy - y1) / (y2 - y1);
+                    xs.push(x1 + t * (x2 - x1));
+                }
+            }
+            xs.sort_by(|a, b| a.total_cmp(b));
+            for pair in xs.chunks_exact(2) {
+                let x_start = (pair[0].ceil() as i32).max(clip.0).max(0);
+                let x_end = (pair[1].floor() as i32).min(clip.2).min(self.w as i32 - 1);
+                for x in x_start..=x_end {
+                    self.blend_px(x, y, col);
+                }
+            }
+        }
+    }
+
+    fn stroke_polygon(&mut self, pts: &[(f32, f32)], col: [u8; 4], thickness: i32) {
+        let n = pts.len();
+        if n < 2 {
+            return;
+        }
+        for i in 0..n {
+            let a = pts[i];
+            let b = pts[(i + 1) % n];
+            self.draw_line(a.0, a.1, b.0, b.1, col, thickness);
+        }
+    }
+
+    fn draw_line_z(
+        &mut self,
+        zbuf: &[f32],
+        p0: (f32, f32, f32),
+        p1: (f32, f32, f32),
+        col: [u8; 4],
+        z_bias: f32,
+        clip: (i32, i32, i32, i32),
+    ) {
+        let dx = p1.0 - p0.0;
+        let dy = p1.1 - p0.1;
+        let steps = dx.abs().max(dy.abs()).ceil() as i32;
+        if steps <= 0 {
+            let ix = p0.0.round() as i32;
+            let iy = p0.1.round() as i32;
+            if ix >= clip.0 && ix <= clip.2 && iy >= clip.1 && iy <= clip.3 {
+                let idx = iy as usize * self.w + ix as usize;
+                if p0.2 - z_bias <= zbuf[idx] {
+                    self.blend_px(ix, iy, col);
+                }
+            }
+            return;
+        }
+        let inv = 1.0 / steps as f32;
+        for s in 0..=steps {
+            let t = s as f32 * inv;
+            let ix = (p0.0 + dx * t).round() as i32;
+            let iy = (p0.1 + dy * t).round() as i32;
+            if ix < clip.0 || ix > clip.2 || iy < clip.1 || iy > clip.3 {
+                continue;
+            }
+            let z = p0.2 + (p1.2 - p0.2) * t;
+            let idx = iy as usize * self.w + ix as usize;
+            if z - z_bias <= zbuf[idx] {
+                self.blend_px(ix, iy, col);
+            }
+        }
+    }
+
+    fn fill_triangle_z(
+        &mut self,
+        zbuf: &mut [f32],
+        v0: (f32, f32, f32),
+        v1: (f32, f32, f32),
+        v2: (f32, f32, f32),
+        col: [u8; 4],
+        write_z: bool,
+        clip: (i32, i32, i32, i32),
+    ) {
+        let area = (v1.0 - v0.0) * (v2.1 - v0.1) - (v1.1 - v0.1) * (v2.0 - v0.0);
+        if area.abs() < 1e-4 {
+            return;
+        }
+        let (a, b, c, inv_area) = if area > 0.0 {
+            (v0, v1, v2, 1.0 / area)
+        } else {
+            (v0, v2, v1, -1.0 / area)
+        };
+        let min_x = a.0.min(b.0).min(c.0).floor() as i32;
+        let max_x = a.0.max(b.0).max(c.0).ceil() as i32;
+        let min_y = a.1.min(b.1).min(c.1).floor() as i32;
+        let max_y = a.1.max(b.1).max(c.1).ceil() as i32;
+
+        let sx = min_x.max(clip.0).max(0);
+        let ex = max_x.min(clip.2).min(self.w as i32 - 1);
+        let sy = min_y.max(clip.1).max(0);
+        let ey = max_y.min(clip.3).min(self.h as i32 - 1);
+        if sx > ex || sy > ey {
+            return;
+        }
+
+        for y in sy..=ey {
+            let py = y as f32 + 0.5;
+            for x in sx..=ex {
+                let px = x as f32 + 0.5;
+                let w0 = ((b.0 - px) * (c.1 - py) - (b.1 - py) * (c.0 - px)) * inv_area;
+                if w0 < -1e-4 {
+                    continue;
+                }
+                let w1 = ((c.0 - px) * (a.1 - py) - (c.1 - py) * (a.0 - px)) * inv_area;
+                if w1 < -1e-4 {
+                    continue;
+                }
+                let w2 = 1.0 - w0 - w1;
+                if w2 < -1e-4 {
+                    continue;
+                }
+                let z = w0 * a.2 + w1 * b.2 + w2 * c.2;
+                let idx = y as usize * self.w + x as usize;
+                let pass = if write_z {
+                    z < zbuf[idx]
+                } else {
+                    z <= zbuf[idx] + 2.0
+                };
+                if pass {
+                    if write_z {
+                        zbuf[idx] = z;
+                    }
+                    self.blend_px(x, y, col);
+                }
+            }
+        }
+    }
+
+    fn fill_polygon_z(
+        &mut self,
+        zbuf: &mut [f32],
+        verts: &[(f32, f32, f32)],
+        col: [u8; 4],
+        write_z: bool,
+        clip: (i32, i32, i32, i32),
+    ) {
+        let n = verts.len();
+        if n < 3 || col[3] == 0 {
+            return;
+        }
+        if n == 3 {
+            self.fill_triangle_z(zbuf, verts[0], verts[1], verts[2], col, write_z, clip);
+            return;
+        }
+        if n == 4 {
+            self.fill_triangle_z(zbuf, verts[0], verts[1], verts[2], col, write_z, clip);
+            self.fill_triangle_z(zbuf, verts[0], verts[2], verts[3], col, write_z, clip);
+            return;
+        }
+        // Ear-clipping triangulation for arbitrary convex/concave 2D projected polygons
+        let mut pts: Vec<(f32, f32, f32)> = verts.to_vec();
+        let mut signed_area = 0.0_f32;
+        for i in 0..pts.len() {
+            let p0 = pts[i];
+            let p1 = pts[(i + 1) % pts.len()];
+            signed_area += p0.0 * p1.1 - p1.0 * p0.1;
+        }
+        if signed_area < 0.0 {
+            pts.reverse();
+        }
+        let mut idx: Vec<usize> = (0..pts.len()).collect();
+        let mut guard = pts.len() * pts.len() + 8;
+        while idx.len() > 3 && guard > 0 {
+            guard -= 1;
+            let m = idx.len();
+            let mut clipped = false;
+            for i in 0..m {
+                let ip = idx[(i + m - 1) % m];
+                let ic = idx[i];
+                let inx = idx[(i + 1) % m];
+                let (a, b, c) = (pts[ip], pts[ic], pts[inx]);
+                let cr = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+                if cr <= 1e-4 {
+                    continue;
+                }
+                let mut inside = false;
+                for (k, &ik) in idx.iter().enumerate() {
+                    if k == i || k == (i + m - 1) % m || k == (i + 1) % m {
+                        continue;
+                    }
+                    let p = pts[ik];
+                    let c0 = (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0);
+                    let c1 = (c.0 - b.0) * (p.1 - b.1) - (c.1 - b.1) * (p.0 - b.0);
+                    let c2 = (a.0 - c.0) * (p.1 - c.1) - (a.1 - c.1) * (p.0 - c.0);
+                    if c0 >= -1e-4 && c1 >= -1e-4 && c2 >= -1e-4 {
+                        inside = true;
+                        break;
+                    }
+                }
+                if !inside {
+                    self.fill_triangle_z(zbuf, a, b, c, col, write_z, clip);
+                    idx.remove(i);
+                    clipped = true;
+                    break;
+                }
+            }
+            if !clipped {
+                break;
+            }
+        }
+        if idx.len() == 3 {
+            self.fill_triangle_z(zbuf, pts[idx[0]], pts[idx[1]], pts[idx[2]], col, write_z, clip);
+        } else if idx.len() > 3 {
+            for i in 1..(idx.len() - 1) {
+                self.fill_triangle_z(
+                    zbuf,
+                    pts[idx[0]],
+                    pts[idx[i]],
+                    pts[idx[i + 1]],
+                    col,
+                    write_z,
+                    clip,
+                );
+            }
+        }
+    }
+
+    fn draw_text(&mut self, x: i32, y: i32, text: &str, scale: i32, col: [u8; 4]) {
+        let s = scale.max(1);
+        let mut cx = x;
+        for ch in text.chars() {
+            let ascii = match ch {
+                'ç' | 'Ç' => 'C',
+                'ğ' | 'Ğ' => 'G',
+                'ı' | 'İ' => 'I',
+                'ö' | 'Ö' => 'O',
+                'ş' | 'Ş' => 'S',
+                'ü' | 'Ü' => 'U',
+                '×' => 'X',
+                c => c.to_ascii_uppercase(),
+            };
+            let glyph = bitmap_glyph_5x7(ascii);
+            for (row_idx, &bits) in glyph.iter().enumerate() {
+                for col_idx in 0..5 {
+                    if (bits & (1 << (4 - col_idx))) != 0 {
+                        self.fill_rect(
+                            cx + col_idx * s,
+                            y + row_idx as i32 * s,
+                            s,
+                            s,
+                            col,
+                        );
+                    }
+                }
+            }
+            cx += 6 * s;
+        }
+    }
+
+    fn draw_text_centered(&mut self, cx: i32, cy: i32, text: &str, scale: i32, col: [u8; 4]) {
+        let s = scale.max(1);
+        let w = (text.chars().count() as i32 * 6 - 1).max(0) * s;
+        let h = 7 * s;
+        self.draw_text(cx - w / 2, cy - h / 2, text, s, col);
+    }
+}
+
+fn bitmap_glyph_5x7(ch: char) -> [u8; 7] {
+    match ch {
+        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
+        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
+        'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
+        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
+        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
+        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
+        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        'J' => [0b00111, 0b00010, 0b00010, 0b00010, 0b10010, 0b10010, 0b01100],
+        'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
+        'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
+        'M' => [0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001],
+        'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
+        'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
+        'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
+        'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
+        'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
+        'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
+        'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
+        'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
+        'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
+        'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
+        'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
+        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
+        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        '6' => [0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110],
+        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+        '-' => [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
+        '+' => [0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000],
+        '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
+        '|' => [0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
+        ':' => [0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000],
+        '.' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b01100],
+        '(' => [0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010],
+        ')' => [0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000],
+        '[' => [0b01110, 0b01000, 0b01000, 0b01000, 0b01000, 0b01000, 0b01110],
+        ']' => [0b01110, 0b00010, 0b00010, 0b00010, 0b00010, 0b00010, 0b01110],
+        '_' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111],
+        _ => [0; 7],
+    }
+}
+
+fn preview_mat_rgba(
+    mats: &[MaterialItem],
+    snapshots: &std::collections::HashMap<String, MaterialSnapshot>,
+    id: &str,
+) -> [u8; 4] {
+    match id {
+        "metal_chrome" => [214, 222, 235, 255],
+        "gola_alu" => [108, 118, 134, 255],
+        "led_warm" => [255, 245, 209, 255],
+        "leg_chrome" => [210, 218, 228, 255],
+        "leg_black" => [32, 36, 42, 255],
+        "leg_wood" => [184, 143, 97, 255],
+        "leg_brass" => [209, 173, 87, 255],
+        "app_dark" => [28, 34, 46, 255],
+        "app_inox" => [194, 202, 212, 255],
+        "app_white" => [244, 246, 250, 255],
+        "glass_clear" => [160, 220, 250, 120],
+        "glass_smoked" => [72, 86, 108, 150],
+        _ => mats
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| m.color)
+            .or_else(|| snapshots.get(id).map(|s| s.color))
+            .unwrap_or([216, 220, 226, 255]),
+    }
+}
+
+fn cab_short_tag(cat: CabinetCategory) -> &'static str {
+    match cat {
+        CabinetCategory::Sink => "SINK",
+        CabinetCategory::Hob => "HOB",
+        CabinetCategory::Dishwasher => "DW",
+        CabinetCategory::Fridge => "FRIDGE",
+        CabinetCategory::OvenTall => "OVEN",
+        CabinetCategory::Tall => "TALL",
+        CabinetCategory::Hood => "HOOD",
+        CabinetCategory::Wall => "WALL",
+        CabinetCategory::CornerLBase | CabinetCategory::CornerLWall => "CORNER",
+        CabinetCategory::BlindCornerBase => "BLIND",
+        CabinetCategory::Island => "ISLAND",
+        CabinetCategory::Drawer => "DRW",
+        CabinetCategory::Wardrobe
+        | CabinetCategory::HingedWardrobe
+        | CabinetCategory::CornerWardrobe
+        | CabinetCategory::SlopedWardrobe => "WARD",
+        CabinetCategory::DressingOpen => "DRESS",
+        CabinetCategory::Base => "BASE",
+        _ => "MOD",
+    }
+}
+
+fn cab_local_to_world_2d(cab: &CabinetModule, lx: f32, lz: f32) -> (f32, f32) {
+    let rad = cab.rotation_y.to_radians();
+    let cs = rad.cos();
+    let sn = rad.sin();
+    (cab.x + lx * cs + lz * sn, cab.z - lx * sn + lz * cs)
+}
+
+fn write_rgba_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+    let file = std::fs::File::create(path)
+        .map_err(|e| format!("PNG dosyası oluşturulamadı ({}): {}", path.display(), e))?;
+    let writer = BufWriter::new(file);
+    let mut enc = png::Encoder::new(writer, width, height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut png_writer = enc
+        .write_header()
+        .map_err(|e| format!("PNG başlık hatası: {}", e))?;
+    png_writer
+        .write_image_data(rgba)
+        .map_err(|e| format!("PNG veri yazma hatası: {}", e))?;
+    Ok(())
+}
+
+struct IsoFace {
+    pts: Vec<Vec3>,
+    normal: Vec3,
+    color: [u8; 4],
+    edge: [u8; 4],
+    depth: f32,
+}
+
+fn push_iso_box(
+    faces: &mut Vec<IsoFace>,
+    xf: Mat4,
+    size: Vec3,
+    col: [u8; 4],
+    edge: [u8; 4],
+    cam_fwd: Vec3,
+) {
+    let hx = size.x * 0.5;
+    let hy = size.y * 0.5;
+    let hz = size.z * 0.5;
+    let v = [
+        xf.transform_point3(Vec3::new(-hx, -hy, -hz)),
+        xf.transform_point3(Vec3::new(hx, -hy, -hz)),
+        xf.transform_point3(Vec3::new(hx, hy, -hz)),
+        xf.transform_point3(Vec3::new(-hx, hy, -hz)),
+        xf.transform_point3(Vec3::new(-hx, -hy, hz)),
+        xf.transform_point3(Vec3::new(hx, -hy, hz)),
+        xf.transform_point3(Vec3::new(hx, hy, hz)),
+        xf.transform_point3(Vec3::new(-hx, hy, hz)),
+    ];
+    let quads: [([usize; 4], Vec3); 6] = [
+        ([3, 2, 6, 7], Vec3::Y),       // +Y Top
+        ([0, 4, 5, 1], Vec3::NEG_Y),   // -Y Bottom
+        ([4, 7, 6, 5], Vec3::Z),       // +Z Front
+        ([0, 1, 2, 3], Vec3::NEG_Z),   // -Z Back
+        ([1, 5, 6, 2], Vec3::X),       // +X Right
+        ([0, 3, 7, 4], Vec3::NEG_X),   // -X Left
+    ];
+    for (idxs, local_n) in quads {
+        let wn = xf.transform_vector3(local_n).normalize_or_zero();
+        // Keep faces visible from camera (normal opposes camera forward vector)
+        if wn.dot(cam_fwd) > 0.08 {
+            continue;
+        }
+        let pts = vec![v[idxs[0]], v[idxs[1]], v[idxs[2]], v[idxs[3]]];
+        let depth = pts.iter().map(|p| p.dot(cam_fwd)).sum::<f32>() * 0.25;
+        faces.push(IsoFace {
+            pts,
+            normal: wn,
+            color: col,
+            edge,
+            depth,
+        });
+    }
+}
+
+fn push_iso_poly_prism_y(
+    faces: &mut Vec<IsoFace>,
+    xf: Mat4,
+    poly: &[Point2D],
+    y_top: f32,
+    extrude_h: f32,
+    col: [u8; 4],
+    edge: [u8; 4],
+    cam_fwd: Vec3,
+) {
+    if poly.len() < 3 {
+        return;
+    }
+    let y_bot = y_top - extrude_h;
+    let top_pts: Vec<Vec3> = poly
+        .iter()
+        .map(|p| xf.transform_point3(Vec3::new(p.x, y_top, p.y)))
+        .collect();
+    let bot_pts: Vec<Vec3> = poly
+        .iter()
+        .map(|p| xf.transform_point3(Vec3::new(p.x, y_bot, p.y)))
+        .collect();
+    let n_up = xf.transform_vector3(Vec3::Y).normalize_or_zero();
+    if n_up.dot(cam_fwd) <= 0.08 {
+        let depth = top_pts.iter().map(|p| p.dot(cam_fwd)).sum::<f32>() / top_pts.len() as f32;
+        faces.push(IsoFace {
+            pts: top_pts.clone(),
+            normal: n_up,
+            color: col,
+            edge,
+            depth,
+        });
+    }
+    let n = poly.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let q = vec![top_pts[i], top_pts[j], bot_pts[j], bot_pts[i]];
+        let e1 = q[1] - q[0];
+        let e2 = q[3] - q[0];
+        let mut sn = e1.cross(e2).normalize_or_zero();
+        if sn.dot(cam_fwd) > 0.0 {
+            sn = -sn;
+        }
+        let depth = q.iter().map(|p| p.dot(cam_fwd)).sum::<f32>() * 0.25;
+        faces.push(IsoFace {
+            pts: q,
+            normal: sn,
+            color: col,
+            edge,
+            depth,
+        });
+    }
+}
+
+fn render_dual_viewport_preview_rgba(
+    prj: &ProjectRecord,
+    mats: &[MaterialItem],
+    hw: &[HardwareItem],
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
+    let design = &prj.design;
+    let ergo = audit_room_ergonomics(design);
+    let mut canvas = PixelCanvas::new(width, height, [248, 250, 252, 255]);
+
+    let w_i = width as i32;
+    let h_i = height as i32;
+    let header_h = 44;
+    let subhdr_h = 24;
+    let footer_h = 28;
+    let mid_x = w_i / 2;
+
+    // 1. Top Navy Banner
+    canvas.fill_rect(0, 0, w_i, header_h, [15, 23, 42, 255]);
+    let left_hdr = format!("FURNICAD PREVIEW | {}", prj.code);
+    canvas.draw_text(14, 15, &left_hdr, 2, [255, 255, 255, 255]);
+    let right_hdr = format!(
+        "{:.0}X{:.0}X{:.0}MM | {} MOD | NKBA {}/100",
+        design.width,
+        design.depth,
+        design.height,
+        design.cabinets.len(),
+        ergo.score
+    );
+    let rh_w = (right_hdr.chars().count() as i32 * 6) * 2;
+    let rh_scale = if rh_w < w_i / 2 - 20 { 2 } else { 1 };
+    let rh_px = right_hdr.chars().count() as i32 * 6 * rh_scale;
+    canvas.draw_text(
+        (w_i - rh_px - 14).max(mid_x),
+        if rh_scale == 2 { 15 } else { 19 },
+        &right_hdr,
+        rh_scale,
+        [253, 224, 71, 255],
+    );
+
+    // 2. Panel Subheaders & Divider
+    canvas.fill_rect(0, header_h, mid_x, subhdr_h, [226, 232, 240, 255]);
+    canvas.fill_rect(mid_x, header_h, w_i - mid_x, subhdr_h, [226, 232, 240, 255]);
+    canvas.draw_text(14, header_h + 8, "2D ARCHITECTURAL PLAN (TOP VIEW)", 1, [15, 23, 42, 255]);
+    canvas.draw_text(
+        mid_x + 14,
+        header_h + 8,
+        "3D ISOMETRIC PERSPECTIVE",
+        1,
+        [15, 23, 42, 255],
+    );
+    canvas.fill_rect(mid_x - 1, header_h, 2, h_i - header_h - footer_h, [148, 163, 184, 255]);
+
+    // 3. Bottom Legend Footer
+    let foot_y = h_i - footer_h;
+    canvas.fill_rect(0, foot_y, w_i, footer_h, [241, 245, 249, 255]);
+    canvas.fill_rect(0, foot_y, w_i, 1, [203, 213, 225, 255]);
+    let legend_items: [([u8; 4], &str); 6] = [
+        ([51, 65, 85, 255], "WALL"),
+        ([235, 228, 214, 255], "BASE/DRW"),
+        ([56, 189, 248, 150], "UPPER WALL"),
+        ([186, 200, 218, 255], "TALL/FRIDGE"),
+        ([153, 246, 228, 255], "SINK/HOB"),
+        ([245, 158, 11, 255], "MEP FIXTURE"),
+    ];
+    let mut lx = 16;
+    for (sw_col, lbl) in legend_items {
+        canvas.fill_rect(lx, foot_y + 8, 12, 12, sw_col);
+        canvas.stroke_rect(lx, foot_y + 8, 12, 12, [71, 85, 105, 255]);
+        canvas.draw_text(lx + 16, foot_y + 11, lbl, 1, [30, 41, 59, 255]);
+        lx += 24 + (lbl.len() as i32 * 6) + 14;
+    }
+
+    let body_top = header_h + subhdr_h;
+    let body_bot = foot_y - 1;
+    let left_clip = (2, body_top + 1, mid_x - 3, body_bot);
+    let right_clip = (mid_x + 2, body_top + 1, w_i - 3, body_bot);
+
+    // ============================================================
+    // LEFT PANEL: 2D ARCHITECTURAL PLAN
+    // ============================================================
+    let floor_poly = compute_room_floor_polygon(design);
+    let mut min_x = 0.0_f32;
+    let mut max_x = design.width.max(1000.0);
+    let mut min_z = 0.0_f32;
+    let mut max_z = design.depth.max(1000.0);
+    for p in &floor_poly {
+        min_x = min_x.min(p.x);
+        max_x = max_x.max(p.x);
+        min_z = min_z.min(p.y);
+        max_z = max_z.max(p.y);
+    }
+    for w in &design.walls {
+        min_x = min_x.min(w.x1).min(w.x2);
+        max_x = max_x.max(w.x1).max(w.x2);
+        min_z = min_z.min(w.y1).min(w.y2);
+        max_z = max_z.max(w.y1).max(w.y2);
+    }
+    for c in &design.cabinets {
+        let bb = cabinet_world_aabb(c);
+        min_x = min_x.min(bb.min_x);
+        max_x = max_x.max(bb.max_x);
+        min_z = min_z.min(bb.min_z);
+        max_z = max_z.max(bb.max_z);
+    }
+    let world_w = (max_x - min_x).max(600.0);
+    let world_d = (max_z - min_z).max(600.0);
+    let pad2d = 46.0_f32;
+    let lp_w = (left_clip.2 - left_clip.0) as f32;
+    let lp_h = (left_clip.3 - left_clip.1) as f32;
+    let scale2d = ((lp_w - pad2d * 2.0) / world_w)
+        .min((lp_h - pad2d * 2.0) / world_d)
+        .max(0.01);
+    let ox2d = left_clip.0 as f32 + (lp_w - world_w * scale2d) * 0.5 - min_x * scale2d;
+    let oy2d = left_clip.1 as f32 + (lp_h - world_d * scale2d) * 0.5 - min_z * scale2d;
+    let to_2d = |wx: f32, wz: f32| -> (f32, f32) { (ox2d + wx * scale2d, oy2d + wz * scale2d) };
+
+    // Floor polygon + 500mm architectural grid
+    let floor_pts_2d: Vec<(f32, f32)> = floor_poly.iter().map(|p| to_2d(p.x, p.y)).collect();
+    canvas.fill_polygon(&floor_pts_2d, [255, 255, 255, 255], left_clip);
+    let gx_start = (min_x / 500.0).ceil() as i32 * 500;
+    let mut gx = gx_start;
+    while (gx as f32) < max_x {
+        let p0 = to_2d(gx as f32, min_z);
+        let p1 = to_2d(gx as f32, max_z);
+        canvas.draw_line(p0.0, p0.1, p1.0, p1.1, [226, 232, 240, 255], 1);
+        gx += 500;
+    }
+    let gz_start = (min_z / 500.0).ceil() as i32 * 500;
+    let mut gz = gz_start;
+    while (gz as f32) < max_z {
+        let p0 = to_2d(min_x, gz as f32);
+        let p1 = to_2d(max_x, gz as f32);
+        canvas.draw_line(p0.0, p0.1, p1.0, p1.1, [226, 232, 240, 255], 1);
+        gz += 500;
+    }
+    canvas.stroke_polygon(&floor_pts_2d, [100, 116, 139, 255], 1);
+
+    // Walls (thick filled quads)
+    for w in &design.walls {
+        let dx = w.x2 - w.x1;
+        let dy = w.y2 - w.y1;
+        let len = dx.hypot(dy).max(1.0);
+        let nx = -dy / len * (w.thickness * 0.5);
+        let ny = dx / len * (w.thickness * 0.5);
+        let quad = [
+            to_2d(w.x1 + nx, w.y1 + ny),
+            to_2d(w.x2 + nx, w.y2 + ny),
+            to_2d(w.x2 - nx, w.y2 - ny),
+            to_2d(w.x1 - nx, w.y1 - ny),
+        ];
+        canvas.fill_polygon(&quad, [51, 65, 85, 255], left_clip);
+        canvas.stroke_polygon(&quad, [15, 23, 42, 255], 1);
+    }
+
+    // Structural columns / beams
+    for st in &design.structures {
+        let quad = [
+            to_2d(st.x, st.z),
+            to_2d(st.x + st.width, st.z),
+            to_2d(st.x + st.width, st.z + st.depth),
+            to_2d(st.x, st.z + st.depth),
+        ];
+        canvas.fill_polygon(&quad, [148, 163, 184, 220], left_clip);
+        canvas.stroke_polygon(&quad, [51, 65, 85, 255], 1);
+    }
+
+    // MEP wall fixtures
+    let rcx = design.width * 0.5;
+    let rcz = design.depth * 0.5;
+    for fx in &design.fixtures {
+        let Some(w) = design.walls.iter().find(|x| x.id == fx.wall_id) else {
+            continue;
+        };
+        let fb = wall_fixture_world_box(fx, w, rcx, rcz);
+        let fx_col = match fx.kind {
+            WallFixtureKind::Window => [56, 189, 248, 255],
+            WallFixtureKind::Door => [180, 83, 9, 255],
+            WallFixtureKind::WaterValve => [37, 99, 235, 255],
+            WallFixtureKind::GasPipeValve => [245, 158, 11, 255],
+            WallFixtureKind::ElectricalOutlet => [124, 58, 237, 255],
+            WallFixtureKind::CombiBoiler => [71, 85, 105, 255],
+        };
+        let quad = [
+            to_2d(fb.aabb.min_x, fb.aabb.min_z),
+            to_2d(fb.aabb.max_x, fb.aabb.min_z),
+            to_2d(fb.aabb.max_x, fb.aabb.max_z),
+            to_2d(fb.aabb.min_x, fb.aabb.max_z),
+        ];
+        canvas.fill_polygon(&quad, fx_col, left_clip);
+        canvas.stroke_polygon(&quad, [15, 23, 42, 255], 1);
+    }
+
+    // Cabinets in 2D Plan: Pass 0 = Floor/Base/Tall/Island, Pass 1 = Wall-hung uppers
+    for pass in 0..2 {
+        for cab in &design.cabinets {
+            let is_upper = cab.category.is_wall_hung();
+            if (pass == 0 && is_upper) || (pass == 1 && !is_upper) {
+                continue;
+            }
+            let poly_2d: Vec<(f32, f32)> = if cab.category.is_l_corner() {
+                let cg = corner_local_geometry(cab);
+                cg.footprint_poly
+                    .iter()
+                    .map(|p| {
+                        let (wx, wz) = cab_local_to_world_2d(cab, p.x, p.y);
+                        to_2d(wx, wz)
+                    })
+                    .collect()
+            } else {
+                [
+                    cab_local_to_world_2d(cab, 0.0, 0.0),
+                    cab_local_to_world_2d(cab, cab.width, 0.0),
+                    cab_local_to_world_2d(cab, cab.width, cab.depth),
+                    cab_local_to_world_2d(cab, 0.0, cab.depth),
+                ]
+                .iter()
+                .map(|&(wx, wz)| to_2d(wx, wz))
+                .collect()
+            };
+
+            let (fill_col, border_col) = if is_upper {
+                ([56, 189, 248, 88], [2, 132, 199, 255])
+            } else if cab.category == CabinetCategory::Sink || cab.appliance == ApplianceType::Sink {
+                ([204, 251, 241, 245], [13, 148, 136, 255])
+            } else if cab.category == CabinetCategory::Hob || cab.appliance == ApplianceType::Hob {
+                ([226, 232, 240, 245], [30, 41, 59, 255])
+            } else if matches!(
+                cab.category,
+                CabinetCategory::Fridge | CabinetCategory::OvenTall | CabinetCategory::Tall
+            ) {
+                ([195, 208, 224, 245], [30, 41, 59, 255])
+            } else if cab.category == CabinetCategory::Island {
+                ([254, 243, 199, 245], [180, 83, 9, 255])
+            } else {
+                ([238, 231, 218, 245], [51, 65, 85, 255])
+            };
+
+            canvas.fill_polygon(&poly_2d, fill_col, left_clip);
+            canvas.stroke_polygon(&poly_2d, border_col, if is_upper { 1 } else { 2 });
+
+            // Sink basin & Hob burners architectural plan symbols
+            if cab.category == CabinetCategory::Sink || cab.appliance == ApplianceType::Sink {
+                let sw = (cab.width * 0.62).min(520.0);
+                let sd = (cab.depth * 0.56).min(380.0);
+                let lx0 = (cab.width - sw) * 0.5;
+                let lz0 = (cab.depth - sd) * 0.5;
+                let basin: Vec<(f32, f32)> = [
+                    (lx0, lz0),
+                    (lx0 + sw, lz0),
+                    (lx0 + sw, lz0 + sd),
+                    (lx0, lz0 + sd),
+                ]
+                .iter()
+                .map(|&(lx, lz)| {
+                    let (wx, wz) = cab_local_to_world_2d(cab, lx, lz);
+                    to_2d(wx, wz)
+                })
+                .collect();
+                canvas.fill_polygon(&basin, [148, 163, 184, 180], left_clip);
+                canvas.stroke_polygon(&basin, [15, 23, 42, 255], 1);
+            } else if cab.category == CabinetCategory::Hob || cab.appliance == ApplianceType::Hob {
+                let hw_mm = (cab.width * 0.68).min(540.0);
+                let hd_mm = (cab.depth * 0.68).min(450.0);
+                let lx0 = (cab.width - hw_mm) * 0.5;
+                let lz0 = (cab.depth - hd_mm) * 0.5;
+                let hob_poly: Vec<(f32, f32)> = [
+                    (lx0, lz0),
+                    (lx0 + hw_mm, lz0),
+                    (lx0 + hw_mm, lz0 + hd_mm),
+                    (lx0, lz0 + hd_mm),
+                ]
+                .iter()
+                .map(|&(lx, lz)| {
+                    let (wx, wz) = cab_local_to_world_2d(cab, lx, lz);
+                    to_2d(wx, wz)
+                })
+                .collect();
+                canvas.fill_polygon(&hob_poly, [30, 41, 59, 230], left_clip);
+                for (bx, bz, r) in [
+                    (0.28, 0.30, 62.0_f32),
+                    (0.72, 0.30, 52.0),
+                    (0.28, 0.72, 48.0),
+                    (0.72, 0.72, 68.0),
+                ] {
+                    let (wx, wz) = cab_local_to_world_2d(cab, lx0 + hw_mm * bx, lz0 + hd_mm * bz);
+                    let (sx, sy) = to_2d(wx, wz);
+                    canvas.draw_circle_outline(sx, sy, (r * scale2d).max(3.0), [241, 245, 249, 255]);
+                }
+            }
+
+            // Label centered in cabinet footprint
+            let (cx_2d, cy_2d) = if !poly_2d.is_empty() {
+                let sx: f32 = poly_2d.iter().map(|p| p.0).sum::<f32>() / poly_2d.len() as f32;
+                let sy: f32 = poly_2d.iter().map(|p| p.1).sum::<f32>() / poly_2d.len() as f32;
+                (sx as i32, sy as i32)
+            } else {
+                (0, 0)
+            };
+            let tag = cab_short_tag(cab.category);
+            if !is_upper {
+                canvas.draw_text_centered(cx_2d, cy_2d - 4, tag, 1, [15, 23, 42, 255]);
+                canvas.draw_text_centered(
+                    cx_2d,
+                    cy_2d + 5,
+                    &format!("{:.0}", cab.width),
+                    1,
+                    [51, 65, 85, 255],
+                );
+            } else {
+                canvas.draw_text_centered(cx_2d, cy_2d, tag, 1, [3, 105, 161, 255]);
+            }
+        }
+    }
+
+    // Overall room dimension lines on 2D plan
+    let dim_col = [3, 105, 161, 255];
+    let (dx0, dy_top) = to_2d(min_x, min_z);
+    let (dx1, _) = to_2d(max_x, min_z);
+    let dim_y = (dy_top - 18.0).max(left_clip.1 as f32 + 12.0);
+    canvas.draw_line(dx0, dim_y, dx1, dim_y, dim_col, 1);
+    canvas.draw_line(dx0, dim_y - 4.0, dx0, dim_y + 4.0, dim_col, 1);
+    canvas.draw_line(dx1, dim_y - 4.0, dx1, dim_y + 4.0, dim_col, 1);
+    canvas.draw_text_centered(
+        ((dx0 + dx1) * 0.5) as i32,
+        dim_y as i32 - 8,
+        &format!("{:.0} MM", design.width),
+        1,
+        dim_col,
+    );
+
+    let (_, dz0) = to_2d(min_x, min_z);
+    let (_, dz1) = to_2d(min_x, max_z);
+    let dim_x = (dx0 - 18.0).max(left_clip.0 as f32 + 24.0);
+    canvas.draw_line(dim_x, dz0, dim_x, dz1, dim_col, 1);
+    canvas.draw_line(dim_x - 4.0, dz0, dim_x + 4.0, dz0, dim_col, 1);
+    canvas.draw_line(dim_x - 4.0, dz1, dim_x + 4.0, dz1, dim_col, 1);
+    canvas.draw_text_centered(
+        dim_x as i32,
+        ((dz0 + dz1) * 0.5) as i32 - 6,
+        &format!("{:.0}", design.depth),
+        1,
+        dim_col,
+    );
+
+    // ============================================================
+    // RIGHT PANEL: 3D ISOMETRIC PERSPECTIVE (Painter's Algorithm)
+    // ============================================================
+    // Soft studio gradient backdrop inside right panel
+    canvas.fill_rect(
+        right_clip.0,
+        right_clip.1,
+        right_clip.2 - right_clip.0 + 1,
+        right_clip.3 - right_clip.1 + 1,
+        [241, 245, 249, 255],
+    );
+
+    // Camera looking from (+X, +Y, +Z) toward room origin so back walls (Z=0, X=0) sit behind cabinets
+    let yaw = 37.0_f32.to_radians();
+    let pitch = 27.0_f32.to_radians();
+    let cam_fwd = Vec3::new(
+        -pitch.cos() * yaw.sin(),
+        -pitch.sin(),
+        -pitch.cos() * yaw.cos(),
+    )
+    .normalize();
+    let cam_right = cam_fwd.cross(Vec3::Y).normalize();
+    let cam_up = cam_right.cross(cam_fwd).normalize();
+    let light_dir = Vec3::new(0.45, 0.82, 0.36).normalize();
+
+    let mut faces: Vec<IsoFace> = Vec::with_capacity(2048);
+
+    // 3D Floor Polygon (shifted 2mm below Y=0 to prevent Z-fighting with plinth bottoms)
+    if floor_poly.len() >= 3 {
+        let floor_3d: Vec<Vec3> = floor_poly
+            .iter()
+            .map(|p| Vec3::new(p.x, -2.0, p.y))
+            .collect();
+        let f_depth = floor_3d.iter().map(|p| p.dot(cam_fwd)).sum::<f32>() / floor_3d.len() as f32;
+        faces.push(IsoFace {
+            pts: floor_3d,
+            normal: Vec3::Y,
+            color: [226, 232, 240, 255],
+            edge: [148, 163, 184, 255],
+            depth: f_depth,
+        });
+    }
+
+    // 3D Room Walls (cutaway front-blocking walls so cabinets are always clearly visible!)
+    for w in &design.walls {
+        let len = wall_length(w);
+        let ang = -(w.y2 - w.y1).atan2(w.x2 - w.x1);
+        let mid_x_w = (w.x1 + w.x2) * 0.5;
+        let mid_z_w = (w.y1 + w.y2) * 0.5;
+        let is_front_wall =
+            mid_z_w > design.depth * 0.78 || mid_x_w > design.width * 0.78;
+        let eff_h = if is_front_wall { 180.0 } else { w.height };
+        let xf = Mat4::from_translation(Vec3::new(mid_x_w, eff_h * 0.5, mid_z_w))
+            * Mat4::from_rotation_y(ang);
+        push_iso_box(
+            &mut faces,
+            xf,
+            Vec3::new(len, eff_h, w.thickness),
+            [236, 238, 242, 255],
+            [148, 163, 184, 255],
+            cam_fwd,
+        );
+    }
+
+    // 3D Structures
+    for cs in &design.structures {
+        let xf = Mat4::from_translation(Vec3::new(
+            cs.x + cs.width * 0.5,
+            cs.y + cs.height * 0.5,
+            cs.z + cs.depth * 0.5,
+        ));
+        push_iso_box(
+            &mut faces,
+            xf,
+            Vec3::new(cs.width, cs.height, cs.depth),
+            [186, 196, 210, 255],
+            [71, 85, 105, 255],
+            cam_fwd,
+        );
+    }
+
+    // 3D MEP Fixtures
+    for fx in &design.fixtures {
+        let Some(w) = design.walls.iter().find(|x| x.id == fx.wall_id) else {
+            continue;
+        };
+        let fb = wall_fixture_world_box(fx, w, rcx, rcz);
+        let fx_col = match fx.kind {
+            WallFixtureKind::Window => [125, 211, 252, 210],
+            WallFixtureKind::Door => [180, 118, 68, 255],
+            WallFixtureKind::WaterValve => [59, 130, 246, 255],
+            WallFixtureKind::GasPipeValve => [245, 158, 11, 255],
+            WallFixtureKind::ElectricalOutlet => [139, 92, 246, 255],
+            WallFixtureKind::CombiBoiler => [226, 232, 240, 255],
+        };
+        let xf = Mat4::from_translation(Vec3::new(fb.center[0], fb.center[1], fb.center[2]))
+            * Mat4::from_rotation_y(fb.rotation_y_deg.to_radians());
+        push_iso_box(
+            &mut faces,
+            xf,
+            Vec3::new(fb.size[0], fb.size[1], fb.size[2]),
+            fx_col,
+            [30, 41, 59, 200],
+            cam_fwd,
+        );
+    }
+
+    // 3D Cabinets (Carcass, Doors, Drawers, Hoods, Fridges, Gola, LED)
+    for (i, cab) in design.cabinets.iter().enumerate() {
+        let (_p, _h, boxes, _n) = generate_cabinet_parts(cab, mats, hw, i, Some(design));
+        let cab_xf = Mat4::from_translation(Vec3::new(cab.x, cab.y, cab.z))
+            * Mat4::from_rotation_y(cab.rotation_y.to_radians());
+        for b in boxes {
+            let col = if b.role == Part3DRole::GlassShelf || b.role == Part3DRole::Glass {
+                [150, 216, 248, 135]
+            } else {
+                preview_mat_rgba(mats, &design.material_snapshots, &b.material_id)
+            };
+            let edge = [30, 41, 59, 175];
+            if b.poly.len() >= 3 && b.poly_plane == 1 {
+                let po = Mat4::from_translation(Vec3::new(
+                    b.poly_origin[0],
+                    b.poly_origin[1],
+                    b.poly_origin[2],
+                ));
+                push_iso_poly_prism_y(
+                    &mut faces,
+                    cab_xf * po,
+                    &b.poly,
+                    0.0,
+                    b.extrude_depth,
+                    col,
+                    edge,
+                    cam_fwd,
+                );
+                continue;
+            }
+            let box_rot = if b.rot_y_deg.abs() > 1e-4 {
+                Mat4::from_rotation_y(b.rot_y_deg.to_radians())
+            } else {
+                Mat4::IDENTITY
+            };
+            let xf = cab_xf * Mat4::from_translation(Vec3::new(b.cx, b.cy, b.cz)) * box_rot;
+            push_iso_box(&mut faces, xf, Vec3::new(b.w, b.h, b.d), col, edge, cam_fwd);
+        }
+    }
+
+    // 3D Auto Trim: Countertops (with 4-strip true Sink/Hob cutouts!), Backsplash, Crown, Plinth
+    let trim = generate_auto_trim(design);
+    for tb in trim.boxes {
+        let col = tb.color;
+        let edge = [51, 65, 85, 190];
+        if !tb.poly.is_empty() {
+            let poly_xf = Mat4::from_translation(Vec3::new(tb.x, 0.0, tb.z))
+                * Mat4::from_rotation_y(tb.rotation_y.to_radians());
+            push_iso_poly_prism_y(
+                &mut faces,
+                poly_xf,
+                &tb.poly,
+                tb.cy + tb.h * 0.5,
+                tb.h,
+                col,
+                edge,
+                cam_fwd,
+            );
+            continue;
+        }
+        let xf = Mat4::from_translation(Vec3::new(tb.x, 0.0, tb.z))
+            * Mat4::from_rotation_y(tb.rotation_y.to_radians())
+            * Mat4::from_translation(Vec3::new(tb.cx, tb.cy, tb.cz));
+
+        if tb.kind == 0 {
+            if let Some([rcx_l, rcz_l, cw, cd]) = tb.cutout_rect {
+                let hw_l = tb.w * 0.5;
+                let hd_l = tb.d * 0.5;
+                let x0 = (rcx_l - cw * 0.5).clamp(-hw_l + 24.0, hw_l - 24.0);
+                let x1 = (rcx_l + cw * 0.5).clamp(x0 + 20.0, hw_l - 24.0);
+                let z0 = (rcz_l - cd * 0.5).clamp(-hd_l + 24.0, hd_l - 24.0);
+                let z1 = (rcz_l + cd * 0.5).clamp(z0 + 20.0, hd_l - 24.0);
+                let hole_w = (x1 - x0).max(20.0);
+                let hole_d = (z1 - z0).max(20.0);
+                let hole_cx = (x0 + x1) * 0.5;
+                let hole_cz = (z0 + z1) * 0.5;
+
+                // 4 perimeter strips
+                push_iso_box(
+                    &mut faces,
+                    xf * Mat4::from_translation(Vec3::new((-hw_l + x0) * 0.5, 0.0, 0.0)),
+                    Vec3::new((x0 + hw_l).max(1.0), tb.h, tb.d),
+                    col,
+                    edge,
+                    cam_fwd,
+                );
+                push_iso_box(
+                    &mut faces,
+                    xf * Mat4::from_translation(Vec3::new((x1 + hw_l) * 0.5, 0.0, 0.0)),
+                    Vec3::new((hw_l - x1).max(1.0), tb.h, tb.d),
+                    col,
+                    edge,
+                    cam_fwd,
+                );
+                push_iso_box(
+                    &mut faces,
+                    xf * Mat4::from_translation(Vec3::new(hole_cx, 0.0, (-hd_l + z0) * 0.5)),
+                    Vec3::new(hole_w, tb.h, (z0 + hd_l).max(1.0)),
+                    col,
+                    edge,
+                    cam_fwd,
+                );
+                push_iso_box(
+                    &mut faces,
+                    xf * Mat4::from_translation(Vec3::new(hole_cx, 0.0, (z1 + hd_l) * 0.5)),
+                    Vec3::new(hole_w, tb.h, (hd_l - z1).max(1.0)),
+                    col,
+                    edge,
+                    cam_fwd,
+                );
+
+                // Recessed sink basin or glass hob inside cutout
+                let cut_xf = xf * Mat4::from_translation(Vec3::new(hole_cx, 0.0, hole_cz));
+                if tb.cutout == ApplianceType::Sink {
+                    push_iso_box(
+                        &mut faces,
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, -45.0, 0.0)),
+                        Vec3::new(hole_w, 120.0, hole_d),
+                        [152, 162, 174, 255],
+                        [51, 65, 85, 220],
+                        cam_fwd,
+                    );
+                    push_iso_box(
+                        &mut faces,
+                        cut_xf
+                            * Mat4::from_translation(Vec3::new(
+                                0.0,
+                                tb.h * 0.5 + 130.0,
+                                -hole_d * 0.5 - 35.0,
+                            )),
+                        Vec3::new(26.0, 260.0, 26.0),
+                        [224, 230, 238, 255],
+                        [51, 65, 85, 220],
+                        cam_fwd,
+                    );
+                } else if tb.cutout == ApplianceType::Hob {
+                    push_iso_box(
+                        &mut faces,
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, tb.h * 0.5 + 6.0, 0.0)),
+                        Vec3::new(hole_w + 24.0, 12.0, hole_d + 24.0),
+                        [24, 30, 40, 255],
+                        [148, 163, 184, 220],
+                        cam_fwd,
+                    );
+                }
+                continue;
+            }
+        }
+        push_iso_box(&mut faces, xf, Vec3::new(tb.w, tb.h, tb.d), col, edge, cam_fwd);
+    }
+
+    // Auto-frame all projected 3D vertices cleanly inside the right panel
+    let mut min_u = f32::MAX;
+    let mut max_u = f32::MIN;
+    let mut min_v = f32::MAX;
+    let mut max_v = f32::MIN;
+    for f in &faces {
+        for &p in &f.pts {
+            let u = p.dot(cam_right);
+            let v = p.dot(cam_up);
+            min_u = min_u.min(u);
+            max_u = max_u.max(u);
+            min_v = min_v.min(v);
+            max_v = max_v.max(v);
+        }
+    }
+    if !min_u.is_finite() || max_u <= min_u {
+        min_u = -1000.0;
+        max_u = 1000.0;
+        min_v = -1000.0;
+        max_v = 1000.0;
+    }
+
+    let rp_w = (right_clip.2 - right_clip.0) as f32;
+    let rp_h = (right_clip.3 - right_clip.1) as f32;
+    let pad3d = 28.0_f32;
+    let span_u = (max_u - min_u).max(100.0);
+    let span_v = (max_v - min_v).max(100.0);
+    let scale3d = ((rp_w - pad3d * 2.0) / span_u)
+        .min((rp_h - pad3d * 2.0) / span_v)
+        .max(0.01);
+    let ox3d = right_clip.0 as f32 + (rp_w - span_u * scale3d) * 0.5 - min_u * scale3d;
+    let oy3d = right_clip.1 as f32 + (rp_h - span_v * scale3d) * 0.5 + max_v * scale3d;
+
+    // Per-pixel Z-buffer rasterization (smaller cam_fwd dot = closer to camera!)
+    let mut zbuf = vec![f32::INFINITY; width as usize * height as usize];
+
+    struct ProjectedFace {
+        verts: Vec<(f32, f32, f32)>,
+        shaded: [u8; 4],
+        edge: [u8; 4],
+        depth: f32,
+        opaque: bool,
+    }
+
+    let mut projected: Vec<ProjectedFace> = Vec::with_capacity(faces.len());
+    for f in &faces {
+        let verts: Vec<(f32, f32, f32)> = f
+            .pts
+            .iter()
+            .map(|&p| {
+                let sx = ox3d + p.dot(cam_right) * scale3d;
+                let sy = oy3d - p.dot(cam_up) * scale3d;
+                let sz = p.dot(cam_fwd);
+                (sx, sy, sz)
+            })
+            .collect();
+        let ndl = f.normal.dot(light_dir).clamp(0.0, 1.0);
+        let shade = 0.64 + 0.36 * ndl;
+        let shaded = [
+            ((f.color[0] as f32 * shade).round() as i32).clamp(0, 255) as u8,
+            ((f.color[1] as f32 * shade).round() as i32).clamp(0, 255) as u8,
+            ((f.color[2] as f32 * shade).round() as i32).clamp(0, 255) as u8,
+            f.color[3],
+        ];
+        projected.push(ProjectedFace {
+            verts,
+            shaded,
+            edge: f.edge,
+            depth: f.depth,
+            opaque: f.color[3] == 255,
+        });
+    }
+
+    // Pass 1: Rasterize all opaque faces into per-pixel Z-buffer
+    for pf in projected.iter().filter(|p| p.opaque) {
+        canvas.fill_polygon_z(&mut zbuf, &pf.verts, pf.shaded, true, right_clip);
+    }
+
+    // Pass 2: Rasterize depth-tested wireframe edges on opaque faces (12mm camera bias prevents z-fighting while hiding occluded edges!)
+    for pf in projected.iter().filter(|p| p.opaque) {
+        let n = pf.verts.len();
+        for i in 0..n {
+            canvas.draw_line_z(
+                &zbuf,
+                pf.verts[i],
+                pf.verts[(i + 1) % n],
+                pf.edge,
+                12.0,
+                right_clip,
+            );
+        }
+    }
+
+    // Pass 3: Rasterize translucent faces (glass/windows) back-to-front with read-only Z-test
+    let mut trans_idxs: Vec<usize> = projected
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !p.opaque)
+        .map(|(i, _)| i)
+        .collect();
+    trans_idxs.sort_by(|&a, &b| projected[b].depth.total_cmp(&projected[a].depth));
+    for idx in trans_idxs {
+        let pf = &projected[idx];
+        canvas.fill_polygon_z(&mut zbuf, &pf.verts, pf.shaded, false, right_clip);
+        let n = pf.verts.len();
+        for i in 0..n {
+            canvas.draw_line_z(
+                &zbuf,
+                pf.verts[i],
+                pf.verts[(i + 1) % n],
+                pf.edge,
+                12.0,
+                right_clip,
+            );
+        }
+    }
+
+    canvas.rgba
+}
+
+// ============================================================
+// MCP Tools JSON Schema Definitions (All 18 Bilingual Tools)
 // ============================================================
 
 fn build_tools_schema() -> Vec<Value> {
@@ -2190,6 +3817,8 @@ fn build_tools_schema() -> Vec<Value> {
                     "leg_style": { "type": "string", "enum": ["ChromeRound", "MatteBlackSquare", "WoodTapered", "BrushedBrass"] },
                     "crown_mode": { "type": "string", "enum": ["None", "PerModule", "JoinedRun"] },
                     "hood_style": { "type": "string", "enum": ["BuiltInCabinet", "FrontWoodFascia", "ChimneyExposed", "SlopedGlass"] },
+                    "hardware_brand": { "type": "string", "enum": ["Generic", "Blum", "Hettich", "Samet", "Grass"], "description": "Manufacturer hardware & CNC drilling template (Blum, Hettich, Samet, Grass, Generic)" },
+                    "led_channel_enabled": { "type": "boolean", "description": "Mill 16x8mm CNC LED aluminum channel & include warm LED strip + driver in BOM" },
                     "shelf_count": { "type": "integer" },
                     "door_count": { "type": "integer" },
                     "drawer_count": { "type": "integer" },
@@ -2232,6 +3861,8 @@ fn build_tools_schema() -> Vec<Value> {
                     "hood_fascia_bottom_offset_mm": { "type": "number" },
                     "hood_include_side_panels": { "type": "boolean" },
                     "hood_show_chimney_box": { "type": "boolean" },
+                    "hardware_brand": { "type": "string", "enum": ["Generic", "Blum", "Hettich", "Samet", "Grass"] },
+                    "led_channel_enabled": { "type": "boolean" },
                     "corner_angle_deg": { "type": "number" },
                     "corner_diagonal_front": { "type": "boolean" },
                     "corner_width_b": { "type": "number" },
@@ -2344,6 +3975,64 @@ fn build_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "capture_viewport_preview",
+            "description": "Render a crisp pure-Rust dual-panel PNG preview (Left: 2D architectural plan with angled floor polygon, walls, MEP fixtures & labeled cabinets; Right: 3D isometric perspective of all cabinets, countertops, sink/hob cutouts, hoods & walls) into output_path for headless AI visual inspection. / Oda 2D plan ve 3D izometrik PNG önizleme üretir.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["output_path"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
+                    "output_path": { "type": "string", "description": "Destination PNG file path." },
+                    "width": { "type": "integer", "description": "Image width in pixels (default: 1280, range 640..2560)." },
+                    "height": { "type": "integer", "description": "Image height in pixels (default: 720, range 360..1600)." }
+                }
+            }
+        }),
+        json!({
+            "name": "audit_ergonomics",
+            "description": "Run an NKBA kitchen ergonomics & work-triangle audit on the active room design, returning score/100, Sink-Hob-Fridge triangle legs & perimeter, issues, and passed checks. / NKBA mutfak ergonomi ve iş üçgeni denetimi yapar.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code." },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
+                }
+            }
+        }),
+        json!({
+            "name": "import_dxf_room",
+            "description": "Parse an ASCII AutoCAD DXF room plan (LINE, LWPOLYLINE, POLYLINE) from dxf_path or dxf_content with automatic wall-layer priority and m/cm/mm scaling, optionally applying the walls to the project. / DXF dosyasından oda duvarlarını içe aktarır.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code." },
+                    "dxf_path": { "type": "string", "description": "Path to an ASCII .dxf file on disk." },
+                    "dxf_content": { "type": "string", "description": "Raw ASCII DXF content string (used when dxf_path is omitted)." },
+                    "height_mm": { "type": "number", "description": "Optional wall ceiling height in mm (defaults to project room height)." },
+                    "thickness_mm": { "type": "number", "description": "Optional wall thickness in mm (default: 150)." },
+                    "apply": { "type": "boolean", "description": "If true, replaces the project's walls/dimensions and saves to SQLite. Default: false." }
+                }
+            }
+        }),
+        json!({
+            "name": "manage_rooms",
+            "description": "Manage multiple rooms within a single project: list all rooms, add a new room from template (I/L/U/Angled), or switch the active room and persist to SQLite. / Çok odalı projelerde oda listeleme, ekleme ve geçiş işlemlerini yönetir.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["action"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code." },
+                    "action": { "type": "string", "enum": ["list", "add", "switch"], "description": "Room management operation." },
+                    "name": { "type": "string", "description": "Room name for action='add'." },
+                    "room_index": { "type": "integer", "description": "0-based room index for action='switch'." },
+                    "shape": { "type": "string", "enum": ["I", "L", "U", "Angled"], "description": "Room shape template for action='add' (default: L)." },
+                    "width": { "type": "number", "description": "Room width in mm for action='add' (default: 3800)." },
+                    "depth": { "type": "number", "description": "Room depth in mm for action='add' (default: 3200)." },
+                    "height": { "type": "number", "description": "Ceiling height in mm for action='add' (default: 2700)." }
+                }
+            }
+        }),
     ]
 }
 
@@ -2446,14 +4135,14 @@ mod tests {
             .expect("ping response");
         assert_eq!(ping_resp["result"], json!({}));
 
-        // 4. tools/list returns all 14 tools with valid object inputSchema
+        // 4. tools/list returns all 18 tools with valid object inputSchema
         let tools_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .expect("tools/list response");
         let tools = tools_resp["result"]["tools"]
             .as_array()
             .expect("tools array");
-        assert_eq!(tools.len(), 14, "Must expose exactly 14 FurniCAD MCP tools");
+        assert_eq!(tools.len(), 18, "Must expose exactly 18 FurniCAD MCP tools");
 
         let expected_names = [
             "list_projects",
@@ -2470,6 +4159,10 @@ mod tests {
             "export_module_drawings",
             "set_language",
             "export_roughin_blueprint",
+            "capture_viewport_preview",
+            "audit_ergonomics",
+            "import_dxf_room",
+            "manage_rooms",
         ];
         for name in expected_names {
             let t = tools
@@ -2481,7 +4174,7 @@ mod tests {
         }
 
         // 5. Helper config JSON & summary consistency
-        assert_eq!(tool_catalog_summary().len(), 14);
+        assert_eq!(tool_catalog_summary().len(), 18);
         let cfg_str = mcp_client_config_json(
             r"C:\İşler\FurniCAD\atolye-cad-rs\AtolyeCAD.exe",
             Some(r"C:\data\test.sqlite"),
@@ -2842,6 +4535,149 @@ mod tests {
 
         // 5. Blank line emits NO response
         assert!(srv.handle_line("   \r\n").is_none());
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn test_mcp_v34_preview_ergonomics_dxf_rooms_and_hardware() {
+        let (mut srv, db_path) = temp_server("v34");
+
+        let projects = call_tool_ok(&mut srv, 1, "list_projects", json!({}));
+        let project_id = projects["projects"][0]["id"]
+            .as_str()
+            .expect("project_id")
+            .to_string();
+
+        // 1. add_cabinet & update_cabinet with hardware_brand + led_channel_enabled
+        let added = call_tool_ok(
+            &mut srv,
+            2,
+            "add_cabinet",
+            json!({
+                "project_id": project_id,
+                "category": "Wall",
+                "name": "Blum LED Üst Dolap",
+                "width": 800.0,
+                "hardware_brand": "Blum",
+                "led_channel_enabled": true
+            }),
+        );
+        let cab_id = added["cabinet"]["id"].as_str().unwrap().to_string();
+        assert_eq!(added["cabinet"]["hardware_brand"], "Blum");
+        assert_eq!(added["cabinet"]["led_channel_enabled"], true);
+
+        let updated = call_tool_ok(
+            &mut srv,
+            3,
+            "update_cabinet",
+            json!({
+                "project_id": project_id,
+                "cabinet_id": cab_id,
+                "hardware_brand": "Hettich",
+                "led_channel_enabled": false
+            }),
+        );
+        assert_eq!(updated["cabinet"]["hardware_brand"], "Hettich");
+        assert_eq!(updated["cabinet"]["led_channel_enabled"], false);
+
+        // 2. capture_viewport_preview (15th MCP tool) -> valid PNG magic bytes!
+        let png_path = std::env::temp_dir().join(format!("furnicad_prev_{}.png", gen_id("png")));
+        let prev = call_tool_ok(
+            &mut srv,
+            4,
+            "capture_viewport_preview",
+            json!({
+                "project_id": project_id,
+                "output_path": png_path.to_string_lossy(),
+                "width": 1280,
+                "height": 720
+            }),
+        );
+        assert_eq!(prev["width"].as_u64(), Some(1280));
+        assert_eq!(prev["height"].as_u64(), Some(720));
+        assert!(prev["file_size_bytes"].as_u64().unwrap_or(0) > 2000);
+        let png_bytes = std::fs::read(&png_path).expect("read generated preview png");
+        assert!(
+            png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "Preview file must start with valid PNG magic bytes"
+        );
+        let _ = std::fs::remove_file(&png_path);
+
+        // 3. audit_ergonomics (16th MCP tool)
+        let ergo = call_tool_ok(
+            &mut srv,
+            5,
+            "audit_ergonomics",
+            json!({
+                "project_id": project_id,
+                "lang": "en"
+            }),
+        );
+        assert!(ergo["score"].as_u64().is_some_and(|s| s <= 100));
+        assert!(ergo["issues"].is_array());
+        assert!(ergo["passed_checks"].is_array());
+
+        // 4. manage_rooms (18th MCP tool: list -> add -> switch)
+        let r_list = call_tool_ok(
+            &mut srv,
+            6,
+            "manage_rooms",
+            json!({ "project_id": project_id, "action": "list" }),
+        );
+        assert_eq!(r_list["room_count"].as_u64(), Some(1));
+        assert_eq!(r_list["active_room_idx"].as_u64(), Some(0));
+
+        let r_add = call_tool_ok(
+            &mut srv,
+            7,
+            "manage_rooms",
+            json!({
+                "project_id": project_id,
+                "action": "add",
+                "name": "Yatak Odası",
+                "shape": "I",
+                "width": 3600.0,
+                "depth": 2800.0,
+                "height": 2650.0
+            }),
+        );
+        assert_eq!(r_add["room_count"].as_u64(), Some(2));
+        assert_eq!(r_add["active_room_idx"].as_u64(), Some(1));
+        assert_eq!(r_add["added_room_index"].as_u64(), Some(1));
+
+        // 5. import_dxf_room (17th MCP tool: preview & apply on Room 2)
+        let dxf_sample = "\
+0\nSECTION\n2\nENTITIES\n\
+0\nLWPOLYLINE\n8\nA-WALL\n70\n1\n\
+10\n0.0\n20\n0.0\n\
+10\n4.2\n20\n0.0\n\
+10\n4.2\n20\n3.4\n\
+10\n0.0\n20\n3.4\n\
+0\nENDSEC\n0\nEOF\n";
+        let dxf_imp = call_tool_ok(
+            &mut srv,
+            8,
+            "import_dxf_room",
+            json!({
+                "project_id": project_id,
+                "dxf_content": dxf_sample,
+                "apply": true
+            }),
+        );
+        assert_eq!(dxf_imp["applied"], true);
+        assert_eq!(dxf_imp["wall_count"].as_u64(), Some(4));
+        assert!((dxf_imp["width_mm"].as_f64().unwrap_or(0.0) - 4200.0).abs() < 1.0);
+
+        // Switch back to Room 0 and verify original kitchen room is intact!
+        let r_sw = call_tool_ok(
+            &mut srv,
+            9,
+            "manage_rooms",
+            json!({ "project_id": project_id, "action": "switch", "room_index": 0 }),
+        );
+        assert_eq!(r_sw["active_room_idx"].as_u64(), Some(0));
+        assert!(r_sw["rooms"][0]["cabinet_count"].as_u64().unwrap_or(0) >= 6);
 
         let _ = std::fs::remove_file(db_path);
     }

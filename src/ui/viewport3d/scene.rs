@@ -22,6 +22,8 @@ pub(super) fn mat_color(
 ) -> [f32; 4] {
     match id {
         "metal_chrome" => [0.84, 0.87, 0.92, 1.0],
+        "gola_alu" => [0.42, 0.46, 0.52, 1.0],
+        "led_warm" => [1.0, 0.96, 0.82, 1.0],
         "leg_chrome" => [0.84, 0.86, 0.90, 1.0],
         "leg_black" => [0.12, 0.13, 0.15, 1.0],
         "leg_wood" => [0.72, 0.56, 0.38, 1.0],
@@ -321,7 +323,8 @@ fn add_poly_floor_shadow(scene: &mut GlSceneData, xform: Mat4, pts_2d: &[(f32, f
 
 fn mat_props_for(mats: &[MaterialItem], id: &str) -> MatProps {
     match id {
-        "metal_chrome" | "app_inox" | "leg_chrome" | "leg_brass" => MatProps::metal(),
+        "metal_chrome" | "gola_alu" | "app_inox" | "leg_chrome" | "leg_brass" => MatProps::metal(),
+        "led_warm" => MatProps::new(0.08, 0.0, 0.0),
         "leg_black" => MatProps::new(0.45, 0.25, 0.0),
         "leg_wood" => MatProps::grain_wood(),
         "app_dark" => MatProps::glossy_dark(),
@@ -988,13 +991,36 @@ pub fn build_gl_scene_ex(
             }
 
             if b.role == Part3DRole::LightRail {
+                if b.material_id == "led_warm" {
+                    // Recessed 16x8 aluminum channel backing + bright warm-white glowing LED diffuser
+                    let alu_xf = xf * Mat4::from_translation(Vec3::new(0.0, 0.0025, 0.0));
+                    scene.add_box_ex(
+                        alu_xf,
+                        Vec3::new((b.w + 2.0) * S, (b.h * 0.5).max(3.0) * S, (b.d + 2.0) * S),
+                        [0.44, 0.48, 0.54, 1.0],
+                        edge,
+                        MatProps::metal(),
+                        draw_fill,
+                        is_wire,
+                    );
+                    scene.add_box_ex(
+                        xf,
+                        Vec3::new(b.w * S, b.h * S, b.d * S),
+                        [1.0, 0.96, 0.82, 1.0],
+                        edge,
+                        MatProps::new(0.05, 0.0, 0.0),
+                        draw_fill,
+                        is_wire,
+                    );
+                    continue;
+                }
                 scene.add_box_ex(xf, Vec3::new(b.w * S, b.h * S, b.d * S), col, edge, mprop, draw_fill, draw_cab_edges);
                 if b.w > 80.0 {
                     let led_xf = xf * Mat4::from_translation(Vec3::new(0.0, -b.h * 0.5 * S - 0.001, -b.d * 0.15 * S));
                     scene.add_box_ex(
                         led_xf,
                         Vec3::new((b.w * 0.84) * S, 0.004, 0.008),
-                        [1.0, 0.96, 0.84, 1.0],
+                        [1.0, 0.96, 0.82, 1.0],
                         edge,
                         MatProps::lacquer(),
                         draw_fill,
@@ -1633,15 +1659,184 @@ pub fn build_gl_scene_ex(
             continue;
         }
         let t_mat = if tb.kind == 0 || tb.kind == 1 { MatProps::countertop() } else { MatProps::matte_wood() };
-        scene.add_box_ex(xf, Vec3::new(tb.w * S, tb.h * S, tb.d * S), rgba_f(tb.color, None), def_edge, t_mat, draw_fill, base_edges);
+        let slab_col = rgba_f(tb.color, None);
+        if tb.kind == 0 {
+            if let Some([rcx, rcz, cw, cd]) = tb.cutout_rect {
+                // True physical countertop cutout: split the slab into 4 solid perimeter strips
+                // (Left, Right, Rear, Front) around the opening [x0..x1] x [z0..z1]!
+                let hw = tb.w * 0.5;
+                let hd = tb.d * 0.5;
+                let min_rim = 24.0_f32;
+                let x0 = (rcx - cw * 0.5).clamp(-hw + min_rim, hw - min_rim);
+                let x1 = (rcx + cw * 0.5).clamp(x0 + 20.0, hw - min_rim);
+                let z0 = (rcz - cd * 0.5).clamp(-hd + min_rim, hd - min_rim);
+                let z1 = (rcz + cd * 0.5).clamp(z0 + 20.0, hd - min_rim);
+                let hole_w = (x1 - x0).max(20.0);
+                let hole_d = (z1 - z0).max(20.0);
+                let hole_cx = (x0 + x1) * 0.5;
+                let hole_cz = (z0 + z1) * 0.5;
+
+                // 1. Left strip: [-hw .. x0], full depth
+                let left_w = (x0 + hw).max(1.0);
+                let left_cx = (-hw + x0) * 0.5;
+                scene.add_box_ex(
+                    xf * Mat4::from_translation(Vec3::new(left_cx * S, 0.0, 0.0)),
+                    Vec3::new(left_w * S, tb.h * S, tb.d * S),
+                    slab_col,
+                    def_edge,
+                    t_mat,
+                    draw_fill,
+                    base_edges,
+                );
+                // 2. Right strip: [x1 .. +hw], full depth
+                let right_w = (hw - x1).max(1.0);
+                let right_cx = (x1 + hw) * 0.5;
+                scene.add_box_ex(
+                    xf * Mat4::from_translation(Vec3::new(right_cx * S, 0.0, 0.0)),
+                    Vec3::new(right_w * S, tb.h * S, tb.d * S),
+                    slab_col,
+                    def_edge,
+                    t_mat,
+                    draw_fill,
+                    base_edges,
+                );
+                // 3. Rear strip: [x0 .. x1], [-hd .. z0]
+                let rear_d = (z0 + hd).max(1.0);
+                let rear_cz = (-hd + z0) * 0.5;
+                scene.add_box_ex(
+                    xf * Mat4::from_translation(Vec3::new(hole_cx * S, 0.0, rear_cz * S)),
+                    Vec3::new(hole_w * S, tb.h * S, rear_d * S),
+                    slab_col,
+                    def_edge,
+                    t_mat,
+                    draw_fill,
+                    base_edges,
+                );
+                // 4. Front strip: [x0 .. x1], [z1 .. +hd]
+                let front_d = (hd - z1).max(1.0);
+                let front_cz = (z1 + hd) * 0.5;
+                scene.add_box_ex(
+                    xf * Mat4::from_translation(Vec3::new(hole_cx * S, 0.0, front_cz * S)),
+                    Vec3::new(hole_w * S, tb.h * S, front_d * S),
+                    slab_col,
+                    def_edge,
+                    t_mat,
+                    draw_fill,
+                    base_edges,
+                );
+
+                // Seat the appliance cleanly inside the real cutout opening!
+                let cut_xf = xf * Mat4::from_translation(Vec3::new(hole_cx * S, 0.0, hole_cz * S));
+                let sw = hole_w * S;
+                let sd = hole_d * S;
+                let top_s = tb.h * 0.5 * S;
+
+                if tb.cutout == ApplianceType::Sink {
+                    let basin_depth = 0.165_f32;
+                    let wall_t = 0.010_f32;
+                    let rim_w = 0.018_f32;
+                    let rim_col = [0.80, 0.83, 0.87, 1.0];
+                    let bowl_col = [0.62, 0.66, 0.71, 1.0];
+                    let floor_col = [0.52, 0.56, 0.62, 1.0];
+
+                    // 4 thin stainless top flange rim bars around opening
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, top_s + 0.003, -(sd + rim_w) * 0.5 + 0.004)),
+                        Vec3::new(sw + rim_w * 2.0, 0.006, rim_w),
+                        rim_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, top_s + 0.003, (sd + rim_w) * 0.5 - 0.004)),
+                        Vec3::new(sw + rim_w * 2.0, 0.006, rim_w),
+                        rim_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(-(sw + rim_w) * 0.5 + 0.004, top_s + 0.003, 0.0)),
+                        Vec3::new(rim_w, 0.006, sd),
+                        rim_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new((sw + rim_w) * 0.5 - 0.004, top_s + 0.003, 0.0)),
+                        Vec3::new(rim_w, 0.006, sd),
+                        rim_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+
+                    // 4 recessed vertical stainless basin walls dropping down into the sink cabinet!
+                    let wall_cy = top_s - basin_depth * 0.5;
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, wall_cy, -sd * 0.5 + wall_t * 0.5)),
+                        Vec3::new(sw, basin_depth, wall_t),
+                        bowl_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, wall_cy, sd * 0.5 - wall_t * 0.5)),
+                        Vec3::new(sw, basin_depth, wall_t),
+                        bowl_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(-sw * 0.5 + wall_t * 0.5, wall_cy, 0.0)),
+                        Vec3::new(wall_t, basin_depth, sd),
+                        bowl_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(sw * 0.5 - wall_t * 0.5, wall_cy, 0.0)),
+                        Vec3::new(wall_t, basin_depth, sd),
+                        bowl_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+                    // Recessed basin bottom floor + stainless drain strainer
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, top_s - basin_depth, 0.0)),
+                        Vec3::new(sw, 0.010, sd),
+                        floor_col, def_edge, MatProps::metal(), draw_fill, base_edges,
+                    );
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, top_s - basin_depth + 0.008, -sd * 0.14)),
+                        Vec3::new(0.072, 0.005, 0.072),
+                        [0.24, 0.27, 0.32, 1.0], def_edge, MatProps::metal(), draw_fill, false,
+                    );
+                    // Chrome gooseneck faucet mounted on rear countertop strip
+                    let faucet_z = (-sd * 0.5 - 0.042).max(-hd * S + 0.025);
+                    let stem_xf = cut_xf * Mat4::from_translation(Vec3::new(0.0, top_s + 0.13, faucet_z));
+                    scene.add_box_ex(stem_xf, Vec3::new(0.024, 0.26, 0.024), [0.88, 0.90, 0.94, 1.0], def_edge, MatProps::metal(), draw_fill, base_edges);
+                    let spout_xf = cut_xf * Mat4::from_translation(Vec3::new(0.0, top_s + 0.255, faucet_z + 0.095));
+                    scene.add_box_ex(spout_xf, Vec3::new(0.020, 0.020, 0.20), [0.88, 0.90, 0.94, 1.0], def_edge, MatProps::metal(), draw_fill, base_edges);
+                } else if tb.cutout == ApplianceType::Hob {
+                    // Recessed underside chassis inside the opening + flush black glass hob top
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, -0.012, 0.0)),
+                        Vec3::new((sw - 0.006).max(0.05), 0.046, (sd - 0.006).max(0.05)),
+                        [0.18, 0.20, 0.24, 1.0],
+                        def_edge,
+                        MatProps::metal(),
+                        draw_fill,
+                        base_edges,
+                    );
+                    let hw_m = sw + 0.024;
+                    let hd_m = sd + 0.024;
+                    scene.add_box_ex(
+                        cut_xf * Mat4::from_translation(Vec3::new(0.0, top_s + 0.005, 0.0)),
+                        Vec3::new(hw_m, 0.010, hd_m),
+                        [0.06, 0.08, 0.11, 1.0],
+                        def_edge,
+                        MatProps::glossy_dark(),
+                        draw_fill,
+                        base_edges,
+                    );
+                    for (bx, bz, bs) in [(-0.24, -0.22, 0.15), (0.24, -0.22, 0.12), (-0.24, 0.22, 0.11), (0.24, 0.22, 0.17)] {
+                        let bxf = cut_xf * Mat4::from_translation(Vec3::new(bx * hw_m, top_s + 0.012, bz * hd_m));
+                        scene.add_box_ex(bxf, Vec3::new(bs, 0.005, bs), [0.16, 0.18, 0.22, 1.0], def_edge, MatProps::metal(), draw_fill, base_edges);
+                    }
+                }
+                continue;
+            }
+        }
+        scene.add_box_ex(xf, Vec3::new(tb.w * S, tb.h * S, tb.d * S), slab_col, def_edge, t_mat, draw_fill, base_edges);
 
         if tb.cutout == ApplianceType::Sink {
             let sw = (tb.w * 0.68 * S).min(0.54);
             let sd = (tb.d * 0.62 * S).min(0.40);
-            // Stainless steel basin rim + recessed inner bowl
             scene.add_box_ex(xf * Mat4::from_translation(Vec3::new(0.0, tb.h * 0.5 * S + 0.004, 0.0)), Vec3::new(sw, 0.010, sd), [0.76, 0.79, 0.83, 1.0], def_edge, MatProps::metal(), draw_fill, base_edges);
             scene.add_box_ex(xf * Mat4::from_translation(Vec3::new(0.0, tb.h * 0.5 * S + 0.009, 0.0)), Vec3::new(sw - 0.04, 0.006, sd - 0.04), [0.42, 0.45, 0.50, 1.0], def_edge, MatProps::metal(), draw_fill, base_edges);
-            // Faucet vertical stem + gooseneck horizontal spout
             let stem_xf = xf * Mat4::from_translation(Vec3::new(0.0, tb.h * 0.5 * S + 0.13, -sd * 0.5 - 0.025));
             scene.add_box_ex(stem_xf, Vec3::new(0.024, 0.25, 0.024), [0.88, 0.90, 0.94, 1.0], def_edge, MatProps::metal(), draw_fill, base_edges);
             let spout_xf = xf * Mat4::from_translation(Vec3::new(0.0, tb.h * 0.5 * S + 0.255, -sd * 0.5 + 0.065));
@@ -1650,7 +1845,6 @@ pub fn build_gl_scene_ex(
             let hw_m = (tb.w * 0.75 * S).min(0.58);
             let hd_m = (tb.d * 0.75 * S).min(0.48);
             scene.add_box_ex(xf * Mat4::from_translation(Vec3::new(0.0, tb.h * 0.5 * S + 0.006, 0.0)), Vec3::new(hw_m, 0.012, hd_m), [0.06, 0.08, 0.11, 1.0], def_edge, MatProps::glossy_dark(), draw_fill, base_edges);
-            // 4 burner discs
             for (bx, bz, bs) in [(-0.24, -0.22, 0.15), (0.24, -0.22, 0.12), (-0.24, 0.22, 0.11), (0.24, 0.22, 0.17)] {
                 let bxf = xf * Mat4::from_translation(Vec3::new(bx * hw_m, tb.h * 0.5 * S + 0.014, bz * hd_m));
                 scene.add_box_ex(bxf, Vec3::new(bs, 0.005, bs), [0.16, 0.18, 0.22, 1.0], def_edge, MatProps::metal(), draw_fill, base_edges);

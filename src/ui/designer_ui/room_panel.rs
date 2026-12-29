@@ -1,4 +1,6 @@
 use super::{win_choice_button, win_group_box, WinPalette};
+use crate::core::dxf_import::parse_dxf_room_plan;
+use crate::core::ergonomics::audit_room_ergonomics;
 use crate::core::i18n::{is_en, tr};
 use crate::core::room_engine::{
     create_room_template, create_room_with_corner_angle, detect_wall_corners,
@@ -29,6 +31,7 @@ pub(super) fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: 
     let mut custom_angle_deg = ui.data_mut(|d| *d.get_temp_mut_or(custom_ang_id, 135.0_f32));
     let mut apply_template: Option<(RoomShape, &'static str)> = None;
     let mut create_custom_angle: Option<f32> = None;
+    let mut import_dxf_clicked = false;
 
     win_group_box(
         ui,
@@ -48,6 +51,30 @@ pub(super) fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: 
                     }
                 }
             });
+
+            ui.add_space(5.0);
+            let dxf_btn = egui::Button::new(
+                egui::RichText::new(tr(
+                    "DXF Oda Planı İçe Aktar",
+                    "Import DXF Room Plan",
+                ))
+                .size(11.0)
+                .strong()
+                .color(pal.accent),
+            )
+            .fill(pal.active_bg)
+            .stroke(Stroke::new(1.0_f32, pal.accent))
+            .corner_radius(CornerRadius::same(3));
+            if ui
+                .add_sized([ui.available_width().max(150.0), 24.0], dxf_btn)
+                .on_hover_text(tr(
+                    "AutoCAD .dxf oda planından duvarları (LINE / LWPOLYLINE) içe aktar",
+                    "Import room walls (LINE / LWPOLYLINE) from an AutoCAD .dxf floor plan",
+                ))
+                .clicked()
+            {
+                import_dxf_clicked = true;
+            }
 
             ui.add_space(5.0);
             ui.separator();
@@ -137,6 +164,208 @@ pub(super) fn render_left_room_mep_tab(ui: &mut egui::Ui, pal: &WinPalette, st: 
                 format!("{:.1}° köşe açılı oda oluşturuldu.", ang)
             },
             now,
+        );
+    } else if import_dxf_clicked {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title(tr("DXF Oda Planı Seçin", "Select DXF Room Plan"))
+            .add_filter("AutoCAD DXF", &["dxf", "DXF"])
+            .pick_file()
+        {
+            match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    let def_h = st
+                        .active_project()
+                        .map(|p| p.design.height)
+                        .unwrap_or(2700.0);
+                    match parse_dxf_room_plan(&text, def_h, 150.0) {
+                        Ok(imp) => {
+                            let w_cnt = imp.walls.len();
+                            let w_mm = imp.width;
+                            let d_mm = imp.depth;
+                            st.push_undo_named(tr(
+                                "DXF Oda Planı İçe Aktarıldı",
+                                "Imported DXF Room Plan",
+                            ));
+                            if let Some(p) = st.active_project_mut() {
+                                p.design.walls = imp.walls;
+                                p.design.width = imp.width;
+                                p.design.depth = imp.depth;
+                            }
+                            st.gen_preview = None;
+                            st.save_active_project();
+                            st.notify(
+                                if is_en() {
+                                    format!(
+                                        "Imported {} wall(s) from DXF ({:.0}×{:.0} mm).",
+                                        w_cnt, w_mm, d_mm
+                                    )
+                                } else {
+                                    format!(
+                                        "DXF planından {} duvar içe aktarıldı ({:.0}×{:.0} mm).",
+                                        w_cnt, w_mm, d_mm
+                                    )
+                                },
+                                now,
+                            );
+                        }
+                        Err(err) => {
+                            st.notify(
+                                format!("{}: {}", tr("DXF hatası", "DXF error"), err),
+                                now,
+                            );
+                        }
+                    }
+                }
+                Err(e) => {
+                    st.notify(
+                        format!("{}: {}", tr("DXF okunamadı", "Failed to read DXF"), e),
+                        now,
+                    );
+                }
+            }
+        }
+    }
+
+    ui.add_space(6.0);
+
+    // 0A. Ergonomi & İş Üçgeni Denetimi (NKBA)
+    if let Some(ergo) = st.active_project().map(|p| audit_room_ergonomics(&p.design)) {
+        let dark = ui.visuals().dark_mode;
+        let (badge_bg, badge_fg, badge_brd) = if ergo.score >= 85 {
+            if dark {
+                (
+                    Color32::from_rgb(20, 56, 38),
+                    Color32::from_rgb(74, 222, 128),
+                    Color32::from_rgb(34, 197, 94),
+                )
+            } else {
+                (
+                    Color32::from_rgb(232, 248, 238),
+                    Color32::from_rgb(16, 124, 16),
+                    Color32::from_rgb(34, 197, 94),
+                )
+            }
+        } else if ergo.score >= 60 {
+            if dark {
+                (
+                    Color32::from_rgb(66, 48, 16),
+                    Color32::from_rgb(251, 191, 36),
+                    Color32::from_rgb(245, 158, 11),
+                )
+            } else {
+                (
+                    Color32::from_rgb(255, 248, 230),
+                    Color32::from_rgb(180, 83, 9),
+                    Color32::from_rgb(217, 119, 6),
+                )
+            }
+        } else if dark {
+            (
+                Color32::from_rgb(68, 24, 24),
+                Color32::from_rgb(248, 113, 113),
+                Color32::from_rgb(239, 68, 68),
+            )
+        } else {
+            (
+                Color32::from_rgb(254, 242, 242),
+                Color32::from_rgb(196, 43, 28),
+                Color32::from_rgb(220, 38, 38),
+            )
+        };
+        let ok_col = if dark {
+            Color32::from_rgb(74, 222, 128)
+        } else {
+            Color32::from_rgb(16, 124, 16)
+        };
+
+        win_group_box(
+            ui,
+            pal,
+            tr(
+                "Ergonomi & İş Üçgeni Denetimi",
+                "Ergonomics & Work-Triangle Audit",
+            ),
+            |ui| {
+                ui.horizontal(|ui| {
+                    egui::Frame::new()
+                        .fill(badge_bg)
+                        .stroke(Stroke::new(1.0_f32, badge_brd))
+                        .corner_radius(CornerRadius::same(3))
+                        .inner_margin(Margin::symmetric(7, 2))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(format!("{}/100", ergo.score))
+                                    .monospace()
+                                    .size(12.0)
+                                    .strong()
+                                    .color(badge_fg),
+                            );
+                        });
+                    if let Some(perim) = ergo.work_triangle_perimeter_mm {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{}: {:.0} mm",
+                                tr("İş Üçgeni", "Triangle"),
+                                perim
+                            ))
+                            .size(11.0)
+                            .strong()
+                            .color(pal.text_primary),
+                        );
+                    } else {
+                        ui.label(
+                            egui::RichText::new(tr("NKBA Mutfak Skoru", "NKBA Kitchen Score"))
+                                .size(11.0)
+                                .color(pal.text_muted),
+                        );
+                    }
+                });
+
+                if let Some([d_sh, d_hf, d_fs]) = ergo.work_triangle_legs_mm {
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new(if is_en() {
+                            format!(
+                                "Sink-Hob {:.0} · Hob-Fridge {:.0} · Fridge-Sink {:.0} mm",
+                                d_sh, d_hf, d_fs
+                            )
+                        } else {
+                            format!(
+                                "Evye-Ocak {:.0} · Ocak-Buzd. {:.0} · Buzd.-Evye {:.0} mm",
+                                d_sh, d_hf, d_fs
+                            )
+                        })
+                        .size(10.0)
+                        .color(pal.text_muted),
+                    );
+                }
+
+                if !ergo.issues.is_empty() {
+                    ui.add_space(4.0);
+                    for iss in ergo.issues.iter().take(4) {
+                        let (pfx, col) = match iss.severity.as_str() {
+                            "error" => ("×", pal.danger),
+                            "warning" => ("!", pal.warning),
+                            _ => ("•", pal.text_muted),
+                        };
+                        ui.label(
+                            egui::RichText::new(format!("{} {}", pfx, iss.message))
+                                .size(10.5)
+                                .color(col),
+                        );
+                    }
+                }
+                if !ergo.passed_checks.is_empty() {
+                    ui.add_space(3.0);
+                    for ok_msg in ergo.passed_checks.iter().take(3) {
+                        ui.label(
+                            egui::RichText::new(format!("+ {}", ok_msg))
+                                .size(10.5)
+                                .color(ok_col),
+                        );
+                    }
+                }
+            },
         );
     }
 

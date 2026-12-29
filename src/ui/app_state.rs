@@ -536,12 +536,71 @@ impl AppState {
         }
         if let Some(p) = self.db.projects.get_mut(self.active_project_idx) {
             refresh_material_snapshots(&mut p.design, &self.db.materials);
+            p.sync_active_room();
         }
         self.bundle_dirty = true;
         self.ensure_bundle();
         if let Some(mut p) = self.active_project().cloned() {
+            p.sync_active_room();
             p.updated_at = today_iso();
             self.db.upsert_project(&p);
+        }
+    }
+
+    pub fn switch_active_room(&mut self, room_idx: usize, now: f64) {
+        let mut switched_name: Option<String> = None;
+        if let Some(p) = self.active_project_mut() {
+            p.switch_active_room(room_idx);
+            if let Some(r) = p.rooms.get(p.active_room_idx) {
+                switched_name = Some(r.name.clone());
+            }
+        }
+        if let Some(name) = switched_name {
+            self.clear_selection();
+            self.selected_drawing_cab_idx = 0;
+            self.gen_preview = None;
+            self.undo_stack.clear();
+            self.redo_stack.clear();
+            self.save_active_project();
+            self.recompute_all();
+            let msg = if is_en() {
+                format!("Switched to room: {}", name)
+            } else {
+                format!("Aktif oda değiştirildi: {}", name)
+            };
+            self.notify(msg, now);
+        }
+    }
+
+    pub fn add_room_to_active_project(&mut self, now: f64) {
+        let mut added_name: Option<String> = None;
+        if let Some(p) = self.active_project_mut() {
+            p.ensure_rooms_initialized();
+            let next_num = p.rooms.len() + 1;
+            let name = format!("{} {}", tr("Oda", "Room"), next_num);
+            p.add_room(
+                name.clone(),
+                crate::core::room_engine::RoomShape::L,
+                3800.0,
+                3200.0,
+                2700.0,
+            );
+            added_name = Some(name);
+        }
+        if let Some(name) = added_name {
+            self.clear_selection();
+            self.selected_drawing_cab_idx = 0;
+            self.gen_preview = None;
+            self.undo_stack.clear();
+            self.redo_stack.clear();
+            self.save_active_project();
+            self.recompute_all();
+            let msg = if is_en() {
+                format!("Added room: {}", name)
+            } else {
+                format!("Yeni oda eklendi: {}", name)
+            };
+            self.notify(msg, now);
         }
     }
 

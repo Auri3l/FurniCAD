@@ -12,6 +12,7 @@ use crate::core::module_drawing::{
 use crate::core::report_export::{
     build_labels_html, export_html_to_pdf, export_workshop_pack,
 };
+use crate::core::room_engine::export_countertop_fabricator_dxf;
 use crate::core::types::*;
 use crate::core::vector_pdf::{export_module_drawings_pdf, export_quote_pdf, export_roughin_pdf};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
@@ -533,6 +534,7 @@ pub fn render_manufacturing(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         ui.add_space(4.0_f32);
     }
     let mut workshop_pack_clicked = false;
+    let mut stone_dxf_clicked = false;
     ui.horizontal_wrapped(|ui| {
         ui.heading(tr(
             "İmalat, Nesting & CNC CAM",
@@ -604,9 +606,47 @@ pub fn render_manufacturing(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
         {
             workshop_pack_clicked = true;
         }
+        if ui
+            .button(tr("Tezgah Mermerci DXF", "Countertop Stone DXF"))
+            .on_hover_text(tr(
+                "Evye/ocak kesimleri ve Ø35 batarya deliğiyle taş/mermer tezgah imalat DXF'i kaydet",
+                "Export stone/quartz countertop fabricator DXF with sink/hob cutouts & Ø35mm faucet bore",
+            ))
+            .clicked()
+        {
+            stone_dxf_clicked = true;
+        }
     });
     if workshop_pack_clicked {
         trigger_workshop_pack_export(st, now);
+    }
+    if stone_dxf_clicked {
+        if let Some(prj) = st.active_project().cloned() {
+            let def_name = format!(
+                "{}_{}.dxf",
+                prj.code.to_lowercase(),
+                tr("tezgah_mermerci", "countertop_stone")
+            );
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("AutoCAD DXF", &["dxf"])
+                .save_file()
+            {
+                let dxf = export_countertop_fabricator_dxf(&prj.design);
+                let ok = std::fs::write(&path, dxf).is_ok();
+                st.notify(
+                    if ok {
+                        tr(
+                            "Tezgah mermerci DXF kaydedildi.",
+                            "Countertop stone fabricator DXF saved.",
+                        )
+                    } else {
+                        tr("Tezgah DXF yazılamadı.", "Failed to write countertop DXF.")
+                    },
+                    now,
+                );
+            }
+        }
     }
     ui.separator();
 

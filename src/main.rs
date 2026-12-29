@@ -87,6 +87,8 @@ impl AtolyeApp {
             status: "taslak".into(),
             revision: 1,
             design,
+            rooms: Vec::new(),
+            active_room_idx: 0,
             profit_margin_pct: self.state.db.settings.default_profit_margin,
             vat_rate_pct: self.state.db.settings.default_vat_rate,
             labor_cost: 0.0,
@@ -907,7 +909,7 @@ impl eframe::App for AtolyeApp {
                         .unwrap_or_else(|| tr("Proje Yok", "No Project").into());
                     let prev_idx = self.state.active_project_idx;
                     egui::ComboBox::from_id_salt("top_proj_cb")
-                        .width(300.0)
+                        .width(230.0)
                         .selected_text(egui::RichText::new(cur_title).size(12.0).strong())
                         .show_ui(ui, |ui| {
                             for (i, p) in self.state.db.projects.iter().enumerate() {
@@ -938,6 +940,65 @@ impl eframe::App for AtolyeApp {
                         .clicked()
                     {
                         self.create_new_project(now);
+                    }
+
+                    // Compact Multi-Room Selector + "+ Oda" / "+ Room" button
+                    if let Some(prj_ref) = self.state.active_project() {
+                        let room_names: Vec<String> = if prj_ref.rooms.is_empty() {
+                            vec![tr("Ana Oda", "Main Room").to_string()]
+                        } else {
+                            prj_ref.rooms.iter().map(|r| r.name.clone()).collect()
+                        };
+                        let cur_room_idx = prj_ref
+                            .active_room_idx
+                            .min(room_names.len().saturating_sub(1));
+                        let cur_room_lbl = room_names
+                            .get(cur_room_idx)
+                            .cloned()
+                            .unwrap_or_else(|| tr("Ana Oda", "Main Room").to_string());
+                        let mut target_room_idx = cur_room_idx;
+                        let mut add_room_clicked = false;
+
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new(tr("Oda:", "Room:"))
+                                .size(11.5)
+                                .color(text_muted),
+                        );
+                        egui::ComboBox::from_id_salt("top_room_cb")
+                            .width(126.0)
+                            .selected_text(egui::RichText::new(cur_room_lbl).size(11.5).strong())
+                            .show_ui(ui, |ui| {
+                                for (ri, rname) in room_names.iter().enumerate() {
+                                    ui.selectable_value(&mut target_room_idx, ri, rname);
+                                }
+                            });
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(tr("+ Oda", "+ Room"))
+                                        .size(11.5)
+                                        .strong(),
+                                )
+                                .corner_radius(CornerRadius::same(3)),
+                            )
+                            .on_hover_text(tr(
+                                "Bu projeye yeni bir oda ekle",
+                                "Add a new room to this project",
+                            ))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            add_room_clicked = true;
+                        }
+
+                        if add_room_clicked {
+                            self.state.add_room_to_active_project(now);
+                            fit_camera_to_scene(&mut self.vp, &self.state, 1.6);
+                        } else if target_room_idx != cur_room_idx {
+                            self.state.switch_active_room(target_room_idx, now);
+                            fit_camera_to_scene(&mut self.vp, &self.state, 1.6);
+                        }
                     }
 
                     // Right-aligned desktop status strip + Theme & TR|EN Language Toggle
@@ -1880,5 +1941,99 @@ mod tests {
         }
 
         let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn test_v34_3d_countertop_cutout_gola_and_led_scene() {
+        let mut design_plain = RoomDesign {
+            width: 3000.0,
+            depth: 2600.0,
+            height: 2700.0,
+            collision_enabled: true,
+            auto_trim: AutoTrimConfig::default(),
+            ..RoomDesign::default()
+        };
+        create_room_template(&mut design_plain, RoomShape::I, 3000.0, 2600.0, 2700.0);
+        let base_plain = create_cabinet_from_preset(
+            "c_base",
+            CabinetCategory::Base,
+            200.0,
+            75.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        design_plain.cabinets.push(base_plain);
+
+        let mut design_v34 = design_plain.clone();
+        design_v34.cabinets.clear();
+        let mut sink = create_cabinet_from_preset(
+            "c_sink",
+            CabinetCategory::Sink,
+            200.0,
+            75.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        sink.handle_style = HandleStyle::Gola;
+        sink.led_channel_enabled = true;
+        design_v34.cabinets.push(sink);
+
+        let scene_plain = build_gl_scene(
+            &design_plain,
+            &[],
+            &[],
+            Mat4::IDENTITY,
+            Vec3::new(2.0, 2.0, 3.0),
+            RenderMode3D::Solid,
+            38.0,
+            0.0,
+            false,
+            false,
+            false,
+            &Selection::None,
+            &[],
+            &[],
+            None,
+            &Selection::None,
+            false,
+        );
+        let scene_v34 = build_gl_scene(
+            &design_v34,
+            &[],
+            &[],
+            Mat4::IDENTITY,
+            Vec3::new(2.0, 2.0, 3.0),
+            RenderMode3D::Solid,
+            38.0,
+            0.0,
+            false,
+            false,
+            false,
+            &Selection::None,
+            &[],
+            &[],
+            None,
+            &Selection::None,
+            false,
+        );
+
+        assert!(
+            scene_v34.opaque_verts.len() > scene_plain.opaque_verts.len(),
+            "4-strip countertop cutout + recessed sink basin + Gola + LED must emit extra 3D geometry"
+        );
+        let has_led_glow = scene_v34.opaque_verts.iter().any(|v| {
+            v.color[0] > 0.98 && v.color[1] > 0.94 && v.color[2] > 0.80 && v.color[2] < 0.86
+        });
+        assert!(has_led_glow, "LED channel must render warm-white [1.0, 0.96, 0.82] glow vertices");
+        let has_gola_alu = scene_v34.opaque_verts.iter().any(|v| {
+            (v.color[0] - 0.42).abs() < 0.03
+                && (v.color[1] - 0.46).abs() < 0.03
+                && (v.color[2] - 0.52).abs() < 0.03
+        });
+        assert!(has_gola_alu, "Gola handle channel must render brushed aluminum vertices");
     }
 }

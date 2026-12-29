@@ -159,6 +159,8 @@ pub fn render_dashboard(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             status: "taslak".into(),
             revision: 1,
             design,
+            rooms: Vec::new(),
+            active_room_idx: 0,
             profit_margin_pct: st.db.settings.default_profit_margin,
             vat_rate_pct: st.db.settings.default_vat_rate,
             labor_cost: 0.0,

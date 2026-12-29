@@ -1,6 +1,22 @@
+use super::hardware_profiles::profile_for;
 use super::i18n::{is_en, tr};
 use super::room_engine::{compute_cabinet_notches, corner_local_geometry, segment_rot_y_deg};
 use super::types::*;
+
+fn is_wardrobe_led_cat(cat: CabinetCategory) -> bool {
+    matches!(
+        cat,
+        CabinetCategory::Wardrobe
+            | CabinetCategory::HingedWardrobe
+            | CabinetCategory::CornerWardrobe
+            | CabinetCategory::SlopedWardrobe
+            | CabinetCategory::DressingOpen
+            | CabinetCategory::ShoeWardrobe
+            | CabinetCategory::Hallway
+            | CabinetCategory::Tall
+            | CabinetCategory::Bookshelf
+    )
+}
 
 pub fn preset_defaults(cat: CabinetCategory) -> (f32, f32, f32, f32, i32, i32, i32, f32, DoorStyle, DoorSwing, f32, i32, bool, i32, i32, f32, ApplianceType) {
     // (w, h, d, plinth, shelves, doors, drawers, y, style, swing, corner_b, sections, rod, inner_drw, slope_side, slope_end, app)
@@ -155,6 +171,8 @@ pub fn create_cabinet_from_preset(
         blind_corner_side_right: true,
         corner_angle_deg: 90.0,
         corner_diagonal_front: false,
+        hardware_brand: HardwareBrand::Generic,
+        led_channel_enabled: false,
     }
 }
 
@@ -420,6 +438,24 @@ fn side_ops(cab: &CabinetModule, side_h: f32, side_d: f32, tag: &str) -> Vec<Dri
             ops.push(DrillingOperation { id: format!("{}_{}_sp{}", cab.id, tag, idx), op_type: DrillingType::ShelfPin, face: DrillingFace::Top, x: cx, y: (side_d - 50.0).max(100.0), x2: 0.0, y2: 0.0, diameter: 5.0, width: 0.0, depth: 10.0, label: tr("Raf Pimi Ø5", "Shelf Pin Ø5").into() });
             idx += 1;
         }
+    }
+    if cab.led_channel_enabled && is_wardrobe_led_cat(cab.category) {
+        let led_y = (side_d - 45.0).clamp(24.0, (side_d - 24.0).max(24.0));
+        let led_x1 = (t + 20.0).min((side_h - 10.0).max(10.0));
+        let led_x2 = (side_h - t - 20.0).max((led_x1 + 20.0).min(side_h));
+        ops.push(DrillingOperation {
+            id: format!("{}_{}_led", cab.id, tag),
+            op_type: DrillingType::Groove,
+            face: DrillingFace::Top,
+            x: led_x1,
+            y: led_y,
+            x2: led_x2,
+            y2: led_y,
+            diameter: 0.0,
+            width: 16.0,
+            depth: 8.0,
+            label: tr("LED Kanalı 16x8mm", "LED Channel 16x8mm").into(),
+        });
     }
     ops
 }
@@ -722,13 +758,17 @@ fn door_ops(cab: &CabinetModule, dw: f32, dh: f32, tag: &str) -> Vec<DrillingOpe
         return ops;
     }
     // Local CutPart convention: X ∈ [0..dh] (cut_length), Y ∈ [0..dw] (cut_width)
+    let hp = profile_for(cab.hardware_brand);
+    let cup_y = hp.hinge_cup_setback_mm;
+    let screw_half = hp.hinge_screw_spacing_mm * 0.5;
+    let screw_y = cup_y + hp.hinge_screw_offset_mm;
     let hinges = if dh >= 1500.0 { 4 } else if dh >= 1000.0 { 3 } else { 2 };
     let em = (dh * 0.18).clamp(55.0, 100.0);
     for i in 0..hinges {
         let hx = em + if hinges > 1 { i as f32 * (dh - 2.0 * em) / (hinges - 1) as f32 } else { 0.0 };
-        ops.push(DrillingOperation { id: format!("{}_{}_h{}", cab.id, tag, i), op_type: DrillingType::HingeCup, face: DrillingFace::Top, x: hx, y: 21.5, x2: 0.0, y2: 0.0, diameter: 35.0, width: 0.0, depth: 13.0, label: tr("Tas Menteşe Ø35", "Hinge Cup Ø35").into() });
-        ops.push(DrillingOperation { id: format!("{}_{}_hs1_{}", cab.id, tag, i), op_type: DrillingType::HingeScrew, face: DrillingFace::Top, x: (hx - 22.5).max(10.0), y: 31.0, x2: 0.0, y2: 0.0, diameter: 3.0, width: 0.0, depth: 10.0, label: tr("Vida Ø3", "Screw Ø3").into() });
-        ops.push(DrillingOperation { id: format!("{}_{}_hs2_{}", cab.id, tag, i), op_type: DrillingType::HingeScrew, face: DrillingFace::Top, x: (hx + 22.5).min((dh - 10.0).max(10.0)), y: 31.0, x2: 0.0, y2: 0.0, diameter: 3.0, width: 0.0, depth: 10.0, label: tr("Vida Ø3", "Screw Ø3").into() });
+        ops.push(DrillingOperation { id: format!("{}_{}_h{}", cab.id, tag, i), op_type: DrillingType::HingeCup, face: DrillingFace::Top, x: hx, y: cup_y, x2: 0.0, y2: 0.0, diameter: 35.0, width: 0.0, depth: 13.0, label: tr("Tas Menteşe Ø35", "Hinge Cup Ø35").into() });
+        ops.push(DrillingOperation { id: format!("{}_{}_hs1_{}", cab.id, tag, i), op_type: DrillingType::HingeScrew, face: DrillingFace::Top, x: (hx - screw_half).max(10.0), y: screw_y, x2: 0.0, y2: 0.0, diameter: 3.0, width: 0.0, depth: 10.0, label: tr("Vida Ø3", "Screw Ø3").into() });
+        ops.push(DrillingOperation { id: format!("{}_{}_hs2_{}", cab.id, tag, i), op_type: DrillingType::HingeScrew, face: DrillingFace::Top, x: (hx + screw_half).min((dh - 10.0).max(10.0)), y: screw_y, x2: 0.0, y2: 0.0, diameter: 3.0, width: 0.0, depth: 10.0, label: tr("Vida Ø3", "Screw Ø3").into() });
     }
     if cab.handle_style != HandleStyle::Gola && cab.door_profile != DoorProfile::Gola {
         let hx = if cab.category.is_wall_hung() || cab.category == CabinetCategory::TopBridgeCabinet { 80.0 } else { (dh - 220.0).max(80.0) };
@@ -783,6 +823,14 @@ pub fn generate_cabinet_parts(
     let mut hw = Vec::new();
     let mut boxes = Vec::new();
     let mut pno = 1usize;
+    let hp = profile_for(cab.hardware_brand);
+    let is_gola = cab.handle_style == HandleStyle::Gola || cab.door_profile == DoorProfile::Gola;
+    let gola_base_tall = is_gola
+        && !cab.category.is_wall_hung()
+        && !matches!(
+            cab.category,
+            CabinetCategory::TopBridgeCabinet | CabinetCategory::FillerStrip
+        );
 
     let mut push_part = |name: &str, mid: &str, mnm: &str, thick: f32, nl: f32, nw: f32, qty: usize, grain: GrainDirection, band: EdgeBandingSpec, mut ops: Vec<DrillingOperation>, notes: &str, mut contour: Vec<Point2D>| {
         let code = format!("M{}-P{}", mod_idx + 1, pno);
@@ -1382,7 +1430,7 @@ pub fn generate_cabinet_parts(
             push_part(&sdoor_lbl, fm_id, fm_nm, t, h0.max(h1), dw, 1, fgrain, fall, door_ops(cab, dw, h0.min(h1), &format!("s{}", i)), tr("Eğimli üst CNC", "Sloped top CNC"), door_contour);
             boxes.push(Part3DBox { w: dw, h: h0.max(h1), d: t, cx: dx0 + dw * 0.5, cy: cab.plinth_height + h0.max(h1) * 0.5, cz: body_d + t * 0.5, material_id: fm_id.into(), role: Part3DRole::Door, door_swing: if i == 0 { DoorSwing::Left } else { DoorSwing::Right }, hinge_pivot: [if i == 0 { dx0 } else { dx0 + dw }, cab.plinth_height + h0 * 0.5, body_d + t * 0.5], appliance: ApplianceType::None, poly: dpts, poly_plane: 2, extrude_depth: t, poly_origin: [dx0, cab.plinth_height + gap, body_d + 2.0], rot_y_deg: 0.0 });
         }
-        add_hw("hw_mentese_frenli", tr("Frenli Tas Menteşe (Ø35mm)", "Soft-Close Cup Hinge (Ø35mm)"), "adet", (dcnt * 3) as f32, 80.0);
+        add_hw(hp.brand.hinge_hw_id(), hp.hinge_label(), "adet", (dcnt * 3) as f32, hp.hinge_unit_price);
         if cab.plinth_height > 0.0 {
             let pb = EdgeBandingSpec { top: cab.front_band_thickness, bottom: cab.front_band_thickness, left: 0.0, right: 0.0 };
             let leg_qty = if cab.width >= 1000.0 { 6.0 } else { 4.0 };
@@ -1842,9 +1890,9 @@ pub fn generate_cabinet_parts(
         // Hardware BOM
         add_hw("hw_buzdolabi_menfez", tr("Buzdolabı Havalandırma Menfezi", "Fridge Ventilation Grille"), "adet", 1.0, 240.0);
         if is_lift {
-            add_hw("hw_kalkar_aventos", tr("Kalkar Kapak Mekanizması (Aventos)", "Lift-Up Door Mechanism (Aventos)"), "takim", 1.0, 1850.0);
+            add_hw(hp.brand.lift_hw_id(), hp.lift_label(), "takim", 1.0, hp.lift_unit_price);
         } else {
-            add_hw("hw_mentese_frenli", tr("Frenli Tas Menteşe (Ø35mm)", "Soft-Close Cup Hinge (Ø35mm)"), "adet", (top_door_cnt * 2) as f32, 80.0);
+            add_hw(hp.brand.hinge_hw_id(), hp.hinge_label(), "adet", (top_door_cnt * 2) as f32, hp.hinge_unit_price);
         }
         if cab.use_minifix { add_hw("hw_minifix", tr("Minifix Bağlantı Takımı", "Minifix Cam & Bolt Set"), "adet", 8.0, 12.0); }
         if cab.use_dowels { add_hw("hw_kavela", tr("Ahşap Kavela (8×35mm)", "Wood Dowel (8×35mm)"), "adet", 8.0, 2.5); }
@@ -2236,8 +2284,8 @@ pub fn generate_cabinet_parts(
 
         // Hardware BOM
         add_hw("hw_firin_havalandirma", tr("Ankastre Fırın Havalandırma Kanalı", "Built-In Oven Ventilation Duct"), "adet", 1.0, 195.0);
-        if low_drawers > 0 { add_hw("hw_tandem_ray", tr("Frenli Gizli Tandem Ray", "Full-Extension Tandem Slide"), "takim", low_drawers as f32, 620.0); }
-        if total_hinges > 0 { add_hw("hw_mentese_frenli", tr("Frenli Tas Menteşe (Ø35mm)", "Soft-Close Cup Hinge (Ø35mm)"), "adet", total_hinges as f32, 80.0); }
+        if low_drawers > 0 { add_hw(hp.brand.slide_hw_id(), hp.slide_label(), "takim", low_drawers as f32, hp.slide_unit_price); }
+        if total_hinges > 0 { add_hw(hp.brand.hinge_hw_id(), hp.hinge_label(), "adet", total_hinges as f32, hp.hinge_unit_price); }
         if cab.use_minifix { add_hw("hw_minifix", tr("Minifix Bağlantı Takımı", "Minifix Cam & Bolt Set"), "adet", if mw_active { 20.0 } else { 16.0 }, 12.0); }
         if cab.use_dowels { add_hw("hw_kavela", tr("Ahşap Kavela (8×35mm)", "Wood Dowel (8×35mm)"), "adet", if mw_active { 20.0 } else { 16.0 }, 2.5); }
         if cab.use_shelf_pins && upper_shelves > 0 { add_hw("hw_raf_pimi", tr("Metal Raf Pimi", "Metal Shelf Pin"), "adet", (upper_shelves * 4) as f32, 4.0); }
@@ -2354,8 +2402,18 @@ pub fn generate_cabinet_parts(
 
     // STANDARD / INTERCHANGEABLE / APPLIANCE / WARDROBE / CUSTOM / NOTCHED
     let side_band = EdgeBandingSpec { top: 0.0, bottom: if cab.plinth_height > 0.0 { cab.body_band_thickness } else { 0.0 }, left: 0.0, right: cab.body_band_thickness };
-    push_part(tr("Sol Yan Dikme", "Left Side Panel"), bm_id, bm_nm, t, box_h, body_d, 1, bgrain, side_band, side_ops(cab, box_h, body_d, "L"), &notch_note, vec![]);
-    push_part(tr("Sağ Yan Dikme", "Right Side Panel"), bm_id, bm_nm, t, box_h, body_d, 1, bgrain, side_band, side_ops(cab, box_h, body_d, "R"), &notch_note, vec![]);
+    let side_note = if gola_base_tall {
+        let gtxt = tr("Gola L-Profil Kertmesi 56x26mm", "Gola L-Profile Notch 56x26mm");
+        if notch_note.is_empty() {
+            gtxt.to_string()
+        } else {
+            format!("{} · {}", notch_note, gtxt)
+        }
+    } else {
+        notch_note.clone()
+    };
+    push_part(tr("Sol Yan Dikme", "Left Side Panel"), bm_id, bm_nm, t, box_h, body_d, 1, bgrain, side_band, side_ops(cab, box_h, body_d, "L"), &side_note, vec![]);
+    push_part(tr("Sağ Yan Dikme", "Right Side Panel"), bm_id, bm_nm, t, box_h, body_d, 1, bgrain, side_band, side_ops(cab, box_h, body_d, "R"), &side_note, vec![]);
     boxes.push(rect_box(t, box_h, body_d, t * 0.5, cab.plinth_height + box_h * 0.5, body_d * 0.5, bm_id, Part3DRole::SideLeft));
     boxes.push(rect_box(t, box_h, body_d, cab.width - t * 0.5, cab.plinth_height + box_h * 0.5, body_d * 0.5, bm_id, Part3DRole::SideRight));
 
@@ -2374,7 +2432,24 @@ pub fn generate_cabinet_parts(
                 (body_d - 60.0).max(150.0)
             )
         };
-        push_part(tr("Davlumbaz Alt Tablası (Kesimli)", "Hood Bottom Panel (Cutout)"), bm_id, bm_nm, t, inner_w, body_d, 1, bgrain, bfront, horiz_ops(cab, inner_w, body_d, "hbot"), &cut_note, h_contour.clone());
+        let mut hbot_ops = horiz_ops(cab, inner_w, body_d, "hbot");
+        if cab.led_channel_enabled {
+            let led_y = (body_d - 55.0).clamp(24.0, (body_d - 24.0).max(24.0));
+            hbot_ops.push(DrillingOperation {
+                id: format!("{}_hbot_led", cab.id),
+                op_type: DrillingType::Groove,
+                face: DrillingFace::Top,
+                x: 12.0_f32.min(inner_w * 0.25),
+                y: led_y,
+                x2: (inner_w - 12.0).max(20.0),
+                y2: led_y,
+                diameter: 0.0,
+                width: 16.0,
+                depth: 8.0,
+                label: tr("LED Kanalı 16x8mm", "LED Channel 16x8mm").into(),
+            });
+        }
+        push_part(tr("Davlumbaz Alt Tablası (Kesimli)", "Hood Bottom Panel (Cutout)"), bm_id, bm_nm, t, inner_w, body_d, 1, bgrain, bfront, hbot_ops, &cut_note, h_contour.clone());
         let bot_y = cab.plinth_height + 48.0 + t * 0.5;
         if !h_contour.is_empty() {
             boxes.push(Part3DBox { w: inner_w, h: t, d: body_d, cx: 0.0, cy: bot_y + t * 0.5, cz: 0.0, material_id: bm_id.into(), role: Part3DRole::Body, door_swing: DoorSwing::Double, hinge_pivot: [0.0; 3], appliance: ApplianceType::None, poly: h_contour.clone(), poly_plane: 1, extrude_depth: t, poly_origin: [t, bot_y + t * 0.5, 0.0], rot_y_deg: 0.0 });
@@ -2392,7 +2467,24 @@ pub fn generate_cabinet_parts(
         } else {
             notch_note.clone()
         };
-        push_part(tr("Alt Tabla", "Bottom Panel"), bm_id, bm_nm, t, inner_w, body_d, 1, bgrain, bfront, horiz_ops(cab, inner_w, body_d, "bot"), &bot_note, h_contour.clone());
+        let mut bot_ops = horiz_ops(cab, inner_w, body_d, "bot");
+        if cab.led_channel_enabled && !is_wardrobe_led_cat(cab.category) {
+            let led_y = (body_d - 55.0).clamp(24.0, (body_d - 24.0).max(24.0));
+            bot_ops.push(DrillingOperation {
+                id: format!("{}_bot_led", cab.id),
+                op_type: DrillingType::Groove,
+                face: DrillingFace::Top,
+                x: 12.0_f32.min(inner_w * 0.25),
+                y: led_y,
+                x2: (inner_w - 12.0).max(20.0),
+                y2: led_y,
+                diameter: 0.0,
+                width: 16.0,
+                depth: 8.0,
+                label: tr("LED Kanalı 16x8mm", "LED Channel 16x8mm").into(),
+            });
+        }
+        push_part(tr("Alt Tabla", "Bottom Panel"), bm_id, bm_nm, t, inner_w, body_d, 1, bgrain, bfront, bot_ops, &bot_note, h_contour.clone());
         if !h_contour.is_empty() {
             boxes.push(Part3DBox { w: inner_w, h: t, d: body_d, cx: 0.0, cy: cab.plinth_height + t, cz: 0.0, material_id: bm_id.into(), role: Part3DRole::Body, door_swing: DoorSwing::Double, hinge_pivot: [0.0; 3], appliance: ApplianceType::None, poly: h_contour.clone(), poly_plane: 1, extrude_depth: t, poly_origin: [t, cab.plinth_height + t, 0.0], rot_y_deg: 0.0 });
         } else {
@@ -2790,14 +2882,17 @@ pub fn generate_cabinet_parts(
     // Doors (0..=6) — with dedicated BlindCornerBase front assembly (blind panel + 50mm handle clearance post + active door)
     let mut total_hinges = 0i32;
     let mut total_handles = 0i32;
+    let mut has_lift_mech = false;
     let door_count = cab.door_count.clamp(0, 6);
     if cab.category == CabinetCategory::BlindCornerBase {
         let gap = cab.door_gap.max(2.0);
         let post_w = 50.0_f32;
         let blind_w = (cab.width * 0.52).clamp(240.0, (cab.width - post_w - 220.0).max(240.0)).round();
         let active_dw = (cab.width - blind_w - post_w - 3.0 * gap).max(180.0).round();
-        let dh = (box_h - 2.0 * gap).max(180.0);
+        let gola_deduct = if gola_base_tall { 28.0 } else { 0.0 };
+        let dh = (box_h - 2.0 * gap - gola_deduct).max(180.0);
         let front_cy = cab.plinth_height + box_h * 0.5;
+        let active_cy = front_cy - gola_deduct * 0.5;
         let front_cz = body_d + t * 0.5 + 2.0;
 
         let (blind_cx, post_cx, active_cx, active_swing) = if cab.blind_corner_side_right {
@@ -2871,12 +2966,12 @@ pub fn generate_cabinet_parts(
             h: dh,
             d: t,
             cx: active_cx,
-            cy: front_cy,
+            cy: active_cy,
             cz: front_cz,
             material_id: fm_id.into(),
             role: if cab.door_profile == DoorProfile::Glass { Part3DRole::Glass } else { Part3DRole::Door },
             door_swing: active_swing,
-            hinge_pivot: [px, cab.plinth_height + box_h, front_cz],
+            hinge_pivot: [px, cab.plinth_height + box_h - gola_deduct, front_cz],
             appliance: ApplianceType::None,
             poly: vec![],
             poly_plane: 0,
@@ -2892,7 +2987,12 @@ pub fn generate_cabinet_parts(
         let gap = cab.door_gap.max(2.0);
         let is_lift = cab.door_swing == DoorSwing::Lift || cab.category == CabinetCategory::LiftWall;
         let is_sliding = cab.door_style == DoorStyle::Sliding || cab.door_swing == DoorSwing::Sliding;
-        let dh = if cab.door_style == DoorStyle::Inset { box_h - 2.0 * t - 2.0 * gap } else { box_h - 2.0 * gap };
+        if is_lift {
+            has_lift_mech = true;
+        }
+        let gola_deduct = if gola_base_tall && !is_sliding { 28.0 } else { 0.0 };
+        let base_dh = if cab.door_style == DoorStyle::Inset { box_h - 2.0 * t - 2.0 * gap } else { box_h - 2.0 * gap };
+        let dh = (base_dh - gola_deduct).max(100.0);
         let avail_w = if cab.door_style == DoorStyle::Inset { inner_w } else { cab.width };
         let dw = if is_sliding { avail_w / door_count as f32 + 15.0 } else { (avail_w - (door_count + 1) as f32 * gap) / door_count as f32 };
         push_part(
@@ -2918,6 +3018,7 @@ pub fn generate_cabinet_parts(
         total_hinges = if is_sliding { 0 } else { door_count * if dh >= 1500.0 { 4 } else if dh >= 1000.0 { 3 } else { 2 } };
         if cab.handle_style != HandleStyle::Gola && cab.door_profile != DoorProfile::Gola { total_handles += door_count; }
 
+        let door_cy = cab.plinth_height + box_h * 0.5 - gola_deduct * 0.5;
         let sliding_step = if door_count > 1 { (avail_w - dw) / (door_count - 1) as f32 } else { 0.0 };
         for i in 0..door_count {
             let sx = if cab.door_style == DoorStyle::Inset { t } else { 0.0 };
@@ -2945,11 +3046,11 @@ pub fn generate_cabinet_parts(
             };
             let px = if swing == DoorSwing::Right { cx + dw * 0.5 } else { cx - dw * 0.5 };
             boxes.push(Part3DBox {
-                w: dw, h: dh, d: t, cx, cy: cab.plinth_height + box_h * 0.5, cz,
+                w: dw, h: dh, d: t, cx, cy: door_cy, cz,
                 material_id: fm_id.into(),
                 role: if cab.door_profile == DoorProfile::Glass { Part3DRole::Glass } else { Part3DRole::Door },
                 door_swing: swing,
-                hinge_pivot: [px, cab.plinth_height + box_h, cz],
+                hinge_pivot: [px, cab.plinth_height + box_h - gola_deduct, cz],
                 appliance: ApplianceType::None, poly: vec![], poly_plane: 0, extrude_depth: 0.0, poly_origin: [0.0; 3], rot_y_deg: 0.0,
             });
 
@@ -3016,12 +3117,14 @@ pub fn generate_cabinet_parts(
         // + 2 deep Tandembox pot drawers below!
         let gap = cab.door_gap.max(2.0);
         let fw = (cab.width - 2.0 * gap).max(200.0);
-        let fh_top = 140.0_f32.min(box_h * 0.25);
-        let fh_deep = ((box_h - fh_top - 4.0 * gap) * 0.5).max(160.0);
+        let base_fh_top = 140.0_f32.min(box_h * 0.25);
+        let fh_deep = ((box_h - base_fh_top - 4.0 * gap) * 0.5).max(160.0);
+        let fh_top = (base_fh_top - if gola_base_tall { 28.0 } else { 0.0 }).max(80.0);
         let sd_h_top = 75.0_f32;
         let sd_h_deep = (fh_deep - 45.0).clamp(110.0, 185.0);
         let dr_d = (body_d - 60.0).clamp(250.0, 500.0);
-        let dr_iw = (inner_w - 26.0 - 2.0 * t).max(100.0);
+        let slide_gap = hp.slide_clearance_per_side_mm;
+        let dr_iw = (inner_w - 2.0 * slide_gap - 2.0 * t).max(100.0);
 
         push_part(tr("Ocak Altı Üst Çekmece Klapa (Sığ)", "Hob Top Drawer Front (Shallow)"), fm_id, fm_nm, t, fw, fh_top, 1, fgrain, fall, vec![], tr("Ocak ısı boşluğu (55mm) için sığ kaşıklık çekmecesi", "Shallow cutlery drawer with 55mm hob heat clearance"), vec![]);
         push_part(tr("Ocak Altı Alt Çekmece Klapa (Derin)", "Hob Lower Drawer Front (Deep)"), fm_id, fm_nm, t, fw, fh_deep, 2, fgrain, fall, vec![], tr("Derin tencere çekmecesi", "Deep pot drawer"), vec![]);
@@ -3038,7 +3141,6 @@ pub fn generate_cabinet_parts(
         let reg_left = t;
         let reg_right = cab.width - t;
         let reg_cx = cab.width * 0.5;
-        let slide_gap = 13.0_f32;
         let dr_t = 16.0_f32.min(t);
         let dr_box_w = (inner_w - 2.0 * slide_gap).max(100.0);
         let dr_box_iw = (dr_box_w - 2.0 * dr_t).max(60.0);
@@ -3087,6 +3189,8 @@ pub fn generate_cabinet_parts(
             box_h
         };
         let fh = (stack_h - (eff_drawers + 1) as f32 * gap) / eff_drawers as f32;
+        let gola_top_drw = gola_base_tall && !is_inner && !is_lower_zone_drawer;
+        let fh_top = if gola_top_drw { (fh - 28.0).max(80.0) } else { fh };
         let fw = if is_inner {
             sec_w - 26.0
         } else if is_section_drawer {
@@ -3096,17 +3200,24 @@ pub fn generate_cabinet_parts(
         };
         let sd_h = (fh - 45.0).clamp(80.0, 170.0);
         let dr_d = (body_d - 60.0).clamp(250.0, 500.0);
-        let dr_iw = ((if is_section_drawer { sec_w } else { inner_w }) - 26.0 - 2.0 * t).max(100.0);
-        push_part(if is_inner { tr("İç Çekmece Klapa", "Inner Drawer Front") } else { tr("Çekmece Klapa", "Drawer Front") }, fm_id, fm_nm, t, fw, fh, eff_drawers as usize, fgrain, fall, vec![], "", vec![]);
+        let slide_gap = hp.slide_clearance_per_side_mm;
+        let dr_iw = ((if is_section_drawer { sec_w } else { inner_w }) - 2.0 * slide_gap - 2.0 * t).max(100.0);
+        if gola_top_drw {
+            if eff_drawers > 1 {
+                push_part(tr("Çekmece Klapa", "Drawer Front"), fm_id, fm_nm, t, fw, fh, (eff_drawers - 1) as usize, fgrain, fall, vec![], "", vec![]);
+            }
+            push_part(tr("Üst Çekmece Klapa (Gola)", "Top Drawer Front (Gola)"), fm_id, fm_nm, t, fw, fh_top, 1, fgrain, fall, vec![], tr("28mm Gola el boşluğu düşülmüş", "28mm Gola finger-pull deduction"), vec![]);
+        } else {
+            push_part(if is_inner { tr("İç Çekmece Klapa", "Inner Drawer Front") } else { tr("Çekmece Klapa", "Drawer Front") }, fm_id, fm_nm, t, fw, fh, eff_drawers as usize, fgrain, fall, vec![], "", vec![]);
+        }
         push_part(tr("Çekmece Yanı", "Drawer Side"), bm_id, bm_nm, t, dr_d, sd_h, (eff_drawers * 2) as usize, bgrain, bfront, vec![], "", vec![]);
         push_part(tr("Çekmece Ön/Arka", "Drawer Front/Back"), bm_id, bm_nm, t, dr_iw, sd_h, (eff_drawers * 2) as usize, bgrain, bfront, vec![], "", vec![]);
         push_part(tr("Çekmece Tabanı", "Drawer Bottom"), km_id, km_nm, bt, dr_d - 20.0, dr_iw + 10.0, eff_drawers as usize, GrainDirection::None, noband, vec![], "", vec![]);
-        if !is_inner && cab.handle_style != HandleStyle::Gola { total_handles += eff_drawers; }
+        if !is_inner && cab.handle_style != HandleStyle::Gola && cab.door_profile != DoorProfile::Gola { total_handles += eff_drawers; }
 
         let reg_left = t;
         let reg_right = if is_section_drawer { t + sec_w } else { cab.width - t };
         let reg_cx = (reg_left + reg_right) * 0.5;
-        let slide_gap = 13.0_f32;
         let dr_t = 16.0_f32.min(t);
         let dr_box_w = ((reg_right - reg_left) - 2.0 * slide_gap).max(100.0);
         let dr_box_iw = (dr_box_w - 2.0 * dr_t).max(60.0);
@@ -3118,15 +3229,16 @@ pub fn generate_cabinet_parts(
         let rail_cz = (body_d - 16.0 - dr_actual_d * 0.5).max(dr_actual_d * 0.5 + 20.0);
 
         for d in 0..eff_drawers {
-            let cy = cab.plinth_height + gap + fh * 0.5 + d as f32 * (fh + gap);
-            let klapa_bot = cy - fh * 0.5;
+            let cur_fh = if gola_top_drw && d == eff_drawers - 1 { fh_top } else { fh };
+            let cy = cab.plinth_height + gap + d as f32 * (fh + gap) + cur_fh * 0.5;
+            let klapa_bot = cy - cur_fh * 0.5;
             let box_bot_y = (klapa_bot + 16.0)
                 .max(cab.plinth_height + t + 12.0)
                 .min((cab.height - t - sd_h - 8.0).max(cab.plinth_height + t + 12.0));
             let box_cy = box_bot_y + sd_h * 0.5;
 
             // 1. Drawer Front Klapa (slides out with Part3DRole::Drawer)
-            boxes.push(rect_box(fw, fh, t, reg_cx, cy, front_cz, fm_id, Part3DRole::Drawer));
+            boxes.push(rect_box(fw, cur_fh, t, reg_cx, cy, front_cz, fm_id, Part3DRole::Drawer));
             // 2. Left Drawer Side (16mm)
             boxes.push(rect_box(dr_t, sd_h, dr_actual_d, reg_left + slide_gap + dr_t * 0.5, box_cy, dr_cz, bm_id, Part3DRole::Drawer));
             // 3. Right Drawer Side (16mm)
@@ -3148,8 +3260,83 @@ pub fn generate_cabinet_parts(
         }
     }
 
-    if total_hinges > 0 { add_hw("hw_mentese_frenli", tr("Frenli Tas Menteşe (Ø35mm)", "Soft-Close Cup Hinge (Ø35mm)"), "adet", total_hinges as f32, 80.0); }
-    if eff_drawers > 0 { add_hw("hw_tandem_ray", tr("Frenli Gizli Tandem Ray", "Full-Extension Tandem Slide"), "takim", eff_drawers as f32, 620.0); }
+    // Real Gola Aluminum L-Profile Channel (3D brushed aluminum extrusion + BOM)
+    if gola_base_tall && (door_count > 0 || eff_drawers > 0 || cab.category == CabinetCategory::BlindCornerBase) {
+        boxes.push(rect_box(
+            cab.width,
+            26.0,
+            24.0,
+            cab.width * 0.5,
+            cab.height - 14.0,
+            body_d - 10.0,
+            "gola_alu",
+            Part3DRole::Rod,
+        ));
+        let gola_m = ((cab.width / 1000.0) * 100.0).round() / 100.0;
+        add_hw(
+            "hw_gola_l_profil",
+            tr("Gola L-Profil Alüminyum (mt)", "Gola L-Profile Aluminum (m)"),
+            "metre",
+            gola_m.max(0.1),
+            420.0,
+        );
+        add_hw(
+            "hw_gola_tapa",
+            tr("Gola Köşe/Uç Tapası", "Gola Corner/End Cap"),
+            "adet",
+            2.0,
+            35.0,
+        );
+    }
+
+    // Real CNC LED Channel 3D warm-white strip + Driver-sized BOM
+    if cab.led_channel_enabled {
+        let led_m = if is_wardrobe_led_cat(cab.category) {
+            let led_h = (box_h - 2.0 * t - 40.0).max(120.0);
+            let led_z = (body_d - 45.0).clamp(24.0, (body_d - 24.0).max(24.0));
+            let led_cy = cab.plinth_height + box_h * 0.5;
+            boxes.push(rect_box(8.0, led_h, 16.0, t + 4.0, led_cy, led_z, "led_warm", Part3DRole::LightRail));
+            boxes.push(rect_box(8.0, led_h, 16.0, cab.width - t - 4.0, led_cy, led_z, "led_warm", Part3DRole::LightRail));
+            (((led_h * 2.0) / 1000.0) * 100.0).round() / 100.0
+        } else {
+            let strip_w = (inner_w - 24.0).max(40.0);
+            let led_z = (body_d - 55.0).clamp(24.0, (body_d - 24.0).max(24.0));
+            boxes.push(rect_box(strip_w, 8.0, 16.0, cab.width * 0.5, cab.plinth_height + 2.0, led_z, "led_warm", Part3DRole::LightRail));
+            ((strip_w / 1000.0) * 100.0).round() / 100.0
+        };
+        let req_w = led_m * 12.0 * 1.25;
+        let driver_w = if req_w <= 24.0 { 24 } else if req_w <= 36.0 { 36 } else if req_w <= 60.0 { 60 } else { 100 };
+        add_hw(
+            "hw_led_kanal",
+            tr("LED Alüminyum Kanal + Difüzör (mt)", "LED Aluminum Channel + Diffuser (m)"),
+            "metre",
+            led_m.max(0.2),
+            185.0,
+        );
+        add_hw(
+            "hw_led_serit",
+            tr("12V/24V LED Şerit (12W/m)", "12V/24V LED Strip (12W/m)"),
+            "metre",
+            led_m.max(0.2),
+            140.0,
+        );
+        let driver_lbl = if is_en() {
+            format!("LED Transformer / Driver ({}W)", driver_w)
+        } else {
+            format!("LED Trafo / Sürücü ({}W)", driver_w)
+        };
+        add_hw(
+            "hw_led_trafo",
+            &driver_lbl,
+            "adet",
+            1.0,
+            if driver_w <= 36 { 380.0 } else { 540.0 },
+        );
+    }
+
+    if total_hinges > 0 { add_hw(hp.brand.hinge_hw_id(), hp.hinge_label(), "adet", total_hinges as f32, hp.hinge_unit_price); }
+    if has_lift_mech { add_hw(hp.brand.lift_hw_id(), hp.lift_label(), "takim", 1.0, hp.lift_unit_price); }
+    if eff_drawers > 0 { add_hw(hp.brand.slide_hw_id(), hp.slide_label(), "takim", eff_drawers as f32, hp.slide_unit_price); }
     if cab.use_minifix { add_hw("hw_minifix", tr("Minifix Bağlantı Takımı", "Minifix Cam & Bolt Set"), "adet", (8 * sections) as f32, 12.0); }
     if cab.use_dowels { add_hw("hw_kavela", tr("Ahşap Kavela (8×35mm)", "Wood Dowel (8×35mm)"), "adet", (8 * sections) as f32, 2.5); }
     if cab.use_shelf_pins && total_shelves > 0 && !is_glass_shelf { add_hw("hw_raf_pimi", tr("Metal Raf Pimi", "Metal Shelf Pin"), "adet", (total_shelves * 4) as f32, 4.0); }
@@ -4558,5 +4745,149 @@ mod tests {
         let (nograin_parts, _, _, _) = generate_cabinet_parts(&base, &mats, &[], 0, None);
         let ng_door = nograin_parts.iter().find(|p| p.name == "Kapak").unwrap();
         assert!(ng_door.grain_group.is_none());
+    }
+
+    #[test]
+    fn test_v34_brand_hardware_gola_deduction_and_led_cnc_channels() {
+        let mats = test_materials(false);
+
+        // 1. Hettich & Blum brand-specific CNC hinge drilling & BOM pricing
+        let mut blum_cab = create_cabinet_from_preset(
+            "cab_blum",
+            CabinetCategory::Base,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        blum_cab.hardware_brand = HardwareBrand::Blum;
+        let (b_parts, b_hw, _, _) = generate_cabinet_parts(&blum_cab, &mats, &[], 0, None);
+        let b_door = b_parts.iter().find(|p| p.name == "Kapak").expect("blum door");
+        let b_cup = b_door.ops.iter().find(|o| o.op_type == DrillingType::HingeCup).expect("blum cup");
+        let b_screws: Vec<&DrillingOperation> = b_door.ops.iter().filter(|o| o.op_type == DrillingType::HingeScrew).collect();
+        assert!((b_cup.y - 21.5).abs() < 0.05);
+        assert!(((b_screws[1].x - b_screws[0].x).abs() - 45.0).abs() < 0.1);
+        assert!(b_hw.iter().any(|h| h.name.contains("Blum") && (h.unit_price - 165.0).abs() < 0.1));
+
+        let mut het_cab = blum_cab.clone();
+        het_cab.id = "cab_het".into();
+        het_cab.hardware_brand = HardwareBrand::Hettich;
+        let (h_parts, h_hw, _, _) = generate_cabinet_parts(&het_cab, &mats, &[], 1, None);
+        let h_door = h_parts.iter().find(|p| p.name == "Kapak").expect("hettich door");
+        let h_cup = h_door.ops.iter().find(|o| o.op_type == DrillingType::HingeCup).expect("hettich cup");
+        let h_screws: Vec<&DrillingOperation> = h_door.ops.iter().filter(|o| o.op_type == DrillingType::HingeScrew).collect();
+        assert!((h_cup.y - 22.0).abs() < 0.05);
+        assert!(((h_screws[1].x - h_screws[0].x).abs() - 52.0).abs() < 0.1);
+        assert!(h_hw.iter().any(|h| h.name.contains("Hettich") && (h.unit_price - 150.0).abs() < 0.1));
+
+        // 2. Real Gola 28mm door & top-drawer deduction + 3D gola_alu box + side note + BOM
+        let normal_base = create_cabinet_from_preset(
+            "cab_norm",
+            CabinetCategory::Base,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        let (norm_parts, _, _, _) = generate_cabinet_parts(&normal_base, &mats, &[], 0, None);
+        let norm_dh = norm_parts.iter().find(|p| p.name == "Kapak").unwrap().net_length;
+
+        let mut gola_base = normal_base.clone();
+        gola_base.handle_style = HandleStyle::Gola;
+        let (g_parts, g_hw, g_boxes, _) = generate_cabinet_parts(&gola_base, &mats, &[], 0, None);
+        let gola_dh = g_parts.iter().find(|p| p.name == "Kapak").unwrap().net_length;
+        assert!(
+            ((norm_dh - gola_dh) - 28.0).abs() < 0.2,
+            "Gola door height must be 28mm shorter: norm={} vs gola={}",
+            norm_dh,
+            gola_dh
+        );
+        assert!(
+            g_boxes.iter().any(|b| b.material_id == "gola_alu" && b.role == Part3DRole::Rod && (b.h - 26.0).abs() < 0.1),
+            "Gola must emit 3D gola_alu aluminum extrusion box"
+        );
+        let left_side = g_parts.iter().find(|p| p.name == "Sol Yan Dikme").unwrap();
+        assert!(left_side.notes.contains("Gola L-Profil Kertmesi 56x26mm"));
+        assert!(g_hw.iter().any(|h| h.name.contains("Gola L-Profil")));
+        assert!(g_hw.iter().any(|h| h.name.contains("Gola Köşe/Uç Tapası")));
+
+        // Gola on Drawer cabinet deducts 28mm from top drawer front
+        let mut gola_drw = create_cabinet_from_preset(
+            "cab_gdrw",
+            CabinetCategory::Drawer,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        gola_drw.door_profile = DoorProfile::Gola;
+        let (gd_parts, gd_hw, gd_boxes, _) = generate_cabinet_parts(&gola_drw, &mats, &[], 0, None);
+        let low_drw = gd_parts.iter().find(|p| p.name == "Çekmece Klapa").unwrap();
+        let top_drw = gd_parts.iter().find(|p| p.name == "Üst Çekmece Klapa (Gola)").unwrap();
+        assert!(((low_drw.net_width - top_drw.net_width) - 28.0).abs() < 0.2);
+        assert!(gd_boxes.iter().any(|b| b.material_id == "gola_alu"));
+        assert!(gd_hw.iter().any(|h| h.name.contains("Gola L-Profil")));
+
+        // 3. Real CNC LED Channel on Wall cabinet (bottom groove) & Wardrobe (side grooves) + CNC bounds invariant
+        let mut wall_led = create_cabinet_from_preset(
+            "cab_wled",
+            CabinetCategory::Wall,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        wall_led.led_channel_enabled = true;
+        let (wl_parts, wl_hw, wl_boxes, _) = generate_cabinet_parts(&wall_led, &mats, &[], 0, None);
+        let wl_bot = wl_parts.iter().find(|p| p.name == "Alt Tabla").unwrap();
+        let wl_grv = wl_bot
+            .ops
+            .iter()
+            .find(|o| o.op_type == DrillingType::Groove && o.label.contains("LED"))
+            .expect("wall bottom must have 16x8 LED CNC groove");
+        assert!((wl_grv.width - 16.0).abs() < 0.01 && (wl_grv.depth - 8.0).abs() < 0.01);
+        assert!(wl_grv.x >= 0.0 && wl_grv.x <= wl_bot.cut_length && wl_grv.x2 >= 0.0 && wl_grv.x2 <= wl_bot.cut_length);
+        assert!(wl_grv.y >= 0.0 && wl_grv.y <= wl_bot.cut_width && wl_grv.y2 >= 0.0 && wl_grv.y2 <= wl_bot.cut_width);
+        assert!(wl_boxes.iter().any(|b| b.material_id == "led_warm" && b.role == Part3DRole::LightRail));
+        assert!(wl_hw.iter().any(|h| h.name.contains("LED Alüminyum Kanal")));
+        assert!(wl_hw.iter().any(|h| h.name.contains("LED Şerit")));
+        assert!(wl_hw.iter().any(|h| h.name.contains("LED Trafo")));
+
+        let mut wrd_led = create_cabinet_from_preset(
+            "cab_wrdled",
+            CabinetCategory::HingedWardrobe,
+            0.0,
+            0.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        wrd_led.led_channel_enabled = true;
+        let (wrd_parts, wrd_hw, wrd_boxes, _) = generate_cabinet_parts(&wrd_led, &mats, &[], 0, None);
+        for side_name in ["Sol Yan Dikme", "Sağ Yan Dikme"] {
+            let side = wrd_parts.iter().find(|p| p.name == side_name).unwrap();
+            let grv = side
+                .ops
+                .iter()
+                .find(|o| o.op_type == DrillingType::Groove && o.label.contains("LED"))
+                .expect("wardrobe side must have 16x8 LED CNC groove");
+            assert!((grv.width - 16.0).abs() < 0.01 && (grv.depth - 8.0).abs() < 0.01);
+            assert!(grv.x >= 0.0 && grv.x <= side.cut_length && grv.x2 >= 0.0 && grv.x2 <= side.cut_length);
+            assert!(grv.y >= 0.0 && grv.y <= side.cut_width && grv.y2 >= 0.0 && grv.y2 <= side.cut_width);
+        }
+        assert_eq!(
+            wrd_boxes.iter().filter(|b| b.material_id == "led_warm" && b.role == Part3DRole::LightRail).count(),
+            2
+        );
+        assert!(wrd_hw.iter().any(|h| h.name.contains("LED Trafo")));
     }
 }

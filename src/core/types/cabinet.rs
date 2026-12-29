@@ -1,4 +1,5 @@
 use super::room::Point2D;
+pub use crate::core::hardware_profiles::HardwareBrand;
 use crate::core::i18n::tr;
 use serde::{Deserialize, Serialize};
 
@@ -736,6 +737,10 @@ pub struct CabinetModule {
     pub corner_angle_deg: f32,
     #[serde(default)]
     pub corner_diagonal_front: bool,
+    #[serde(default)]
+    pub hardware_brand: HardwareBrand,
+    #[serde(default)]
+    pub led_channel_enabled: bool,
 }
 
 // ============================================================

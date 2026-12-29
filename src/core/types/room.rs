@@ -136,7 +136,7 @@ impl Default for AutoTrimConfig {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TrimBox3D {
     pub kind: u8, // 0 ct, 1 backsplash, 2 cornice, 3 light_rail, 4 plinth
     pub w: f32,
@@ -151,6 +151,8 @@ pub struct TrimBox3D {
     pub color: [u8; 4],
     pub cutout: ApplianceType,
     pub poly: Vec<Point2D>,
+    #[serde(default)]
+    pub cutout_rect: Option<[f32; 4]>,
 }
 
 #[derive(Clone, Debug, Default)]
