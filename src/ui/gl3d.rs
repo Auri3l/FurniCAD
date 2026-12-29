@@ -265,7 +265,7 @@ impl GlSceneData {
     }
 }
 
-pub struct GlRenderer {
+struct GlPipeline {
     program: glow::Program,
     vao: glow::VertexArray,
     vbo: glow::Buffer,
@@ -275,6 +275,10 @@ pub struct GlRenderer {
     u_mode: Option<glow::UniformLocation>,
     u_room_h: Option<glow::UniformLocation>,
     u_ndc_pass: Option<glow::UniformLocation>,
+}
+
+pub struct GlRenderer {
+    pipeline: Option<GlPipeline>,
 }
 
 const VS: &str = r#"#version 330 core
@@ -446,32 +450,73 @@ void main() {
 "#;
 
 impl GlRenderer {
-    pub fn new(gl: &glow::Context) -> Self {
+    pub fn try_new(gl: &glow::Context) -> Result<Self, String> {
         unsafe {
-            let program = gl.create_program().expect("create_program");
-            let vs = gl.create_shader(glow::VERTEX_SHADER).expect("vs");
+            let program = gl
+                .create_program()
+                .map_err(|e| format!("GL create_program failed: {}", e))?;
+
+            let vs = match gl.create_shader(glow::VERTEX_SHADER) {
+                Ok(s) => s,
+                Err(e) => {
+                    gl.delete_program(program);
+                    return Err(format!("GL create_shader(VS) failed: {}", e));
+                }
+            };
             gl.shader_source(vs, VS);
             gl.compile_shader(vs);
             if !gl.get_shader_compile_status(vs) {
-                panic!("VS compile error: {}", gl.get_shader_info_log(vs));
+                let log = gl.get_shader_info_log(vs);
+                gl.delete_shader(vs);
+                gl.delete_program(program);
+                return Err(format!("VS compile error: {}", log));
             }
-            let fs = gl.create_shader(glow::FRAGMENT_SHADER).expect("fs");
+
+            let fs = match gl.create_shader(glow::FRAGMENT_SHADER) {
+                Ok(s) => s,
+                Err(e) => {
+                    gl.delete_shader(vs);
+                    gl.delete_program(program);
+                    return Err(format!("GL create_shader(FS) failed: {}", e));
+                }
+            };
             gl.shader_source(fs, FS);
             gl.compile_shader(fs);
             if !gl.get_shader_compile_status(fs) {
-                panic!("FS compile error: {}", gl.get_shader_info_log(fs));
+                let log = gl.get_shader_info_log(fs);
+                gl.delete_shader(vs);
+                gl.delete_shader(fs);
+                gl.delete_program(program);
+                return Err(format!("FS compile error: {}", log));
             }
+
             gl.attach_shader(program, vs);
             gl.attach_shader(program, fs);
             gl.link_program(program);
-            if !gl.get_program_link_status(program) {
-                panic!("Program link error: {}", gl.get_program_info_log(program));
-            }
             gl.delete_shader(vs);
             gl.delete_shader(fs);
+            if !gl.get_program_link_status(program) {
+                let log = gl.get_program_info_log(program);
+                gl.delete_program(program);
+                return Err(format!("Program link error: {}", log));
+            }
 
-            let vao = gl.create_vertex_array().expect("vao");
-            let vbo = gl.create_buffer().expect("vbo");
+            let vao = match gl.create_vertex_array() {
+                Ok(v) => v,
+                Err(e) => {
+                    gl.delete_program(program);
+                    return Err(format!("GL create_vertex_array failed: {}", e));
+                }
+            };
+            let vbo = match gl.create_buffer() {
+                Ok(b) => b,
+                Err(e) => {
+                    gl.delete_vertex_array(vao);
+                    gl.delete_program(program);
+                    return Err(format!("GL create_buffer failed: {}", e));
+                }
+            };
+
             gl.bind_vertex_array(Some(vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
             let stride = std::mem::size_of::<Vert>() as i32;
@@ -493,7 +538,29 @@ impl GlRenderer {
             let u_mode = gl.get_uniform_location(program, "u_mode");
             let u_room_h = gl.get_uniform_location(program, "u_room_h");
             let u_ndc_pass = gl.get_uniform_location(program, "u_ndc_pass");
-            Self { program, vao, vbo, u_vp, u_light, u_eye, u_mode, u_room_h, u_ndc_pass }
+            Ok(Self {
+                pipeline: Some(GlPipeline {
+                    program,
+                    vao,
+                    vbo,
+                    u_vp,
+                    u_light,
+                    u_eye,
+                    u_mode,
+                    u_room_h,
+                    u_ndc_pass,
+                }),
+            })
+        }
+    }
+
+    pub fn new(gl: &glow::Context) -> Self {
+        match Self::try_new(gl) {
+            Ok(renderer) => renderer,
+            Err(err) => {
+                eprintln!("[FurniCAD GL] 3D renderer disabled due to OpenGL error: {}", err);
+                Self { pipeline: None }
+            }
         }
     }
 
@@ -508,6 +575,9 @@ impl GlRenderer {
     }
 
     pub fn paint(&self, gl: &glow::Context, scene: &GlSceneData) {
+        let Some(pipe) = self.pipeline.as_ref() else {
+            return;
+        };
         unsafe {
             gl.disable(glow::CULL_FACE);
             gl.depth_mask(true);
@@ -517,20 +587,20 @@ impl GlRenderer {
             gl.enable(glow::BLEND);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
 
-            gl.use_program(Some(self.program));
-            gl.uniform_matrix_4_f32_slice(self.u_vp.as_ref(), false, &scene.vp.to_cols_array());
-            gl.uniform_3_f32(self.u_light.as_ref(), scene.light_dir.x, scene.light_dir.y, scene.light_dir.z);
-            gl.uniform_3_f32(self.u_eye.as_ref(), scene.eye_pos.x, scene.eye_pos.y, scene.eye_pos.z);
-            gl.uniform_1_f32(self.u_room_h.as_ref(), scene.room_height);
-            gl.bind_vertex_array(Some(self.vao));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
+            gl.use_program(Some(pipe.program));
+            gl.uniform_matrix_4_f32_slice(pipe.u_vp.as_ref(), false, &scene.vp.to_cols_array());
+            gl.uniform_3_f32(pipe.u_light.as_ref(), scene.light_dir.x, scene.light_dir.y, scene.light_dir.z);
+            gl.uniform_3_f32(pipe.u_eye.as_ref(), scene.eye_pos.x, scene.eye_pos.y, scene.eye_pos.z);
+            gl.uniform_1_f32(pipe.u_room_h.as_ref(), scene.room_height);
+            gl.bind_vertex_array(Some(pipe.vao));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(pipe.vbo));
 
             // Pass 0: Optional NDC Sky Gradient (Studio Render backdrop)
             if let (Some(top), Some(bot)) = (scene.sky_top, scene.sky_bottom) {
                 gl.disable(glow::DEPTH_TEST);
                 gl.depth_mask(false);
-                gl.uniform_1_i32(self.u_ndc_pass.as_ref(), 1);
-                gl.uniform_1_i32(self.u_mode.as_ref(), 0);
+                gl.uniform_1_i32(pipe.u_ndc_pass.as_ref(), 1);
+                gl.uniform_1_i32(pipe.u_mode.as_ref(), 0);
                 let n = [0.0, 0.0, 1.0];
                 let m = [1.0, 0.0, 0.0, 0.0];
                 let uv = [0.5, 0.5];
@@ -545,7 +615,7 @@ impl GlRenderer {
                 Self::upload_and_draw(gl, &sky, glow::TRIANGLES);
             }
 
-            gl.uniform_1_i32(self.u_ndc_pass.as_ref(), 0);
+            gl.uniform_1_i32(pipe.u_ndc_pass.as_ref(), 0);
             gl.enable(glow::DEPTH_TEST);
             gl.depth_func(glow::LEQUAL);
 
@@ -557,7 +627,7 @@ impl GlRenderer {
                     gl.enable(glow::POLYGON_OFFSET_FILL);
                     gl.polygon_offset(1.0, 1.0);
                 }
-                gl.uniform_1_i32(self.u_mode.as_ref(), scene.render_mode);
+                gl.uniform_1_i32(pipe.u_mode.as_ref(), scene.render_mode);
                 Self::upload_and_draw(gl, &scene.opaque_verts, glow::TRIANGLES);
                 gl.disable(glow::POLYGON_OFFSET_FILL);
             }
@@ -569,21 +639,21 @@ impl GlRenderer {
             // Pass 2: Soft floor contact shadows
             if !scene.shadow_verts.is_empty() {
                 gl.depth_mask(false);
-                gl.uniform_1_i32(self.u_mode.as_ref(), 0);
+                gl.uniform_1_i32(pipe.u_mode.as_ref(), 0);
                 Self::upload_and_draw(gl, &scene.shadow_verts, glow::TRIANGLES);
             }
 
             // Pass 3: Transparent geometry (windows, glass doors)
             if !scene.transparent_verts.is_empty() {
                 gl.depth_mask(false);
-                gl.uniform_1_i32(self.u_mode.as_ref(), scene.render_mode);
+                gl.uniform_1_i32(pipe.u_mode.as_ref(), scene.render_mode);
                 Self::upload_and_draw(gl, &scene.transparent_verts, glow::TRIANGLES);
             }
 
             // Pass 4: Lines (wireframe / CAD edges / selection outline / grid)
             if !scene.line_verts.is_empty() {
                 gl.depth_mask(false);
-                gl.uniform_1_i32(self.u_mode.as_ref(), 0);
+                gl.uniform_1_i32(pipe.u_mode.as_ref(), 0);
                 Self::upload_and_draw(gl, &scene.line_verts, glow::LINES);
             }
 

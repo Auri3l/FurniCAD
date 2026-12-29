@@ -187,3 +187,208 @@ pub fn run_nesting(parts: &[CutPart], mats: &[MaterialItem], mode: NestingMode, 
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_mat(id: &str, w: f32, h: f32, thickness: f32, has_grain: bool) -> MaterialItem {
+        MaterialItem {
+            id: id.into(),
+            code: id.into(),
+            name: format!("{}mm {}", thickness, id),
+            category: "mdf".into(),
+            thickness,
+            sheet_width: w,
+            sheet_height: h,
+            purchase_price: 1500.0,
+            sale_price: 2000.0,
+            stock_qty: 20.0,
+            min_stock_qty: 5.0,
+            color: [200, 200, 200, 255],
+            has_grain,
+        }
+    }
+
+    fn make_part(
+        code: &str,
+        mat_id: &str,
+        thickness: f32,
+        len: f32,
+        wid: f32,
+        qty: usize,
+        grain: GrainDirection,
+    ) -> CutPart {
+        CutPart {
+            id: code.into(),
+            code: code.into(),
+            module_id: "m1".into(),
+            module_name: "Mod".into(),
+            name: code.into(),
+            material_id: mat_id.into(),
+            material_name: format!("{}mm {}", thickness, mat_id),
+            thickness,
+            net_length: len,
+            net_width: wid,
+            cut_length: len,
+            cut_width: wid,
+            quantity: qty,
+            grain,
+            edge_banding: EdgeBandingSpec::default(),
+            edge_band_id: String::new(),
+            ops: vec![],
+            contour: vec![],
+            is_custom_solid: false,
+            notes: String::new(),
+        }
+    }
+
+    fn assert_sheet_invariants(res: &NestingResult, trim: f32, kerf: f32) {
+        let eps = 0.15_f32; // accounts for 0.1mm placement coordinate rounding
+        for sh in &res.sheets {
+            for (i, a) in sh.placements.iter().enumerate() {
+                assert!(
+                    a.x >= trim - eps && a.y >= trim - eps,
+                    "part {} violated lower trim margin: ({}, {}) < {}",
+                    a.part_code, a.x, a.y, trim
+                );
+                assert!(
+                    a.x + a.width <= sh.sheet_width - trim + eps
+                        && a.y + a.height <= sh.sheet_height - trim + eps,
+                    "part {} exceeded sheet bounds ({}x{}) with trim {}",
+                    a.part_code, sh.sheet_width, sh.sheet_height, trim
+                );
+                for (j, b) in sh.placements.iter().enumerate() {
+                    if i >= j {
+                        continue;
+                    }
+                    let overlaps = !(a.x + a.width <= b.x + 1e-3
+                        || b.x + b.width <= a.x + 1e-3
+                        || a.y + a.height <= b.y + 1e-3
+                        || b.y + b.height <= a.y + 1e-3);
+                    assert!(
+                        !overlaps,
+                        "2D overlap on sheet #{} between {} and {}",
+                        sh.sheet_index, a.part_code, b.part_code
+                    );
+                    let separated_by_kerf = a.x + a.width + kerf - eps <= b.x
+                        || b.x + b.width + kerf - eps <= a.x
+                        || a.y + a.height + kerf - eps <= b.y
+                        || b.y + b.height + kerf - eps <= a.y;
+                    assert!(
+                        separated_by_kerf,
+                        "kerf clearance {} violated on sheet #{} between {} ({},{},{}x{}) and {} ({},{},{}x{})",
+                        kerf, sh.sheet_index, a.part_code, a.x, a.y, a.width, a.height, b.part_code, b.x, b.y, b.width, b.height
+                    );
+                }
+            }
+            assert!((sh.utilization_pct + sh.waste_pct - 100.0).abs() <= 0.15);
+        }
+    }
+
+    #[test]
+    fn test_nesting_maxrects_and_guillotine_zero_overlaps_trim_and_kerf() {
+        let mats = vec![
+            make_mat("mat_a", 2100.0, 2800.0, 18.0, false),
+            make_mat("mat_b", 2100.0, 2800.0, 8.0, false),
+        ];
+        let parts = vec![
+            make_part("SIDE", "mat_a", 18.0, 720.0, 560.0, 8, GrainDirection::None),
+            make_part("DOOR", "mat_a", 18.0, 716.0, 396.0, 6, GrainDirection::None),
+            make_part("SHELF", "mat_a", 18.0, 764.0, 520.0, 6, GrainDirection::None),
+            make_part("RAIL", "mat_a", 18.0, 764.0, 100.0, 8, GrainDirection::None),
+            make_part("BACK", "mat_b", 8.0, 780.0, 700.0, 4, GrainDirection::None),
+        ];
+        let expected_total: usize = parts.iter().map(|p| p.quantity).sum();
+        let trim = 10.0;
+        let kerf = 8.0;
+
+        for mode in [NestingMode::MaxRects, NestingMode::Guillotine] {
+            let res = run_nesting(&parts, &mats, mode, kerf, trim);
+            assert_eq!(res.unplaced_count, 0, "all parts must fit in {:?}", mode);
+            let placed_total: usize = res.sheets.iter().map(|s| s.placements.len()).sum();
+            assert_eq!(placed_total, expected_total);
+            assert!(res.sheets.len() >= 2, "must separate 18mm and 8mm materials");
+            assert_sheet_invariants(&res, trim, kerf);
+            assert!(res.avg_utilization_pct > 0.0 && res.avg_utilization_pct <= 100.0);
+            assert!((res.avg_utilization_pct + res.avg_waste_pct - 100.0).abs() <= 0.15);
+        }
+    }
+
+    #[test]
+    fn test_nesting_grain_direction_length_locks_orientation() {
+        // Tall sheet (sw=2100 < sh=2800): long grain axis is Y, so grain-locked 900x400 parts
+        // must be aligned with height=900, width=400 (rotated=true).
+        let tall_mat = vec![make_mat("mat_oak_tall", 2100.0, 2800.0, 18.0, true)];
+        let grain_parts = vec![make_part(
+            "GRAIN_PANEL",
+            "mat_oak_tall",
+            18.0,
+            900.0,
+            400.0,
+            6,
+            GrainDirection::Length,
+        )];
+        for mode in [NestingMode::MaxRects, NestingMode::Guillotine] {
+            let res = run_nesting(&grain_parts, &tall_mat, mode, 4.0, 10.0);
+            assert_eq!(res.unplaced_count, 0);
+            for sh in &res.sheets {
+                for p in &sh.placements {
+                    assert!(
+                        (p.width - 400.0).abs() < 0.1 && (p.height - 900.0).abs() < 0.1,
+                        "grain-locked part rotated off tall sheet grain axis: {}x{}",
+                        p.width, p.height
+                    );
+                    assert!(p.rotated, "base_rot must record 90° grain alignment");
+                }
+            }
+        }
+
+        // Landscape sheet (sw=2800 > sh=2100): long grain axis is X -> width=900, height=400, rotated=false.
+        let wide_mat = vec![make_mat("mat_oak_wide", 2800.0, 2100.0, 18.0, true)];
+        let wide_parts = vec![make_part(
+            "GRAIN_WIDE",
+            "mat_oak_wide",
+            18.0,
+            900.0,
+            400.0,
+            4,
+            GrainDirection::Length,
+        )];
+        let res_wide = run_nesting(&wide_parts, &wide_mat, NestingMode::MaxRects, 4.0, 10.0);
+        assert_eq!(res_wide.unplaced_count, 0);
+        for p in &res_wide.sheets[0].placements {
+            assert!((p.width - 900.0).abs() < 0.1 && (p.height - 400.0).abs() < 0.1);
+            assert!(!p.rotated);
+        }
+    }
+
+    #[test]
+    fn test_nesting_oversized_unplaced_and_utilization_math() {
+        // Exact utilization check: two 1000x1000 parts on a 2000x2000 sheet (trim=0, kerf=0) => 50.0%
+        let exact_mat = vec![make_mat("mat_sq", 2000.0, 2000.0, 18.0, false)];
+        let exact_parts = vec![make_part("HALF", "mat_sq", 18.0, 1000.0, 1000.0, 2, GrainDirection::None)];
+        let res = run_nesting(&exact_parts, &exact_mat, NestingMode::MaxRects, 0.0, 0.0);
+        assert_eq!(res.unplaced_count, 0);
+        assert_eq!(res.sheets.len(), 1);
+        assert!((res.sheets[0].used_area_mm2 - 2_000_000.0).abs() < 1.0);
+        assert!((res.sheets[0].utilization_pct - 50.0).abs() < 0.05);
+        assert!((res.sheets[0].waste_pct - 50.0).abs() < 0.05);
+        assert!((res.avg_utilization_pct - 50.0).abs() < 0.05);
+        assert!((res.avg_waste_pct - 50.0).abs() < 0.05);
+
+        // Oversized part larger than usable sheet area -> counted in unplaced_count
+        let oversized = vec![
+            make_part("TOO_BIG", "mat_sq", 18.0, 2500.0, 1200.0, 1, GrainDirection::None),
+            make_part("FITS", "mat_sq", 18.0, 800.0, 600.0, 1, GrainDirection::None),
+        ];
+        let res_over = run_nesting(&oversized, &exact_mat, NestingMode::Guillotine, 4.0, 10.0);
+        assert_eq!(res_over.unplaced_count, 1);
+        let placed_codes: Vec<&str> = res_over
+            .sheets
+            .iter()
+            .flat_map(|s| s.placements.iter().map(|p| p.part_code.as_str()))
+            .collect();
+        assert_eq!(placed_codes, vec!["FITS"]);
+    }
+}

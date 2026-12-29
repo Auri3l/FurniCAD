@@ -1,7 +1,8 @@
 [package]
 name = "atolye-cad"
-version = "3.0.0"
+version = "3.2.0"
 edition = "2021"
+license = "MIT"
 description = "AtolyeCAD Rust Edition — 3D Raycast CAD/CAM, Solid Collision, MEP Wall Fixtures & Workshop ERP"
 
 [[bin]]

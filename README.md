@@ -1,17 +1,19 @@
 <p align="center">
-  <strong>English | <a href="README.tr.md">Türkçe</a></strong>
+  <strong>English | <a href="README.tr.md">Türkçe</a> | <a href="ROADMAP.md">Roadmap (v3.2 → v5.0)</a> | <a href="LICENSE">MIT License</a></strong>
 </p>
 
 # FurniCAD (`AtolyeCAD Rust Edition`)
 
-[![Version](https://img.shields.io/badge/version-v3.1.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.1.0)
+[![Version](https://img.shields.io/badge/version-v3.2.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.2.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Roadmap](https://img.shields.io/badge/Roadmap-62%20Features%20%7C%20v3.2%E2%86%92v5.0-0EA5E9.svg)](ROADMAP.md)
+[![CI](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml/badge.svg)](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml)
 [![Languages](https://img.shields.io/badge/UI%20%26%20CAM-English%20%7C%20T%C3%BCrk%C3%A7e-0EA5E9.svg)](#live-bilingual-interface-en--tr)
 [![Language](https://img.shields.io/badge/Rust-2021-orange.svg)](https://www.rust-lang.org/)
 [![Renderer](https://img.shields.io/badge/OpenGL-3.3%20(glow)-5586A4.svg)](https://github.com/grovesNL/glow)
 [![UI](https://img.shields.io/badge/GUI-egui%20%2F%20eframe%200.31-3B82F6.svg)](https://github.com/emilk/egui)
-[![Database](https://img.shields.io/badge/SQLite-3%20(bundled)-003B57.svg)](https://www.sqlite.org/)
+[![Database](https://img.shields.io/badge/SQLite-3%20(WAL%20%7C%20bundled)-003B57.svg)](https://www.sqlite.org/)
 [![MCP](https://img.shields.io/badge/MCP-13%20Tools%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-server-ai-agent-integration)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-73%2F73%20Passing-16A34A.svg)](#build-and-test-from-source)
 
 **FurniCAD** is an open-source, single-binary **3D/2D Parametric Furniture CAD/CAM, Sheet Nesting, Technical Manufacturing Blueprints, Quoting/BOM, Workshop ERP, and Built-In MCP Server** desktop application written entirely in **pure Rust** for kitchen, wardrobe, and custom cabinetry workshops.
 
@@ -114,7 +116,7 @@ Switch instantaneously between **English** and **Turkish** at runtime from the t
 ## Quick Start
 
 ### Download Prebuilt Windows x64 Binary (Recommended)
-1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v3.1.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.1.0).
+1. Download **`AtolyeCAD.exe`** from [GitHub Releases (`v3.2.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.2.0).
 2. Place it in any folder and double-click — no installation required.
 3. On first launch, a local `atolye-cad-rust.sqlite` database with a sample kitchen project is created automatically alongside the executable. Click **`EN`** or **`TR`** in the top-right header bar at any time to switch languages.
 
@@ -125,7 +127,7 @@ Requirements: **Rust (1.80+ / edition 2021)** and MSVC or MinGW (`x86_64-pc-wind
 git clone https://github.com/Auri3l/FurniCAD.git
 cd FurniCAD
 
-# Run all unit tests (73/73 passing, 0 warnings)
+# Run all unit tests (0 warnings)
 cargo test
 
 # Build optimized standalone executable
@@ -196,3 +198,10 @@ FurniCAD ships with a zero-dependency **Model Context Protocol (MCP) JSON-RPC 2.
 - `furnicad://materials` — Stock sheet materials, PVC edge bands, and hardware catalog
 - `furnicad://catalog` — 28 parametric furniture categories and default dimensions
 - `furnicad://project/{id}` — Full room geometry and cabinet layout for a specific project
+
+---
+
+## Roadmap & License
+
+- **Master Roadmap (`v3.2` → `v5.0`):** Explore all **62 planned features** across 5 milestones — including industrial CNC post-processors (`.mpr`/`.cix`/`.xxl`), 5-face drilling, offcut stock, pure-Rust PDF, DXF room import, Blum/Hettich/Samet JSON hardware, real Gola & LED profiles, PBR/path-tracing, and `.fcad` archives — in **[`ROADMAP.md`](ROADMAP.md)**.
+- **License:** FurniCAD is open-source software licensed under the **[MIT License](LICENSE)** (`Copyright (c) 2026 Auri3l — FurniCAD Contributors`).

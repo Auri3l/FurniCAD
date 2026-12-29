@@ -28,11 +28,12 @@ struct AtolyeApp {
     applied_dark_theme: bool,
     applied_lang: AppLang,
     show_mcp_dialog: bool,
+    last_surfaced_db_error: Option<String>,
 }
 
 impl AtolyeApp {
     fn new(cc: &eframe::CreationContext<'_>, db: AppDatabase) -> Self {
-        setup_turkish_fonts(&cc.egui_ctx);
+        setup_platform_fonts(&cc.egui_ctx);
         let state = AppState::new(db);
         apply_windows_theme(&cc.egui_ctx, state.dark_theme);
         let mut vp = Viewport3DState::default();
@@ -48,6 +49,7 @@ impl AtolyeApp {
             applied_dark_theme,
             applied_lang,
             show_mcp_dialog: false,
+            last_surfaced_db_error: None,
         }
     }
 
@@ -109,20 +111,92 @@ impl AtolyeApp {
     }
 }
 
-fn setup_turkish_fonts(ctx: &egui::Context) {
-    let mut fonts = FontDefinitions::default();
-    let font_path = PathBuf::from(r"C:\Windows\Fonts\segoeui.ttf");
-    if let Ok(bytes) = std::fs::read(&font_path) {
-        fonts.font_data.insert("segoe_ui".into(), Arc::new(FontData::from_owned(bytes)));
-        if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
-            list.insert(0, "segoe_ui".into());
+fn load_first_available_font(candidates: &[&str]) -> Option<Vec<u8>> {
+    for candidate in candidates {
+        let path = PathBuf::from(candidate);
+        if path.is_file() {
+            if let Ok(bytes) = std::fs::read(&path) {
+                return Some(bytes);
+            }
         }
     }
-    let mono_path = PathBuf::from(r"C:\Windows\Fonts\consola.ttf");
-    if let Ok(bytes) = std::fs::read(&mono_path) {
-        fonts.font_data.insert("consolas".into(), Arc::new(FontData::from_owned(bytes)));
+    None
+}
+
+fn platform_proportional_font_candidates() -> &'static [&'static str] {
+    #[cfg(target_os = "windows")]
+    {
+        &[
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+            r"C:\Windows\Fonts\tahoma.ttf",
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &[
+            "/System/Library/Fonts/SFNS.ttf",
+            "/System/Library/Fonts/SFNSText.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
+            "/Library/Fonts/Arial.ttf",
+        ]
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        &[
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        ]
+    }
+}
+
+fn platform_monospace_font_candidates() -> &'static [&'static str] {
+    #[cfg(target_os = "windows")]
+    {
+        &[
+            r"C:\Windows\Fonts\consola.ttf",
+            r"C:\Windows\Fonts\cour.ttf",
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &[
+            "/System/Library/Fonts/SFNSMono.ttf",
+            "/System/Library/Fonts/Menlo.ttc",
+            "/System/Library/Fonts/Supplemental/Courier New.ttf",
+        ]
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        &[
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+            "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf",
+        ]
+    }
+}
+
+fn setup_platform_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    if let Some(bytes) = load_first_available_font(platform_proportional_font_candidates()) {
+        fonts
+            .font_data
+            .insert("platform_proportional".into(), Arc::new(FontData::from_owned(bytes)));
+        if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
+            list.insert(0, "platform_proportional".into());
+        }
+    }
+    if let Some(bytes) = load_first_available_font(platform_monospace_font_candidates()) {
+        fonts
+            .font_data
+            .insert("platform_monospace".into(), Arc::new(FontData::from_owned(bytes)));
         if let Some(list) = fonts.families.get_mut(&FontFamily::Monospace) {
-            list.insert(0, "consolas".into());
+            list.insert(0, "platform_monospace".into());
         }
     }
     ctx.set_fonts(fonts);
@@ -412,6 +486,16 @@ impl eframe::App for AtolyeApp {
         let solved = self.state.poll_async_solver(now);
         if solved || self.state.solver_busy || self.state.pending_solve_at.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
+        }
+
+        if self.state.db.last_db_error != self.last_surfaced_db_error {
+            self.last_surfaced_db_error = self.state.db.last_db_error.clone();
+            if let Some(err) = self.last_surfaced_db_error.clone() {
+                self.state.notify(
+                    format!("{}: {}", tr("Veritabanı uyarısı", "Database warning"), err),
+                    now,
+                );
+            }
         }
 
         if self.state.dark_theme != self.applied_dark_theme {
@@ -862,23 +946,49 @@ impl eframe::App for AtolyeApp {
                         let dot_col = if dark { Color32::from_rgb(52, 211, 153) } else { Color32::from_rgb(16, 124, 16) };
 
                         // SQLite status indicator
+                        let db_err = self.state.db.last_db_error.as_deref();
+                        let (db_dot_col, db_label, db_stroke_col, db_tip) = if let Some(err) = db_err {
+                            let warn_col = if dark {
+                                Color32::from_rgb(248, 113, 113)
+                            } else {
+                                Color32::from_rgb(196, 43, 28)
+                            };
+                            (
+                                warn_col,
+                                "SQLite !",
+                                warn_col,
+                                format!("{}: {}", tr("Son SQLite hatası", "Last SQLite error"), err),
+                            )
+                        } else {
+                            (
+                                dot_col,
+                                "SQLite",
+                                divider_col,
+                                tr(
+                                    "Yerel SQLite veritabanı bağlı ve otomatik senkronize",
+                                    "Local SQLite database connected & auto-synced",
+                                )
+                                .to_string(),
+                            )
+                        };
                         egui::Frame::new()
                             .fill(pill_bg)
-                            .stroke(Stroke::new(1.0_f32, divider_col))
+                            .stroke(Stroke::new(1.0_f32, db_stroke_col))
                             .corner_radius(CornerRadius::same(3))
                             .inner_margin(Margin::symmetric(7, 2))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 5.0;
-                                    ui.label(egui::RichText::new("•").size(13.0).color(dot_col));
-                                    ui.label(egui::RichText::new("SQLite").size(11.0).color(text_muted));
+                                    ui.label(egui::RichText::new("•").size(13.0).color(db_dot_col));
+                                    ui.label(
+                                        egui::RichText::new(db_label).size(11.0).color(
+                                            if db_err.is_some() { db_dot_col } else { text_muted },
+                                        ),
+                                    );
                                 });
                             })
                             .response
-                            .on_hover_text(tr(
-                                "Yerel SQLite veritabanı bağlı ve otomatik senkronize",
-                                "Local SQLite database connected & auto-synced",
-                            ));
+                            .on_hover_text(db_tip);
 
                         // Light / Dark Theme Toggle Button
                         let theme_btn_lbl = if dark {
@@ -1040,9 +1150,12 @@ impl eframe::App for AtolyeApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                egui::RichText::new("FurniCAD v3.1 · Glow 3D")
-                                    .size(10.5)
-                                    .color(text_muted),
+                                egui::RichText::new(format!(
+                                    "FurniCAD v{} · Glow 3D",
+                                    env!("CARGO_PKG_VERSION")
+                                ))
+                                .size(10.5)
+                                .color(text_muted),
                             );
                         });
                 });
@@ -1376,7 +1489,14 @@ fn main() -> eframe::Result<()> {
     }
 
     let db_path = resolve_db_path();
-    let db = AppDatabase::open(&db_path).expect("SQLite veritabanı açılamadı");
+    let db = match AppDatabase::open(&db_path) {
+        Ok(db) => db,
+        Err(e) => {
+            let msg = format!("SQLite veritabanı açılamadı ({}): {}", db_path, e);
+            eprintln!("[FurniCAD] {}", msg);
+            return Err(eframe::Error::AppCreation(msg.into()));
+        }
+    };
     let initial_lang = db.get_ui_lang();
     set_lang(initial_lang);
     let initial_title = tr(

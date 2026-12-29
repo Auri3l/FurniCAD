@@ -333,7 +333,6 @@ impl AppState {
 
     /// Coalesces rapid continuous edits (such as scrubbing sliders or DragValues) sharing `key`
     /// within a 0.85s window into a single clean Undo snapshot.
-    #[allow(dead_code)]
     pub fn push_undo_coalesced(&mut self, key: &str, label: impl Into<String>, now: f64) {
         if let Some((ref last_key, last_t)) = self.last_undo_coalesce {
             let dt = now - last_t;
@@ -428,7 +427,6 @@ impl AppState {
 
     /// Schedules debounced background manufacturing/diagnostic recalculation and applies
     /// completed latest-revision results. Returns `true` when new results were applied.
-    #[allow(dead_code)]
     pub fn poll_async_solver(&mut self, now: f64) -> bool {
         if self.bundle_dirty && self.pending_solve_at.is_none() {
             self.pending_solve_at = Some(now + 0.12);

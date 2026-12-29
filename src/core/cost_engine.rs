@@ -126,3 +126,197 @@ pub fn build_manufacturing_bundle(
         band_usage,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::cabinet_engine::create_cabinet_from_preset;
+    use crate::core::custom_solid::solid_preset;
+    use crate::db::database::default_settings;
+
+    fn sample_catalog() -> (Vec<MaterialItem>, Vec<EdgeBandItem>, Vec<HardwareItem>, WorkshopSettings) {
+        let mats = vec![
+            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18".into(), name: "18mm Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [232, 234, 238, 255], has_grain: false },
+            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18".into(), name: "18mm Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 15.0, min_stock_qty: 5.0, color: [60, 68, 80, 255], has_grain: false },
+            MaterialItem { id: "mat_arkalik_8".into(), code: "ARK-08".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [217, 220, 226, 255], has_grain: false },
+            MaterialItem { id: "mat_masif_mese".into(), code: "MSF-36".into(), name: "36mm Masif Meşe".into(), category: "masif".into(), thickness: 36.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 8900.0, sale_price: 11200.0, stock_qty: 5.0, min_stock_qty: 2.0, color: [156, 107, 59, 255], has_grain: true },
+        ];
+        let bands = vec![
+            EdgeBandItem { id: "band_antrasit_08".into(), code: "PVC-08".into(), name: "0.8mm Antrasit Bant".into(), thickness: 0.8, width_mm: 22.0, purchase_price_per_m: 9.0, sale_price_per_m: 15.0, stock_meters: 400.0, min_stock_meters: 100.0, color: [51, 65, 85, 255] },
+        ];
+        let hws = vec![
+            HardwareItem { id: "hw_mentese_frenli".into(), code: "MNT-35".into(), name: "Frenli Menteşe".into(), category: "mentese".into(), unit: "adet".into(), purchase_price: 48.0, sale_price: 80.0, stock_qty: 200.0, min_stock_qty: 40.0 },
+            HardwareItem { id: "hw_tandem_ray".into(), code: "RAY-50".into(), name: "Tandem Ray".into(), category: "ray".into(), unit: "takim".into(), purchase_price: 410.0, sale_price: 620.0, stock_qty: 40.0, min_stock_qty: 10.0 },
+            HardwareItem { id: "hw_minifix".into(), code: "MNF-15".into(), name: "Minifix".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 6.5, sale_price: 12.0, stock_qty: 1000.0, min_stock_qty: 200.0 },
+            HardwareItem { id: "hw_kavela".into(), code: "KVL-08".into(), name: "Kavela".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 1.2, sale_price: 2.5, stock_qty: 2000.0, min_stock_qty: 400.0 },
+            HardwareItem { id: "hw_raf_pimi".into(), code: "RFP-05".into(), name: "Raf Pimi".into(), category: "baglanti".into(), unit: "adet".into(), purchase_price: 2.0, sale_price: 4.0, stock_qty: 800.0, min_stock_qty: 100.0 },
+            HardwareItem { id: "hw_kulp_160".into(), code: "KLP-160".into(), name: "Kulp".into(), category: "kulp".into(), unit: "adet".into(), purchase_price: 65.0, sale_price: 110.0, stock_qty: 80.0, min_stock_qty: 20.0 },
+            HardwareItem { id: "hw_baza_ayagi".into(), code: "AYK-10".into(), name: "Baza Ayağı".into(), category: "ayak".into(), unit: "adet".into(), purchase_price: 14.0, sale_price: 25.0, stock_qty: 200.0, min_stock_qty: 50.0 },
+        ];
+        (mats, bands, hws, default_settings())
+    }
+
+    fn base_project(design: RoomDesign) -> ProjectRecord {
+        ProjectRecord {
+            id: "prj_cost".into(),
+            code: "PRJ-COST-1".into(),
+            title: "Cost Engine Test".into(),
+            account_id: "acc_1".into(),
+            status: "teklif".into(),
+            revision: 1,
+            design,
+            profit_margin_pct: 30.0,
+            vat_rate_pct: 20.0,
+            labor_cost: 0.0,
+            assembly_cost: 4500.0,
+            delivery_cost: 2000.0,
+            extra_notes: String::new(),
+            grand_total: 0.0,
+            created_at: "2026-01-01".into(),
+            updated_at: "2026-01-01".into(),
+        }
+    }
+
+    #[test]
+    fn test_cost_engine_sheets_bands_hardware_countertop_labor_margin_vat() {
+        let (mats, bands, hws, settings) = sample_catalog();
+        let mut design = RoomDesign {
+            width: 3600.0,
+            depth: 3000.0,
+            height: 2700.0,
+            auto_trim: AutoTrimConfig::default(),
+            ..RoomDesign::default()
+        };
+        design.cabinets.push(create_cabinet_from_preset(
+            "c1", CabinetCategory::Sink, 100.0, 100.0,
+            "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08",
+        ));
+        design.cabinets.push(create_cabinet_from_preset(
+            "c2", CabinetCategory::Drawer, 900.0, 100.0,
+            "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08",
+        ));
+        design.cabinets.push(create_cabinet_from_preset(
+            "c3", CabinetCategory::Wall, 100.0, 100.0,
+            "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08",
+        ));
+        design.solids.push(solid_preset("s1", 0, "mat_masif_mese"));
+        design.imports.push(ImportedMeshItem {
+            id: "imp1".into(),
+            name: "Ankastre Fırın".into(),
+            file_name: "oven.obj".into(),
+            format: "obj".into(),
+            width: 600.0,
+            height: 600.0,
+            depth: 560.0,
+            estimated_area_m2: 1.0,
+            material_id: String::new(),
+            custom_unit_cost: 12500.0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            rotation_y: 0.0,
+        });
+
+        let prj = base_project(design);
+        let bundle = build_manufacturing_bundle(&prj, &mats, &bands, &hws, &settings, NestingMode::MaxRects);
+        let c = &bundle.cost;
+
+        // Every cost component must be populated and consistent
+        assert!(c.total_sheets > 0);
+        assert!(c.total_parts_count > 0);
+        assert!(c.sheets_cost > 0.0);
+        assert!(c.custom_solid_cost > 0.0, "masif solid sheet must be tracked in custom_solid_cost");
+        let usage_sum: f32 = bundle.sheet_usage.iter().map(|s| s.total_cost).sum();
+        assert!((usage_sum - (c.sheets_cost + c.custom_solid_cost)).abs() < 0.05);
+
+        assert!(c.total_edge_band_meters > 0.0);
+        assert!(c.edge_band_cost > 0.0);
+        let band_cost_sum: f32 = bundle.band_usage.iter().map(|b| b.total_cost).sum();
+        let band_m_sum: f32 = bundle.band_usage.iter().map(|b| b.meters).sum();
+        assert!((band_cost_sum - c.edge_band_cost).abs() < 0.05);
+        assert!((band_m_sum - c.total_edge_band_meters).abs() < 0.05);
+
+        assert!(c.hardware_cost > 0.0);
+        let hw_sum: f32 = bundle.hardware.iter().map(|h| h.quantity * h.unit_price).sum();
+        assert!((hw_sum - c.hardware_cost).abs() < 0.05);
+
+        assert!((c.imported_cost - 12500.0).abs() < 0.01);
+        assert!(c.countertop_meters > 0.0 && c.countertop_cost > 0.0);
+        assert!(c.labor_cost > 0.0, "auto labor_cost must compute from m2 * default_labor_per_m2");
+        assert!((c.assembly_cost - 4500.0).abs() < 0.01);
+        assert!((c.delivery_cost - 2000.0).abs() < 0.01);
+
+        // Exact accounting identities
+        let expected_sub = c.sheets_cost
+            + c.custom_solid_cost
+            + c.edge_band_cost
+            + c.hardware_cost
+            + c.imported_cost
+            + c.countertop_cost
+            + c.labor_cost
+            + c.assembly_cost
+            + c.delivery_cost;
+        assert!((c.subtotal_cost - expected_sub).abs() < 0.05);
+        assert!((c.profit_amount - (c.subtotal_cost * 0.30).round()).abs() < 0.05);
+        assert!((c.net_total - (c.subtotal_cost + c.profit_amount)).abs() < 0.05);
+        assert!((c.vat_amount - (c.net_total * 0.20).round()).abs() < 0.05);
+        assert!((c.grand_total - (c.net_total + c.vat_amount)).abs() < 0.05);
+    }
+
+    #[test]
+    fn test_cost_engine_explicit_labor_discount_and_zero_vat() {
+        let (mats, bands, hws, settings) = sample_catalog();
+        let mut design = RoomDesign::default();
+        design.auto_trim.enabled = false;
+        design.cabinets.push(create_cabinet_from_preset(
+            "c1", CabinetCategory::Base, 100.0, 100.0,
+            "mat_beyaz_sunta", "mat_antrasit_mdf", "mat_arkalik_8", "band_antrasit_08",
+        ));
+
+        let mut prj = base_project(design);
+        prj.labor_cost = 7500.0; // Explicit override
+        prj.profit_margin_pct = -10.0; // 10% discount
+        prj.vat_rate_pct = 0.0; // VAT-exempt export
+        prj.assembly_cost = 1000.0;
+        prj.delivery_cost = 500.0;
+
+        let bundle = build_manufacturing_bundle(&prj, &mats, &bands, &hws, &settings, NestingMode::Guillotine);
+        let c = &bundle.cost;
+
+        assert!((c.labor_cost - 7500.0).abs() < 0.01);
+        assert!((c.countertop_cost - 0.0).abs() < 0.01);
+        assert!(c.profit_amount < 0.0, "negative margin acts as discount");
+        assert!((c.net_total - (c.subtotal_cost + c.profit_amount)).abs() < 0.05);
+        assert!(c.net_total < c.subtotal_cost);
+        assert!((c.vat_amount - 0.0).abs() < 0.01);
+        assert!((c.grand_total - c.net_total).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_cost_engine_empty_project_zero_cabinets_safety() {
+        let (mats, bands, hws, settings) = sample_catalog();
+        let mut prj = base_project(RoomDesign::default());
+        prj.assembly_cost = 0.0;
+        prj.delivery_cost = 0.0;
+        prj.labor_cost = 0.0;
+
+        let bundle = build_manufacturing_bundle(&prj, &mats, &bands, &hws, &settings, NestingMode::MaxRects);
+        let c = &bundle.cost;
+
+        assert!(bundle.parts.is_empty());
+        assert!(bundle.hardware.is_empty());
+        assert!(bundle.sheet_usage.is_empty());
+        assert!(bundle.band_usage.is_empty());
+        assert_eq!(c.total_sheets, 0);
+        assert_eq!(c.total_parts_count, 0);
+        assert_eq!(c.sheets_cost, 0.0);
+        assert_eq!(c.custom_solid_cost, 0.0);
+        assert_eq!(c.edge_band_cost, 0.0);
+        assert_eq!(c.hardware_cost, 0.0);
+        assert_eq!(c.countertop_cost, 0.0);
+        assert_eq!(c.labor_cost, 0.0);
+        assert_eq!(c.subtotal_cost, 0.0);
+        assert_eq!(c.grand_total, 0.0);
+        assert!(c.grand_total.is_finite());
+    }
+}

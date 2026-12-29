@@ -126,3 +126,148 @@ pub fn solid_to_cut_part(s: &CustomSolidItem, mats: &[MaterialItem], idx: usize)
         notes: format!("Pah: {:.0}mm | Radyus: {:.0}mm", s.chamfer_size, s.fillet_radius),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_polygon_area_and_bounds_invariants() {
+        // Empty and degenerate <3-point polygons
+        assert_eq!(polygon_bounds(&[]), (0.0, 0.0, 0.0, 0.0));
+        assert_eq!(polygon_area_mm2(&[]), 0.0);
+        assert_eq!(
+            polygon_area_mm2(&[Point2D { x: 0.0, y: 0.0 }, Point2D { x: 100.0, y: 0.0 }]),
+            0.0
+        );
+
+        // Rectangle 1400 x 750 (CCW and CW must produce identical positive area)
+        let rect = vec![
+            Point2D { x: -50.0, y: 10.0 },
+            Point2D { x: 1350.0, y: 10.0 },
+            Point2D { x: 1350.0, y: 760.0 },
+            Point2D { x: -50.0, y: 760.0 },
+        ];
+        assert_eq!(polygon_bounds(&rect), (-50.0, 10.0, 1350.0, 760.0));
+        assert!((polygon_area_mm2(&rect) - 1_050_000.0).abs() < 1e-2);
+
+        let mut rect_cw = rect.clone();
+        rect_cw.reverse();
+        assert!((polygon_area_mm2(&rect_cw) - 1_050_000.0).abs() < 1e-2);
+
+        // L-shape: 100x100 minus 60x60 notch = 6400 mm2
+        let l_poly = vec![
+            Point2D { x: 0.0, y: 0.0 },
+            Point2D { x: 100.0, y: 0.0 },
+            Point2D { x: 100.0, y: 40.0 },
+            Point2D { x: 40.0, y: 40.0 },
+            Point2D { x: 40.0, y: 100.0 },
+            Point2D { x: 0.0, y: 100.0 },
+        ];
+        assert_eq!(polygon_bounds(&l_poly), (0.0, 0.0, 100.0, 100.0));
+        assert!((polygon_area_mm2(&l_poly) - 6400.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn test_build_filleted_polygon_radius_clamping_and_vertices() {
+        let sq = vec![
+            Point2D { x: 0.0, y: 0.0 },
+            Point2D { x: 100.0, y: 0.0 },
+            Point2D { x: 100.0, y: 100.0 },
+            Point2D { x: 0.0, y: 100.0 },
+        ];
+
+        // Zero radius or zero segments returns original vertices unchanged
+        assert_eq!(build_filleted_polygon(&sq, 0.0, 4).len(), 4);
+        assert_eq!(build_filleted_polygon(&sq, 20.0, 0).len(), 4);
+
+        // Normal radius = 20mm with arc_seg = 4 => 4 corners * (4 + 1) = 20 vertices
+        let filleted = build_filleted_polygon(&sq, 20.0, 4);
+        assert_eq!(filleted.len(), 20);
+        let (x0, y0, x1, y1) = polygon_bounds(&filleted);
+        assert!(x0 >= -1e-3 && y0 >= -1e-3 && x1 <= 100.0 + 1e-3 && y1 <= 100.0 + 1e-3);
+        let area = polygon_area_mm2(&filleted);
+        // Analytic rounded square area = 10000 - (4 - PI) * 20^2 ~= 9656.64
+        assert!(area > 9550.0 && area < 9700.0, "unexpected filleted area: {}", area);
+
+        // First 5 vertices belong to corner (0,0) with arc center (20,20) and radius 20
+        for pt in &filleted[0..5] {
+            let dist = (pt.x - 20.0).hypot(pt.y - 20.0);
+            assert!((dist - 20.0).abs() < 1e-2, "arc vertex radius mismatch: {}", dist);
+        }
+
+        // Excessive radius (500mm on 100mm edges) must clamp to max_d = 0.45 * 100 = 45mm
+        let clamped = build_filleted_polygon(&sq, 500.0, 4);
+        assert_eq!(clamped.len(), 20);
+        let (cx0, cy0, cx1, cy1) = polygon_bounds(&clamped);
+        assert!(cx0 >= -1e-3 && cy0 >= -1e-3 && cx1 <= 100.0 + 1e-3 && cy1 <= 100.0 + 1e-3);
+        for pt in &clamped[0..5] {
+            let dist = (pt.x - 45.0).hypot(pt.y - 45.0);
+            assert!(
+                (dist - 45.0).abs() < 1e-2,
+                "clamped arc radius must equal 45.0, got {}",
+                dist
+            );
+        }
+    }
+
+    #[test]
+    fn test_solid_presets_and_cut_part_hole_geometry_invariants() {
+        let mats = vec![MaterialItem {
+            id: "mat_masif_mese".into(),
+            code: "MSF-36".into(),
+            name: "36mm Masif Meşe".into(),
+            category: "masif".into(),
+            thickness: 36.0,
+            sheet_width: 1220.0,
+            sheet_height: 2440.0,
+            purchase_price: 8900.0,
+            sale_price: 11200.0,
+            stock_qty: 5.0,
+            min_stock_qty: 2.0,
+            color: [156, 107, 59, 255],
+            has_grain: true,
+        }];
+
+        // All 4 presets produce valid cut parts with positive area
+        for idx in 0..4 {
+            let s = solid_preset(&format!("p{}", idx), idx, "mat_masif_mese");
+            assert!(polygon_area_mm2(&s.profile) > 10_000.0);
+            let cp = solid_to_cut_part(&s, &mats, idx).expect("preset must convert to CutPart");
+            assert!(cp.is_custom_solid);
+            assert!(cp.contour.len() >= 3);
+            assert!(cp.cut_length >= cp.cut_width && cp.cut_width > 0.0);
+            let (cx0, cy0, _, _) = polygon_bounds(&cp.contour);
+            assert!(cx0.abs() < 1e-2 && cy0.abs() < 1e-2, "contour must be normalized to origin");
+        }
+
+        // Verify hole coordinate shift & depth clamping on preset 0 (has min_x < 0)
+        let mut solid = solid_preset("tbl_hole", 0, "mat_masif_mese");
+        solid.holes.push(CustomHole2D {
+            id: "h_deep".into(),
+            x: 200.0,
+            y: 300.0,
+            radius: 12.5,
+            depth: 999.0, // exceeds thickness=36.0 -> must clamp to 36.0
+        });
+        let filleted = build_filleted_polygon(&solid.profile, solid.fillet_radius, 4);
+        let (x0, y0, _, _) = polygon_bounds(&filleted);
+        assert!(x0 < 0.0, "preset 0 profile extends into negative X");
+
+        let cp = solid_to_cut_part(&solid, &mats, 0).unwrap();
+        assert_eq!(cp.grain, GrainDirection::Length);
+        assert_eq!(cp.ops.len(), 2);
+        // Hole 0: x=700, y=375, r=30 -> shifted by (-x0, -y0), diameter=60
+        assert!((cp.ops[0].x - (700.0 - x0)).abs() < 1e-2);
+        assert!((cp.ops[0].y - (375.0 - y0)).abs() < 1e-2);
+        assert!((cp.ops[0].diameter - 60.0).abs() < 1e-2);
+        assert!((cp.ops[0].depth - 36.0).abs() < 1e-2);
+        // Hole 1: over-deep hole must clamp to solid.thickness (36.0)
+        assert!((cp.ops[1].diameter - 25.0).abs() < 1e-2);
+        assert!((cp.ops[1].depth - solid.thickness).abs() < 1e-2);
+
+        // Degenerate <3-vertex solid returns None
+        solid.profile.truncate(2);
+        assert!(solid_to_cut_part(&solid, &mats, 0).is_none());
+    }
+}

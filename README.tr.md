@@ -1,17 +1,19 @@
 <p align="center">
-  <strong><a href="README.md">English</a> | Türkçe</strong>
+  <strong><a href="README.md">English</a> | Türkçe | <a href="ROADMAP.md">Yol Haritası (v3.2 → v5.0)</a> | <a href="LICENSE">MIT Lisansı</a></strong>
 </p>
 
 # FurniCAD (`AtolyeCAD Rust Edition`)
 
-[![Sürüm](https://img.shields.io/badge/version-v3.1.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.1.0)
+[![Sürüm](https://img.shields.io/badge/version-v3.2.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.2.0)
+[![Lisans: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Yol Haritası](https://img.shields.io/badge/Yol%20Haritas%C4%B1-62%20%C3%96zellik%20%7C%20v3.2%E2%86%92v5.0-0EA5E9.svg)](ROADMAP.md)
+[![CI](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml/badge.svg)](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml)
 [![Dil](https://img.shields.io/badge/UI%20%26%20CAM-T%C3%BCrk%C3%A7e%20%7C%20English-0EA5E9.svg)](#canlı-çift-dilli-arayüz-tr--en)
 [![Dil](https://img.shields.io/badge/Rust-2021-orange.svg)](https://www.rust-lang.org/)
 [![Renderer](https://img.shields.io/badge/OpenGL-3.3%20(glow)-5586A4.svg)](https://github.com/grovesNL/glow)
 [![UI](https://img.shields.io/badge/GUI-egui%20%2F%20eframe%200.31-3B82F6.svg)](https://github.com/emilk/egui)
-[![Veritabanı](https://img.shields.io/badge/SQLite-3%20(bundled)-003B57.svg)](https://www.sqlite.org/)
+[![Veritabanı](https://img.shields.io/badge/SQLite-3%20(WAL%20%7C%20bundled)-003B57.svg)](https://www.sqlite.org/)
 [![MCP](https://img.shields.io/badge/MCP-13%20Ara%C3%A7%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-sunucusu-ai-ajan-entegrasyonu)
-[![Testler](https://img.shields.io/badge/Birim%20Testleri-73%2F73%20Ba%C5%9Far%C4%B1l%C4%B1-16A34A.svg)](#kaynaktan-derleme-ve-test)
 
 **FurniCAD**, mobilya ve mutfak/gardırop atölyeleri için tamamen **saf Rust** ile geliştirilmiş açık kaynaklı, tek dosya (standalone) çalışan **3D/2D Parametrik CAD/CAM, Plaka Nesting, Teknik İmalat Resmi, Maliyet/Teklif (BOM), Atölye ERP ve Dahili MCP Sunucusu** masaüstü uygulamasıdır.
 
@@ -108,7 +110,7 @@ Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı ge
 ## Hızlı Başlangıç
 
 ### Hazır Windows x64 Sürümünü İndirin (Önerilen)
-1. [GitHub Releases (`v3.1.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.1.0) sayfasından **`AtolyeCAD.exe`** dosyasını indirin.
+1. [GitHub Releases (`v3.2.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v3.2.0) sayfasından **`AtolyeCAD.exe`** dosyasını indirin.
 2. Herhangi bir klasöre koyup çift tıklayın — kurulum gerekmez.
 3. İlk açılışta çalıştırılan klasörde örnek mutfak projesiyle birlikte yerel `atolye-cad-rust.sqlite` veritabanı otomatik oluşturulur. Üst sağdaki **`EN | TR`** düğmesinden istediğiniz an dil değiştirebilirsiniz.
 
@@ -119,7 +121,7 @@ Gereksinimler: **Rust (1.80+ / edition 2021)** ve Windows'ta MSVC veya MinGW (`x
 git clone https://github.com/Auri3l/FurniCAD.git
 cd FurniCAD
 
-# Tüm birim testlerini çalıştır (73/73 test, 0 uyarı)
+# Tüm birim testlerini çalıştır (0 uyarı)
 cargo test
 
 # Optimize edilmiş tek dosya sürümünü derle
@@ -190,3 +192,10 @@ FurniCAD, dış bağımlılık gerektirmeyen dahili **Model Context Protocol (MC
 - `furnicad://materials` — Stok plaka malzemeleri, kenar bantları ve hırdavat kataloğu
 - `furnicad://catalog` — 28 parametrik mobilya kategorisi ve varsayılan ölçüleri
 - `furnicad://project/{id}` — Belirli bir projenin tam oda ve dolap tasarımı
+
+---
+
+## Yol Haritası & Lisans
+
+- **Ana Yol Haritası (`v3.2` → `v5.0`):** Endüstriyel CNC post-işlemcileri (`.mpr`/`.cix`/`.xxl`), 5 yüzeyli delik, fire plaka stoğu, saf Rust PDF, DXF oda içe aktarım, Blum/Hettich/Samet JSON hırdavat, gerçek Gola & LED profilleri, PBR/path-tracing ve `.fcad` arşiv formatı dahil **5 sürümdeki 62 planlanan özelliğin** tamamını **[`ROADMAP.md`](ROADMAP.md)** dosyasında inceleyebilirsiniz.
+- **Lisans:** FurniCAD, **[MIT Lisansı](LICENSE)** altında açık kaynaklı olarak yayımlanmaktadır (`Copyright (c) 2026 Auri3l — FurniCAD Contributors`).
