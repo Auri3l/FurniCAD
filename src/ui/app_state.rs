@@ -1,5 +1,5 @@
 use crate::core::async_solver::{AsyncSolver, SolverRequest};
-use crate::core::cost_engine::build_manufacturing_bundle;
+use crate::core::cost_engine::build_manufacturing_bundle_with_scope;
 use crate::core::i18n::{is_en, set_lang, tr, AppLang};
 use crate::core::kitchen_generator::{KitchenGeneratorConfig, WardrobeGeneratorConfig};
 use crate::core::material_resolver::{
@@ -194,6 +194,7 @@ pub struct AppState {
     pub redo_stack: Vec<HistoryEntry>,
     pub bundle: ManufacturingBundle,
     pub bundle_dirty: bool,
+    pub bom_all_rooms: bool,
     pub solver: AsyncSolver,
     pub solver_rev: u64,
     pub solver_busy: bool,
@@ -269,6 +270,7 @@ impl AppState {
             redo_stack: Vec::new(),
             bundle: ManufacturingBundle::default(),
             bundle_dirty: true,
+            bom_all_rooms: false,
             solver: AsyncSolver::new(),
             solver_rev: 0,
             solver_busy: false,
@@ -516,13 +518,14 @@ impl AppState {
         self.pending_solve_at = None;
         self.solver_busy = false;
         if let Some(p) = self.active_project() {
-            let mut bundle = build_manufacturing_bundle(
+            let mut bundle = build_manufacturing_bundle_with_scope(
                 p,
                 &self.db.materials,
                 &self.db.bands,
                 &self.db.hardware,
                 &self.db.settings,
                 self.nesting_mode,
+                self.bom_all_rooms,
             );
             self.apply_offcuts_and_imports(&mut bundle);
             let diags = diagnose_project_materials(&p.design, &bundle, &self.db.materials);

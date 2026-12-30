@@ -187,12 +187,17 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                                 "Quick dimension editor for selected module",
                             ));
 
+                            let is_filler = c.category == crate::core::types::CabinetCategory::FillerStrip;
+                            let min_w = if is_filler { 10.0 } else { 50.0 };
+                            let min_d = if is_filler { 18.0 } else { 180.0 };
+                            let w_speed = if is_filler { 1.0 } else { 10.0 };
+
                             ui.label(egui::RichText::new(tr("G", "W")).size(11.0).strong().color(text_muted));
                             dim_changed |= ui
                                 .add(
                                     egui::DragValue::new(&mut c.width)
-                                        .range(50.0..=3600.0)
-                                        .speed(10.0)
+                                        .range(min_w..=3600.0)
+                                        .speed(w_speed)
                                         .suffix("mm"),
                                 )
                                 .on_hover_text(tr(
@@ -219,7 +224,7 @@ pub fn render_bottom_status_bar(ui: &mut egui::Ui, st: &mut AppState) {
                             dim_changed |= ui
                                 .add(
                                     egui::DragValue::new(&mut c.depth)
-                                        .range(180.0..=1200.0)
+                                        .range(min_d..=1200.0)
                                         .speed(10.0)
                                         .suffix("mm"),
                                 )

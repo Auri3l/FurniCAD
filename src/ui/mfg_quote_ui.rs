@@ -1,4 +1,5 @@
 use super::app_state::{AppState, AppTab};
+use crate::core::ar_vr_export::{export_room_usdz_bytes, export_vr_walkthrough_html};
 use crate::core::cam_export::{
     export_cutlist_csv, export_sheet_dxf, export_sheet_gcode, export_sheet_industrial_program,
     import_cutlist_csv,
@@ -15,9 +16,10 @@ use crate::core::module_drawing::{
 use crate::core::nesting::run_batch_nesting;
 use crate::core::raytracer::render_studio_raytrace_png;
 use crate::core::report_export::{
-    build_installer_field_pack_html, build_labels_html, diff_revisions, export_accounting_ubl_json,
-    export_html_to_pdf, export_workshop_pack,
+    build_client_approval_package_html, build_installer_field_pack_html, build_labels_html,
+    diff_revisions, export_accounting_ubl_json, export_html_to_pdf, export_workshop_pack,
 };
+use crate::db::database::AppDatabase;
 use crate::core::room_engine::export_countertop_fabricator_dxf;
 use crate::core::types::*;
 use crate::core::vector_pdf::{export_module_drawings_pdf, export_quote_pdf, export_roughin_pdf};
@@ -36,6 +38,13 @@ struct CutlistFilterState {
 struct NestingInspectState {
     sheet_idx: usize,
     selected_part_idx: Option<usize>,
+}
+
+#[derive(Clone, Default)]
+struct ClientApprovalFormState {
+    open: bool,
+    client_name: String,
+    notes: String,
 }
 
 fn edge_band_color_and_width(mm: f32, dark: bool) -> (Color32, f32) {
@@ -579,6 +588,22 @@ pub fn render_manufacturing(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                 tr("Nesting yeniden hesaplandı.", "Nesting recalculated."),
                 now,
             );
+        }
+        let room_cnt = st.active_project().map(|p| p.rooms.len()).unwrap_or(0);
+        if room_cnt > 1 {
+            ui.separator();
+            let prev_scope = st.bom_all_rooms;
+            ui.selectable_value(&mut st.bom_all_rooms, false, tr("Aktif Oda", "Active Room"));
+            let all_lbl = if is_en() {
+                format!("All Rooms ({})", room_cnt)
+            } else {
+                format!("Tüm Odalar ({})", room_cnt)
+            };
+            ui.selectable_value(&mut st.bom_all_rooms, true, all_lbl);
+            if st.bom_all_rooms != prev_scope {
+                st.mark_dirty();
+                st.ensure_bundle();
+            }
         }
         ui.separator();
         let dark = ui.visuals().dark_mode;
@@ -3625,10 +3650,28 @@ fn render_module_drawings_subtab(ui: &mut egui::Ui, st: &mut AppState, now: f64)
 
 pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     st.ensure_bundle();
-    ui.heading(tr(
-        "Teklif, Maliyet Analizi & Üretime Al",
-        "Quote, Cost Analysis & Send to Production",
-    ));
+    ui.horizontal_wrapped(|ui| {
+        ui.heading(tr(
+            "Teklif, Maliyet Analizi & Üretime Al",
+            "Quote, Cost Analysis & Send to Production",
+        ));
+        let room_cnt = st.active_project().map(|p| p.rooms.len()).unwrap_or(0);
+        if room_cnt > 1 {
+            ui.separator();
+            let prev_scope = st.bom_all_rooms;
+            ui.selectable_value(&mut st.bom_all_rooms, false, tr("Aktif Oda", "Active Room"));
+            let all_lbl = if is_en() {
+                format!("All Rooms ({})", room_cnt)
+            } else {
+                format!("Tüm Odalar ({})", room_cnt)
+            };
+            ui.selectable_value(&mut st.bom_all_rooms, true, all_lbl);
+            if st.bom_all_rooms != prev_scope {
+                st.mark_dirty();
+                st.ensure_bundle();
+            }
+        }
+    });
     ui.separator();
 
     // Non-blocking Amber Warning Banner when unmapped / out-of-stock / low-stock materials exist
@@ -3799,6 +3842,23 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     let mut export_field_pack_req = false;
     let mut export_accounting_req = false;
     let mut export_pack_req = false;
+    let mut export_usdz_req = false;
+    let mut export_vr_html_req = false;
+    let mut export_approval_html_log: Option<ClientApprovalLog> = None;
+    let mut export_approval_html_latest = false;
+    let mut record_approval_req: Option<(String, String)> = None;
+
+    let apv_form_id = egui::Id::new("quote_client_approval_form_v51");
+    let mut apv_form: ClientApprovalFormState = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<ClientApprovalFormState>(apv_form_id).unwrap_or_default());
+    if apv_form.client_name.trim().is_empty() {
+        if let Some(prj) = st.active_project() {
+            if let Some(acc) = st.db.accounts.iter().find(|a| a.id == prj.account_id) {
+                apv_form.client_name = acc.name.clone();
+            }
+        }
+    }
 
     // Cache 3-tier option quotes in egui temp data so UI stays 60+ FPS while always fresh on changes
     let tiered_quotes: Option<[OptionQuoteTier; 3]> = st.active_project().map(|prj| {
@@ -4158,7 +4218,123 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     {
                         export_gltf_req = true;
                     }
+                    if ui
+                        .button(tr(
+                            "AR / Apple USDZ (.usdz)",
+                            "AR / Apple USDZ (.usdz)",
+                        ))
+                        .on_hover_text(tr(
+                            "iPhone/iPad Quick Look AR ve Reality Composer için 1:1 ölçekli Apple USDZ paketi",
+                            "1:1 scale Apple USDZ package for iPhone/iPad Quick Look AR and Reality Composer",
+                        ))
+                        .clicked()
+                    {
+                        export_usdz_req = true;
+                    }
+                    if ui
+                        .button(tr(
+                            "1:1 VR Gezinti (HTML)",
+                            "1:1 VR Walkthrough (HTML)",
+                        ))
+                        .on_hover_text(tr(
+                            "1.65 m göz yüksekliğinde WASD, mobil joystick ve Stereo VR destekli çevrimdışı 1:1 gezinti",
+                            "Offline WebGL 1:1 walkthrough at 1.65 m eye height with WASD, mobile virtual joystick & Stereo VR",
+                        ))
+                        .clicked()
+                    {
+                        export_vr_html_req = true;
+                    }
                 });
+
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    let lock_btn_bg = if ui.visuals().dark_mode {
+                        Color32::from_rgb(13, 148, 136)
+                    } else {
+                        Color32::from_rgb(15, 118, 110)
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(tr(
+                                    "Müşteri Dijital Onay & Kilitle",
+                                    "Record Client Approval & Lock",
+                                ))
+                                .strong()
+                                .color(Color32::WHITE),
+                            )
+                            .fill(lock_btn_bg),
+                        )
+                        .on_hover_text(tr(
+                            "Aktif teklif revizyonu ve tutarı için FNV-1a dijital mühürlü müşteri onay kaydı oluşturur",
+                            "Records a deterministic FNV-1a version-locked digital sign-off for the active revision and quote total",
+                        ))
+                        .clicked()
+                    {
+                        apv_form.open = !apv_form.open;
+                    }
+                    if ui
+                        .button(tr("Onay Paketi (HTML)", "Approval Package (HTML)"))
+                        .on_hover_text(tr(
+                            "QR mühürlü, yazdırılabilir ve imzaya hazır müşteri onay paketi HTML belgesi kaydet",
+                            "Export printable QR-sealed Client Approval Package HTML document with signature blocks",
+                        ))
+                        .clicked()
+                    {
+                        export_approval_html_latest = true;
+                    }
+                });
+
+                if apv_form.open {
+                    ui.add_space(4.0);
+                    egui::Frame::group(ui.style())
+                        .corner_radius(3.0_f32)
+                        .inner_margin(Margin::symmetric(8, 6))
+                        .show(ui, |ui| {
+                            egui::Grid::new("quote_apv_inline_grid")
+                                .num_columns(2)
+                                .spacing([6.0, 4.0])
+                                .show(ui, |ui| {
+                                    ui.label(tr("Müşteri Adı:", "Client Name:"));
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut apv_form.client_name)
+                                            .desired_width(210.0)
+                                            .hint_text(tr("Ad Soyad / Firma", "Full Name / Company")),
+                                    );
+                                    ui.end_row();
+                                    ui.label(tr("Onay Notu:", "Approval Notes:"));
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut apv_form.notes)
+                                            .desired_width(210.0)
+                                            .hint_text(tr("Renk, teslimat, kapora notu...", "Color, delivery, deposit note...")),
+                                    );
+                                    ui.end_row();
+                                });
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                let can_save = !apv_form.client_name.trim().is_empty();
+                                if ui
+                                    .add_enabled(
+                                        can_save,
+                                        egui::Button::new(
+                                            egui::RichText::new(tr("Onayı Kaydet & Kilitle", "Save & Lock Approval"))
+                                                .strong(),
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    record_approval_req = Some((
+                                        apv_form.client_name.trim().to_string(),
+                                        apv_form.notes.trim().to_string(),
+                                    ));
+                                    apv_form.open = false;
+                                }
+                                if ui.small_button(tr("İptal", "Cancel")).clicked() {
+                                    apv_form.open = false;
+                                }
+                            });
+                        });
+                }
 
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -4327,7 +4503,176 @@ pub fn render_quoting(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             ));
         }
     }
+
+    let active_pid_apv = st.active_project().map(|p| p.id.clone()).unwrap_or_default();
+    let proj_approvals: Vec<ClientApprovalLog> = st
+        .db
+        .approval_logs
+        .iter()
+        .filter(|a| a.project_id == active_pid_apv)
+        .cloned()
+        .collect();
+    if !proj_approvals.is_empty() {
+        ui.separator();
+        ui.strong(tr(
+            "Müşteri Dijital Onay Geçmişi (Sürüm Kilitli)",
+            "Client Digital Approval Sign-Off History (Version-Locked)",
+        ));
+        egui::Grid::new("quote_approval_history_grid")
+            .striped(true)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                for hdr in [
+                    tr("Rev.", "Rev."),
+                    tr("Müşteri", "Client"),
+                    tr("Kilitlenen Tutar", "Locked Total"),
+                    tr("Tarih", "Signed At"),
+                    tr("Dijital Mühür", "Digital Seal"),
+                    tr("Belge", "Document"),
+                ] {
+                    ui.strong(hdr);
+                }
+                ui.end_row();
+                for log in proj_approvals.iter().rev() {
+                    ui.label(format!("Rev.{}", log.revision_no));
+                    ui.label(&log.client_name);
+                    ui.label(format!("{:.2} {}", log.locked_total, log.currency));
+                    ui.label(&log.signed_at);
+                    ui.monospace(&log.approval_hash);
+                    if ui.small_button(tr("HTML", "HTML")).clicked() {
+                        export_approval_html_log = Some(log.clone());
+                    }
+                    ui.end_row();
+                }
+            });
+    }
         });
+
+    ui.ctx().data_mut(|d| d.insert_temp(apv_form_id, apv_form));
+
+    if let Some((client_name, notes)) = record_approval_req {
+        if let Some(p) = st.active_project().cloned() {
+            let rec = st.db.record_client_approval(
+                &p.id,
+                p.revision.max(1) as usize,
+                &client_name,
+                c.grand_total,
+                &st.db.settings.currency.clone(),
+                &notes,
+            );
+            st.save_active_project();
+            let msg = if is_en() {
+                format!("Client approval locked ({}) — Seal: {}", rec.client_name, rec.approval_hash)
+            } else {
+                format!("Müşteri onayı kilitlendi ({}) — Mühür: {}", rec.client_name, rec.approval_hash)
+            };
+            st.notify(msg, now);
+        }
+    }
+    if export_approval_html_latest {
+        if let Some(p) = st.active_project().cloned() {
+            let log = st
+                .db
+                .approval_logs
+                .iter()
+                .rev()
+                .find(|a| a.project_id == p.id)
+                .cloned()
+                .unwrap_or_else(|| {
+                    let cname = st
+                        .db
+                        .accounts
+                        .iter()
+                        .find(|a| a.id == p.account_id)
+                        .map(|a| a.name.clone())
+                        .unwrap_or_else(|| tr("Müşteri", "Client").to_string());
+                    let rev_no = p.revision.max(1) as usize;
+                    let hash = AppDatabase::compute_approval_hash(
+                        &p.id,
+                        rev_no,
+                        &cname,
+                        c.grand_total,
+                        &st.db.settings.currency,
+                        &p.extra_notes,
+                    );
+                    ClientApprovalLog {
+                        id: "preview".into(),
+                        project_id: p.id.clone(),
+                        revision_no: rev_no,
+                        client_name: cname,
+                        signed_at: today_iso(),
+                        locked_total: c.grand_total,
+                        currency: st.db.settings.currency.clone(),
+                        approval_hash: hash,
+                        notes: p.extra_notes.clone(),
+                    }
+                });
+            export_approval_html_log = Some(log);
+        }
+    }
+    if let Some(log) = export_approval_html_log {
+        if let Some(p) = st.active_project().cloned() {
+            let def_name = format!("{}_Rev{}_onay_paketi.html", p.code.to_lowercase(), log.revision_no);
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("HTML", &["html", "htm"])
+                .save_file()
+            {
+                let html = build_client_approval_package_html(&p, &st.bundle.cost, &log, &st.db.settings);
+                let ok = std::fs::write(&path, html).is_ok();
+                st.notify(
+                    if ok {
+                        tr("Müşteri Onay Paketi (HTML) kaydedildi.", "Client Approval Package (HTML) saved.")
+                    } else {
+                        tr("Onay paketi yazılamadı.", "Failed to write approval package HTML.")
+                    },
+                    now,
+                );
+            }
+        }
+    }
+    if export_usdz_req {
+        if let Some(p) = st.active_project().cloned() {
+            let def_name = format!("{}_ar.usdz", p.code.to_lowercase());
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("Apple AR USDZ", &["usdz"])
+                .save_file()
+            {
+                let bytes = export_room_usdz_bytes(&p.design, &st.db.materials, &st.db.hardware);
+                let ok = std::fs::write(&path, bytes).is_ok();
+                st.notify(
+                    if ok {
+                        tr("AR / Apple USDZ (.usdz) paketi dışa aktarıldı.", "AR / Apple USDZ (.usdz) exported.")
+                    } else {
+                        tr("USDZ dosyası yazılamadı.", "Failed to write USDZ file.")
+                    },
+                    now,
+                );
+            }
+        }
+    }
+    if export_vr_html_req {
+        if let Some(p) = st.active_project().cloned() {
+            let def_name = format!("{}_vr_gezinti.html", p.code.to_lowercase());
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(def_name)
+                .add_filter("HTML", &["html", "htm"])
+                .save_file()
+            {
+                let html = export_vr_walkthrough_html(&p, &st.db.materials, &st.db.hardware);
+                let ok = std::fs::write(&path, html).is_ok();
+                st.notify(
+                    if ok {
+                        tr("1:1 VR Gezinti (HTML) kaydedildi.", "1:1 VR Walkthrough (HTML) saved.")
+                    } else {
+                        tr("VR Gezinti HTML yazılamadı.", "Failed to write VR Walkthrough HTML.")
+                    },
+                    now,
+                );
+            }
+        }
+    }
 
     if export_pack_req {
         trigger_workshop_pack_export(st, now);

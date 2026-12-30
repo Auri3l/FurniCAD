@@ -23,3 +23,5 @@ pub mod bim_export;
 pub mod macro_engine;
 pub mod raytracer;
 pub mod cnc_sim;
+pub mod ar_vr_export;
+pub mod community_library;

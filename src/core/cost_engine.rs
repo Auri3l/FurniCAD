@@ -83,6 +83,10 @@ pub fn calculate_tiered_option_quotes(
                 color: [232, 234, 238, 255],
                 has_grain: false,
                 currency: String::new(),
+                texture_path: String::new(),
+                tile_scale_mm: 600.0,
+                gloss_level: 0.25,
+                matched_edge_band_id: String::new(),
             });
             id
         });
@@ -114,6 +118,10 @@ pub fn calculate_tiered_option_quotes(
                 color: [72, 80, 92, 255],
                 has_grain: false,
                 currency: String::new(),
+                texture_path: String::new(),
+                tile_scale_mm: 600.0,
+                gloss_level: 0.25,
+                matched_edge_band_id: String::new(),
             });
             id
         });
@@ -153,6 +161,10 @@ pub fn calculate_tiered_option_quotes(
                 color: [244, 242, 238, 255],
                 has_grain: false,
                 currency: String::new(),
+                texture_path: String::new(),
+                tile_scale_mm: 600.0,
+                gloss_level: 0.25,
+                matched_edge_band_id: String::new(),
             });
             id
         });
@@ -253,22 +265,77 @@ pub fn build_manufacturing_bundle(
     settings: &WorkshopSettings,
     mode: NestingMode,
 ) -> ManufacturingBundle {
+    build_manufacturing_bundle_with_scope(project, mats, bands, hw_cat, settings, mode, false)
+}
+
+pub fn build_manufacturing_bundle_with_scope(
+    project: &ProjectRecord,
+    mats: &[MaterialItem],
+    bands: &[EdgeBandItem],
+    hw_cat: &[HardwareItem],
+    settings: &WorkshopSettings,
+    mode: NestingMode,
+    all_rooms: bool,
+) -> ManufacturingBundle {
     let mut parts = Vec::new();
     let mut hw_map: HashMap<String, HardwareReq> = HashMap::new();
+    let mut imported_cost = 0.0_f32;
+    let mut countertop_cost = 0.0_f32;
+    let mut countertop_meters = 0.0_f32;
 
-    for (idx, cab) in project.design.cabinets.iter().enumerate() {
-        let (p, h, _b, _n) = generate_cabinet_parts(cab, mats, hw_cat, idx, Some(&project.design));
-        parts.extend(p);
-        for req in h {
-            hw_map.entry(req.hardware_id.clone())
-                .and_modify(|e| e.quantity += req.quantity)
-                .or_insert(req);
+    let multi_room = all_rooms && project.rooms.len() > 1;
+    let room_designs: Vec<(Option<&str>, &RoomDesign)> = if multi_room {
+        project
+            .rooms
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let d = if i == project.active_room_idx {
+                    &project.design
+                } else {
+                    &r.design
+                };
+                (Some(r.name.as_str()), d)
+            })
+            .collect()
+    } else {
+        vec![(None, &project.design)]
+    };
+
+    let mut global_mod_idx = 0usize;
+    let mut global_solid_idx = 0usize;
+    for (room_idx, (room_name_opt, design)) in room_designs.iter().enumerate() {
+        let short_room = room_name_opt.map(|n| n.split('—').next().unwrap_or(n).trim());
+        for cab in &design.cabinets {
+            let (mut p, h, _b, _n) = generate_cabinet_parts(cab, mats, hw_cat, global_mod_idx, Some(design));
+            if let Some(rn) = short_room {
+                for cp in &mut p {
+                    cp.code = format!("R{}-{}", room_idx + 1, cp.code);
+                    cp.module_name = format!("[{}] {}", rn, cp.module_name);
+                }
+            }
+            parts.extend(p);
+            for req in h {
+                hw_map.entry(req.hardware_id.clone())
+                    .and_modify(|e| e.quantity += req.quantity)
+                    .or_insert(req);
+            }
+            global_mod_idx += 1;
         }
-    }
-    for (idx, sol) in project.design.solids.iter().enumerate() {
-        if let Some(cp) = solid_to_cut_part(sol, mats, idx) {
-            parts.push(cp);
+        for sol in &design.solids {
+            if let Some(mut cp) = solid_to_cut_part(sol, mats, global_solid_idx) {
+                if let Some(rn) = short_room {
+                    cp.code = format!("R{}-{}", room_idx + 1, cp.code);
+                    cp.module_name = format!("[{}] {}", rn, cp.module_name);
+                }
+                parts.push(cp);
+            }
+            global_solid_idx += 1;
         }
+        imported_cost += design.imports.iter().map(|i| i.custom_unit_cost).sum::<f32>();
+        let room_trim = generate_auto_trim(design);
+        countertop_cost += room_trim.countertop_cost;
+        countertop_meters += room_trim.total_countertop_meters;
     }
 
     let kerf = match mode {
@@ -338,13 +405,11 @@ pub fn build_manufacturing_bundle(
         }
     }
     let hardware_cost: f32 = hardware.iter().map(|h| h.quantity * h.unit_price).sum();
-    let imported_cost: f32 = project.design.imports.iter().map(|i| i.custom_unit_cost).sum();
-    let trim = generate_auto_trim(&project.design);
 
     let total_area_m2: f32 = parts.iter().map(|p| p.net_length * p.net_width * p.quantity as f32 / 1_000_000.0).sum();
     let total_parts_count: usize = parts.iter().map(|p| p.quantity).sum();
     let labor_cost = if project.labor_cost > 0.0 { project.labor_cost } else { (total_area_m2 * settings.default_labor_per_m2).round() };
-    let subtotal_cost = sheets_cost + custom_solid_cost + edge_band_cost + hardware_cost + imported_cost + trim.countertop_cost + labor_cost + project.assembly_cost + project.delivery_cost;
+    let subtotal_cost = sheets_cost + custom_solid_cost + edge_band_cost + hardware_cost + imported_cost + countertop_cost + labor_cost + project.assembly_cost + project.delivery_cost;
     let profit_amount = (subtotal_cost * project.profit_margin_pct / 100.0).round();
     let net_total = subtotal_cost + profit_amount;
     let vat_amount = (net_total * project.vat_rate_pct / 100.0).round();
@@ -359,8 +424,8 @@ pub fn build_manufacturing_bundle(
             edge_band_cost,
             hardware_cost,
             imported_cost,
-            countertop_cost: trim.countertop_cost,
-            countertop_meters: trim.total_countertop_meters,
+            countertop_cost,
+            countertop_meters,
             labor_cost,
             assembly_cost: project.assembly_cost,
             delivery_cost: project.delivery_cost,
@@ -390,10 +455,10 @@ mod tests {
 
     fn sample_catalog() -> (Vec<MaterialItem>, Vec<EdgeBandItem>, Vec<HardwareItem>, WorkshopSettings) {
         let mats = vec![
-            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18".into(), name: "18mm Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [232, 234, 238, 255], has_grain: false, currency: String::new() },
-            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18".into(), name: "18mm Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 15.0, min_stock_qty: 5.0, color: [60, 68, 80, 255], has_grain: false, currency: String::new() },
-            MaterialItem { id: "mat_arkalik_8".into(), code: "ARK-08".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [217, 220, 226, 255], has_grain: false, currency: String::new() },
-            MaterialItem { id: "mat_masif_mese".into(), code: "MSF-36".into(), name: "36mm Masif Meşe".into(), category: "masif".into(), thickness: 36.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 8900.0, sale_price: 11200.0, stock_qty: 5.0, min_stock_qty: 2.0, color: [156, 107, 59, 255], has_grain: true, currency: String::new() },
+            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18".into(), name: "18mm Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [232, 234, 238, 255], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.25, matched_edge_band_id: String::new() },
+            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18".into(), name: "18mm Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 15.0, min_stock_qty: 5.0, color: [60, 68, 80, 255], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.25, matched_edge_band_id: String::new() },
+            MaterialItem { id: "mat_arkalik_8".into(), code: "ARK-08".into(), name: "8mm Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 20.0, min_stock_qty: 5.0, color: [217, 220, 226, 255], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.25, matched_edge_band_id: String::new() },
+            MaterialItem { id: "mat_masif_mese".into(), code: "MSF-36".into(), name: "36mm Masif Meşe".into(), category: "masif".into(), thickness: 36.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 8900.0, sale_price: 11200.0, stock_qty: 5.0, min_stock_qty: 2.0, color: [156, 107, 59, 255], has_grain: true, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.25, matched_edge_band_id: String::new() },
         ];
         let bands = vec![
             EdgeBandItem { id: "band_antrasit_08".into(), code: "PVC-08".into(), name: "0.8mm Antrasit Bant".into(), thickness: 0.8, width_mm: 22.0, purchase_price_per_m: 9.0, sale_price_per_m: 15.0, stock_meters: 400.0, min_stock_meters: 100.0, color: [51, 65, 85, 255] },

@@ -746,6 +746,10 @@ mod tests {
             color: [200, 200, 200, 255],
             has_grain,
             currency: String::new(),
+            texture_path: String::new(),
+            tile_scale_mm: 600.0,
+            gloss_level: 0.25,
+            matched_edge_band_id: String::new(),
         }
     }
 

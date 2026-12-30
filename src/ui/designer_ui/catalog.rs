@@ -491,7 +491,8 @@ pub(super) fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(egui::RichText::new(tr("Ara:", "Find:")).size(11.0).color(pal.text_muted));
                 let has_query = !st.module_search.is_empty();
-                let edit_w = (ui.available_width() - if has_query { 22.0 } else { 4.0 }).max(80.0);
+                let hub_w = 38.0;
+                let edit_w = (ui.available_width() - hub_w - if has_query { 26.0 } else { 8.0 }).max(60.0);
                 ui.add(
                     egui::TextEdit::singleline(&mut st.module_search)
                         .frame(false)
@@ -512,6 +513,28 @@ pub(super) fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &
                         .clicked()
                 {
                     st.module_search.clear();
+                }
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Hub")
+                                .size(10.5)
+                                .strong()
+                                .color(pal.text_on_accent),
+                        )
+                        .fill(pal.accent)
+                        .stroke(Stroke::new(1.0_f32, pal.accent))
+                        .corner_radius(CornerRadius::same(2))
+                        .min_size(Vec2::new(32.0, 18.0)),
+                    )
+                    .on_hover_text(tr(
+                        "Topluluk & Üretici Kütüphanesi (Egger, Kastamonu, Blum, Hazır Şablonlar)",
+                        "Community & Manufacturer Library Hub (Egger, Kastamonu, Blum, Templates)",
+                    ))
+                    .clicked()
+                {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::new("open_community_hub_req"), true));
                 }
             });
         });
@@ -721,6 +744,7 @@ pub(super) fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &
     }
 
     let mut picked_cat: Option<CabinetCategory> = None;
+    let mut picked_divider: Option<(&'static str, DividerMode, f32, f32, f32)> = None;
     let avail_w = ui.available_width().max(150.0);
 
     for (sg_idx, sg) in subgroups.into_iter().enumerate() {
@@ -746,8 +770,79 @@ pub(super) fn render_left_catalog_tab(ui: &mut egui::Ui, pal: &WinPalette, st: &
                     if render_catalog_module_row(ui, pal, cat, row_w).clicked() {
                         picked_cat = Some(cat);
                     }
+                    if cat == CabinetCategory::FillerStrip {
+                        let presets: [(&'static str, DividerMode, f32, f32, f32); 3] = [
+                            (tr("18mm Tam Derinlik Ara Dikme", "18mm Full-Depth Divider"), DividerMode::FullDepthPanel, 18.0, 2400.0, 580.0),
+                            (tr("36mm Çift Katmanlı Yan Dikme", "36mm Doubled End Divider"), DividerMode::Doubled36Panel, 36.0, 2400.0, 585.0),
+                            (tr("110mm Kapalı Dekoratif Sütun", "110mm Closed Decorative Pillar"), DividerMode::ClosedPillar, 110.0, 2400.0, 630.0),
+                        ];
+                        for (lbl, dm, pw, ph, pd) in presets {
+                            if ui
+                                .add_sized(
+                                    [row_w, 24.0],
+                                    egui::Button::new(
+                                        egui::RichText::new(format!("+ {} ({:.0}×{:.0})", lbl, pw, pd))
+                                            .size(10.5)
+                                            .color(pal.text_primary),
+                                    )
+                                    .fill(pal.row_alt)
+                                    .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                                    .corner_radius(CornerRadius::same(3)),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                picked_divider = Some((lbl, dm, pw, ph, pd));
+                            }
+                        }
+                    }
                 }
             });
+    }
+
+    if let Some((lbl, dm, pw, ph, pd)) = picked_divider {
+        st.module_group = PresetGroup::Kose;
+        st.push_undo_named(format!("{}: {}", tr("Eklendi", "Added"), lbl));
+        let new_id = gen_id("cab");
+        if let Some(prj) = st.active_project_mut() {
+            let mut cab = create_cabinet_from_preset(
+                &new_id,
+                CabinetCategory::FillerStrip,
+                0.0,
+                0.0,
+                "mat_beyaz_sunta",
+                "mat_mese_mdf",
+                "mat_arkalik_8",
+                "band_mese_08",
+            );
+            cab.name = lbl.to_string();
+            cab.width = pw;
+            cab.height = (prj.design.height - 20.0).clamp(600.0, ph.max(2540.0));
+            cab.depth = pd;
+            cab.plinth_height = 0.0;
+            cab.base_support = BaseSupportMode::None;
+            cab.divider_mode = dm;
+            cab.floor_clearance_mm = 5.0;
+            let count = prj.design.cabinets.len() as f32;
+            cab.x = (120.0 + (count * 180.0) % (prj.design.width - 400.0).max(300.0)).round();
+            cab.z = 120.0;
+            let res = resolve_cabinet_placement(&cab, &prj.design, 200.0);
+            cab.x = res.x;
+            cab.y = res.y;
+            cab.z = res.z;
+            cab.rotation_y = res.rotation_y;
+            prj.design.cabinets.push(cab);
+        }
+        st.select_single_cabinet(new_id);
+        st.save_active_project();
+        st.notify(
+            if is_en() {
+                format!("Divider/Pillar added: {}", lbl)
+            } else {
+                format!("Dikme/Sütun eklendi: {}", lbl)
+            },
+            now,
+        );
     }
 
     if let Some(cat) = picked_cat {

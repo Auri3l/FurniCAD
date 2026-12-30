@@ -30,6 +30,7 @@ pub struct AppDatabase {
     pub offcuts: Vec<OffcutItem>,
     pub part_tracks: Vec<PartTrackRecord>,
     pub user_templates: Vec<UserCabinetTemplate>,
+    pub approval_logs: Vec<ClientApprovalLog>,
 }
 
 const PRAGMA_INIT: &str = r#"
@@ -92,6 +93,7 @@ impl AppDatabase {
             offcuts: vec![],
             part_tracks: vec![],
             user_templates: vec![],
+            approval_logs: vec![],
         };
         db.run_migrations()?;
         db.load_all();
@@ -187,8 +189,8 @@ impl AppDatabase {
 
     fn ensure_catalog_defaults(&mut self) {
         let glass_mats = [
-            MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false, currency: String::new() },
-            MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.9, matched_edge_band_id: String::new() },
+            MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.9, matched_edge_band_id: String::new() },
         ];
         let missing_mats: Vec<MaterialItem> = glass_mats
             .into_iter()
@@ -291,6 +293,7 @@ impl AppDatabase {
         self.offcuts = self.get_all("offcuts");
         self.part_tracks = self.get_all("part_tracks");
         self.user_templates = self.get_all("user_templates");
+        self.approval_logs = self.get_all("approval_logs");
     }
 
     pub fn seed_defaults(&mut self) {
@@ -298,14 +301,14 @@ impl AppDatabase {
         let settings = default_settings();
 
         let mats = vec![
-            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18-BYZ".into(), name: "18mm Parlak Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 28.0, min_stock_qty: 10.0, color: [232, 234, 238, 255], has_grain: false, currency: String::new() },
-            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18-ANT".into(), name: "18mm Mat Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 16.0, min_stock_qty: 6.0, color: [60, 68, 80, 255], has_grain: false, currency: String::new() },
-            MaterialItem { id: "mat_mese_mdf".into(), code: "MDF-18-MSE".into(), name: "18mm Doğal Meşe MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2250.0, sale_price: 2700.0, stock_qty: 12.0, min_stock_qty: 5.0, color: [184, 139, 88, 255], has_grain: true, currency: String::new() },
-            MaterialItem { id: "mat_arkalik_8".into(), code: "MDF-08-ARK".into(), name: "8mm Beyaz MDFLAM Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 22.0, min_stock_qty: 8.0, color: [217, 220, 226, 255], has_grain: false, currency: String::new() },
-            MaterialItem { id: "mat_masif_mese".into(), code: "MSF-36-MSE".into(), name: "36mm Masif Meşe Lamine Panel".into(), category: "masif".into(), thickness: 36.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 8900.0, sale_price: 11200.0, stock_qty: 5.0, min_stock_qty: 2.0, color: [156, 107, 59, 255], has_grain: true, currency: String::new() },
-            MaterialItem { id: "mat_kontrplak_18".into(), code: "KNT-18-HUS".into(), name: "18mm Huş Kontrplak (Marin)".into(), category: "kontrplak".into(), thickness: 18.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 2650.0, sale_price: 3200.0, stock_qty: 9.0, min_stock_qty: 4.0, color: [213, 178, 131, 255], has_grain: true, currency: String::new() },
-            MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false, currency: String::new() },
-            MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false, currency: String::new() },
+            MaterialItem { id: "mat_beyaz_sunta".into(), code: "SNT-18-BYZ".into(), name: "18mm Parlak Beyaz Suntalam".into(), category: "suntalam".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 1350.0, sale_price: 1650.0, stock_qty: 28.0, min_stock_qty: 10.0, color: [232, 234, 238, 255], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.45, matched_edge_band_id: "band_beyaz_04".into() },
+            MaterialItem { id: "mat_antrasit_mdf".into(), code: "MDF-18-ANT".into(), name: "18mm Mat Antrasit MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2100.0, sale_price: 2550.0, stock_qty: 16.0, min_stock_qty: 6.0, color: [60, 68, 80, 255], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.15, matched_edge_band_id: "band_antrasit_08".into() },
+            MaterialItem { id: "mat_mese_mdf".into(), code: "MDF-18-MSE".into(), name: "18mm Doğal Meşe MDFLAM".into(), category: "mdf".into(), thickness: 18.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 2250.0, sale_price: 2700.0, stock_qty: 12.0, min_stock_qty: 5.0, color: [184, 139, 88, 255], has_grain: true, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.22, matched_edge_band_id: "band_mese_08".into() },
+            MaterialItem { id: "mat_arkalik_8".into(), code: "MDF-08-ARK".into(), name: "8mm Beyaz MDFLAM Arkalık".into(), category: "arkalik".into(), thickness: 8.0, sheet_width: 2100.0, sheet_height: 2800.0, purchase_price: 820.0, sale_price: 1050.0, stock_qty: 22.0, min_stock_qty: 8.0, color: [217, 220, 226, 255], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.25, matched_edge_band_id: String::new() },
+            MaterialItem { id: "mat_masif_mese".into(), code: "MSF-36-MSE".into(), name: "36mm Masif Meşe Lamine Panel".into(), category: "masif".into(), thickness: 36.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 8900.0, sale_price: 11200.0, stock_qty: 5.0, min_stock_qty: 2.0, color: [156, 107, 59, 255], has_grain: true, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.28, matched_edge_band_id: "band_mese_08".into() },
+            MaterialItem { id: "mat_kontrplak_18".into(), code: "KNT-18-HUS".into(), name: "18mm Huş Kontrplak (Marin)".into(), category: "kontrplak".into(), thickness: 18.0, sheet_width: 1220.0, sheet_height: 2440.0, purchase_price: 2650.0, sale_price: 3200.0, stock_qty: 9.0, min_stock_qty: 4.0, color: [213, 178, 131, 255], has_grain: true, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.20, matched_edge_band_id: String::new() },
+            MaterialItem { id: "mat_cam_6".into(), code: "CAM-06-SEF".into(), name: "6mm Temperli Şeffaf Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2400.0, sale_price: 3100.0, stock_qty: 10.0, min_stock_qty: 3.0, color: [175, 220, 238, 120], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.90, matched_edge_band_id: String::new() },
+            MaterialItem { id: "mat_cam_fume_6".into(), code: "CAM-06-FME".into(), name: "6mm Füme Temperli Cam".into(), category: "cam".into(), thickness: 6.0, sheet_width: 1600.0, sheet_height: 2400.0, purchase_price: 2850.0, sale_price: 3650.0, stock_qty: 8.0, min_stock_qty: 2.0, color: [80, 92, 108, 145], has_grain: false, currency: String::new(), texture_path: String::new(), tile_scale_mm: 600.0, gloss_level: 0.90, matched_edge_band_id: String::new() },
         ];
 
         let bands = vec![
@@ -463,6 +466,81 @@ impl AppDatabase {
         if self.put("materials", &m.id, m) {
             upsert_sorted(&mut self.materials, m.clone(), |x| &x.id);
         }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn upsert_hardware(&mut self, h: &HardwareItem) {
+        if self.put("hardware", &h.id, h) {
+            upsert_sorted(&mut self.hardware, h.clone(), |x| &x.id);
+        }
+    }
+
+    /// Computes a deterministic 64-bit FNV-1a digital lock hash for customer quote approval records.
+    pub fn compute_approval_hash(
+        project_id: &str,
+        revision_no: usize,
+        client_name: &str,
+        locked_total: f32,
+        currency: &str,
+        notes: &str,
+    ) -> String {
+        let payload = format!(
+            "{}|{}|{}|{:.2}|{}|{}",
+            project_id.trim(),
+            revision_no,
+            client_name.trim(),
+            locked_total,
+            currency.trim(),
+            notes.trim()
+        );
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in payload.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        format!("APV-{:016X}", h)
+    }
+
+    /// Records a version-locked customer digital sign-off entry in `approval_logs` with a
+    /// deterministic FNV-1a verification hash and persists it to SQLite.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn record_client_approval(
+        &mut self,
+        project_id: &str,
+        revision_no: usize,
+        client_name: &str,
+        locked_total: f32,
+        currency: &str,
+        notes: &str,
+    ) -> ClientApprovalLog {
+        let approval_hash = Self::compute_approval_hash(
+            project_id,
+            revision_no,
+            client_name,
+            locked_total,
+            currency,
+            notes,
+        );
+        let signed_at = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+        let rec = ClientApprovalLog {
+            id: gen_id("apv"),
+            project_id: project_id.to_string(),
+            revision_no,
+            client_name: client_name.trim().to_string(),
+            signed_at,
+            locked_total,
+            currency: if currency.trim().is_empty() {
+                self.settings.currency.clone()
+            } else {
+                currency.trim().to_string()
+            },
+            approval_hash,
+            notes: notes.trim().to_string(),
+        };
+        if self.put_checked("approval_logs", &rec.id, &rec).is_ok() {
+            upsert_sorted(&mut self.approval_logs, rec.clone(), |x| &x.id);
+        }
+        rec
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -1482,6 +1560,48 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&shared_dir);
+        cleanup_sqlite_files(&path);
+    }
+
+    #[test]
+    fn test_db_client_approval_log_and_deterministic_hash() {
+        let path = temp_db_path("client_approvals");
+        let path_str = path.to_string_lossy().to_string();
+
+        let h1 = AppDatabase::compute_approval_hash("proj_1", 2, "Ahmet Yılmaz", 125450.5, "TRY", "Renk ve kulplar onaylandı");
+        let h2 = AppDatabase::compute_approval_hash("proj_1", 2, "Ahmet Yılmaz", 125450.5, "TRY", "Renk ve kulplar onaylandı");
+        let h3 = AppDatabase::compute_approval_hash("proj_1", 3, "Ahmet Yılmaz", 125450.5, "TRY", "Renk ve kulplar onaylandı");
+        assert!(h1.starts_with("APV-"));
+        assert_eq!(h1.len(), 20);
+        assert_eq!(h1, h2);
+        assert_ne!(h1, h3);
+
+        let log_id: String;
+        {
+            let mut db = AppDatabase::open(&path_str).expect("open approval db");
+            assert!(db.approval_logs.is_empty());
+            let rec = db.record_client_approval(
+                "proj_demo_1",
+                2,
+                "Ahmet Yılmaz",
+                125450.5,
+                "TRY",
+                "Antrasit MDFLAM + Blum Frenli onay",
+            );
+            assert!(rec.approval_hash.starts_with("APV-"));
+            assert_eq!(db.approval_logs.len(), 1);
+            log_id = rec.id.clone();
+        }
+
+        {
+            let db2 = AppDatabase::open(&path_str).expect("reopen approval db");
+            assert_eq!(db2.approval_logs.len(), 1);
+            assert_eq!(db2.approval_logs[0].id, log_id);
+            assert_eq!(db2.approval_logs[0].client_name, "Ahmet Yılmaz");
+            assert_eq!(db2.approval_logs[0].revision_no, 2);
+            assert!((db2.approval_logs[0].locked_total - 125450.5).abs() < 0.01);
+        }
+
         cleanup_sqlite_files(&path);
     }
 }

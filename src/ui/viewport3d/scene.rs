@@ -324,15 +324,20 @@ fn add_poly_floor_shadow(scene: &mut GlSceneData, xform: Mat4, pts_2d: &[(f32, f
 fn mat_props_for(mats: &[MaterialItem], id: &str) -> MatProps {
     match id {
         "metal_chrome" | "gola_alu" | "app_inox" | "leg_chrome" | "leg_brass" => MatProps::metal(),
-        "led_warm" => MatProps::new(0.08, 0.0, 0.0),
+        "led_warm" => MatProps::new(0.08, 0.0, 4.0),
         "leg_black" => MatProps::new(0.45, 0.25, 0.0),
         "leg_wood" => MatProps::grain_wood(),
         "app_dark" => MatProps::glossy_dark(),
         "app_white" => MatProps::lacquer(),
         "glass_clear" | "glass_smoked" | "mat_cam_6" | "mat_cam_fume_6" => MatProps::glass(),
         _ => {
-            if mats.iter().find(|m| m.id == id).map(|m| m.has_grain).unwrap_or(false) {
-                MatProps::grain_wood()
+            if let Some(m) = mats.iter().find(|m| m.id == id) {
+                let rough = (1.0 - m.gloss_level.clamp(0.0, 0.92)).clamp(0.12, 0.88);
+                if m.has_grain {
+                    MatProps::new(rough.min(0.62), 0.0, 1.0)
+                } else {
+                    MatProps::new(rough, 0.04, 0.0)
+                }
             } else {
                 MatProps::lacquer()
             }
@@ -1651,7 +1656,7 @@ pub fn build_gl_scene_ex(
                     Vec3::new((tb.w * 0.88) * S, 0.004, 0.008),
                     [1.0, 0.96, 0.84, 1.0],
                     def_edge,
-                    MatProps::lacquer(),
+                    MatProps::new(0.08, 0.0, 4.0),
                     draw_fill,
                     false,
                 );

@@ -17,6 +17,14 @@ fn default_fx_usd() -> f32 {
     35.0
 }
 
+fn default_tile_scale() -> f32 {
+    600.0
+}
+
+fn default_gloss() -> f32 {
+    0.25
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WorkshopSettings {
     pub company_name: String,
@@ -57,6 +65,14 @@ pub struct MaterialItem {
     pub has_grain: bool,
     #[serde(default)]
     pub currency: String,
+    #[serde(default)]
+    pub texture_path: String,
+    #[serde(default = "default_tile_scale")]
+    pub tile_scale_mm: f32,
+    #[serde(default = "default_gloss")]
+    pub gloss_level: f32,
+    #[serde(default)]
+    pub matched_edge_band_id: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -252,6 +268,19 @@ pub struct QuoteRevision {
     pub revision_number: i32,
     pub grand_total: f32,
     pub created_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ClientApprovalLog {
+    pub id: String,
+    pub project_id: String,
+    pub revision_no: usize,
+    pub client_name: String,
+    pub signed_at: String,
+    pub locked_total: f32,
+    pub currency: String,
+    pub approval_hash: String,
+    pub notes: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

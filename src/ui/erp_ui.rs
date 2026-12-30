@@ -1,5 +1,6 @@
 use super::app_state::AppState;
 use crate::core::cabinet_engine::create_cabinet_from_preset;
+use crate::core::community_library::{import_material_swatch_png, rgb_to_hex};
 use crate::core::i18n::{is_en, tr, AppLang};
 use crate::core::report_export::compute_low_stock_alerts;
 use crate::core::room_engine::{create_room_template, RoomShape};
@@ -847,19 +848,71 @@ pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
     let mut adj: Option<StockMovement> = None;
     let mut delete_offcut_id: Option<String> = None;
     let mut toggle_offcut: Option<(String, bool)> = None;
+    let mut import_swatch_clicked = false;
+    let swatch_cfg_id = egui::Id::new("erp_png_swatch_cfg");
+    let (mut sw_tile_mm, mut sw_gloss): (f32, f32) = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<(f32, f32)>(swatch_cfg_id).unwrap_or((600.0, 0.25)));
 
     egui::ScrollArea::vertical()
         .id_salt("inv_main_scroll")
         .show(ui, |ui| {
-            ui.strong(tr("Plaka Malzemeleri", "Sheet Materials"));
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(tr("Plaka Malzemeleri", "Sheet Materials"));
+                ui.separator();
+                let btn_bg = if dark {
+                    Color32::from_rgb(0, 120, 215)
+                } else {
+                    Color32::from_rgb(0, 103, 192)
+                };
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new(tr(
+                                "PNG Doku İçe Aktar (Egger/Kastamonu)",
+                                "Import PNG Swatch (Egger/Kastamonu)",
+                            ))
+                            .strong()
+                            .color(Color32::WHITE),
+                        )
+                        .fill(btn_bg),
+                    )
+                    .on_hover_text(tr(
+                        "Üretici PNG dekor görselinden ortalama renk, damar algılama ve doku ölçeği ile yeni plaka kartı oluştur",
+                        "Import a manufacturer PNG decor scan with automatic RGB color, grain detection, tile scale & gloss",
+                    ))
+                    .clicked()
+                {
+                    import_swatch_clicked = true;
+                }
+                ui.add(
+                    egui::DragValue::new(&mut sw_tile_mm)
+                        .range(100.0..=2400.0)
+                        .speed(25.0)
+                        .prefix(tr("Doku ", "Tile "))
+                        .suffix(" mm"),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut sw_gloss)
+                        .range(0.0..=1.0)
+                        .speed(0.02)
+                        .fixed_decimals(2)
+                        .prefix(tr("Parlaklık ", "Gloss ")),
+                );
+            });
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(swatch_cfg_id, (sw_tile_mm, sw_gloss)));
+
             egui::Grid::new("inv_mat_grid")
                 .striped(true)
-                .spacing([14.0, 4.0])
+                .spacing([12.0, 4.0])
                 .show(ui, |ui| {
                     for h in [
                         tr("Kod", "Code"),
                         tr("Malzeme", "Material"),
                         tr("Ölçü", "Size"),
+                        tr("Doku Ölçeği", "Tile Scale"),
+                        tr("Parlaklık", "Gloss"),
                         tr("Stok", "Stock"),
                         tr("Fiyat", "Price"),
                         tr("Hızlı", "Quick"),
@@ -868,9 +921,22 @@ pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
                     }
                     ui.end_row();
                     for m in &st.db.materials {
-                        ui.label(&m.code);
+                        ui.horizontal(|ui| {
+                            let sw_col = Color32::from_rgb(m.color[0], m.color[1], m.color[2]);
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                            ui.painter().rect_filled(r, 2.0, sw_col);
+                            ui.painter().rect_stroke(
+                                r,
+                                2.0,
+                                egui::Stroke::new(0.8_f32, Color32::from_gray(120)),
+                                egui::StrokeKind::Inside,
+                            );
+                            ui.label(&m.code);
+                        });
                         ui.label(&m.name);
                         ui.label(format!("{:.0}×{:.0}", m.sheet_width, m.sheet_height));
+                        ui.label(format!("{:.0} mm", m.tile_scale_mm));
+                        ui.label(format!("{:.0}%", m.gloss_level * 100.0));
                         ui.colored_label(
                             if m.stock_qty <= m.min_stock_qty {
                                 low_col
@@ -1011,6 +1077,42 @@ pub fn render_inventory(ui: &mut egui::Ui, st: &mut AppState, now: f64) {
             }
         });
 
+    if import_swatch_clicked {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title(tr(
+                "PNG Malzeme Dokusu Seçin (Egger / Kastamonu / Kronospan)",
+                "Select PNG Material Swatch (Egger / Kastamonu / Kronospan)",
+            ))
+            .add_filter("PNG Image", &["png"])
+            .pick_file()
+        {
+            match import_material_swatch_png(&path, "", 18.0, sw_tile_mm, sw_gloss) {
+                Ok(mat) => {
+                    let hex = rgb_to_hex(mat.color);
+                    let grain_txt = if mat.has_grain {
+                        tr("Damarlı", "Woodgrain")
+                    } else {
+                        tr("Düz", "Solid")
+                    };
+                    let mat_name = mat.name.clone();
+                    st.db.upsert_material(&mat);
+                    st.mark_dirty();
+                    let msg = if is_en() {
+                        format!("Imported PNG swatch '{}' ({}, {}).", mat_name, hex, grain_txt)
+                    } else {
+                        format!("PNG doku içe aktarıldı: '{}' ({}, {}).", mat_name, hex, grain_txt)
+                    };
+                    st.notify(msg, now);
+                }
+                Err(err) => {
+                    st.notify(
+                        format!("{}: {}", tr("PNG doku hatası", "PNG swatch error"), err),
+                        now,
+                    );
+                }
+            }
+        }
+    }
     if let Some(mv) = adj {
         st.db.add_stock_movement(&mv);
         let msg = if is_en() {

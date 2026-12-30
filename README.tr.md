@@ -1,23 +1,23 @@
 <p align="center">
-  <strong><a href="README.md">English</a> | Türkçe | <a href="ROADMAP.md">Yol Haritası (v3.2 → v5.0)</a> | <a href="LICENSE">MIT Lisansı</a></strong>
+  <strong><a href="README.md">English</a> | Türkçe | <a href="ROADMAP.md">Yol Haritası (62/62 — %100 Tamamlandı)</a> | <a href="LICENSE">MIT Lisansı</a></strong>
 </p>
 
 # FurniCAD (`AtolyeCAD Rust Edition`)
 
-[![Sürüm](https://img.shields.io/badge/version-v5.0.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v5.0.0)
+[![Sürüm](https://img.shields.io/badge/version-v5.1.0-blue.svg)](https://github.com/Auri3l/FurniCAD/releases/tag/v5.1.0)
 [![Lisans: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Yol Haritası](https://img.shields.io/badge/Yol%20Haritas%C4%B1-54%2F62%20Tamamland%C4%B1%20%7C%20v5.0-0EA5E9.svg)](ROADMAP.md)
+[![Yol Haritası](https://img.shields.io/badge/Yol%20Haritas%C4%B1-62%2F62%20Tamamland%C4%B1%20(%25100)%20%7C%20v5.1-10B981.svg)](ROADMAP.md)
 [![CI](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml/badge.svg)](https://github.com/Auri3l/FurniCAD/actions/workflows/ci.yml)
 [![Dil](https://img.shields.io/badge/UI%20%26%20CAM-T%C3%BCrk%C3%A7e%20%7C%20English%20%7C%20JSON-0EA5E9.svg)](#canlı-çift-dilli-arayüz-tr--en)
 [![Dil](https://img.shields.io/badge/Rust-2021-orange.svg)](https://www.rust-lang.org/)
-[![Renderer](https://img.shields.io/badge/OpenGL-3.3%20%2B%20Raytracer-5586A4.svg)](https://github.com/grovesNL/glow)
+[![Renderer](https://img.shields.io/badge/OpenGL-3.3%20%2B%20Raytracer%20%2B%20AR%2FVR-5586A4.svg)](https://github.com/grovesNL/glow)
 [![UI](https://img.shields.io/badge/GUI-egui%20%2F%20eframe%200.31-3B82F6.svg)](https://github.com/emilk/egui)
 [![Veritabanı](https://img.shields.io/badge/SQLite-3%20(WAL%20%7C%20LAN%20Sync)-003B57.svg)](https://www.sqlite.org/)
-[![MCP](https://img.shields.io/badge/MCP-24%20Ara%C3%A7%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-sunucusu-ai-ajan-entegrasyonu)
+[![MCP](https://img.shields.io/badge/MCP-26%20Ara%C3%A7%20%7C%20JSON--RPC%202.0-7C3AED.svg)](#mcp-sunucusu-ai-ajan-entegrasyonu)
 
-**FurniCAD**, mobilya ve mutfak/gardırop atölyeleri için tamamen **saf Rust** ile geliştirilmiş açık kaynaklı, tek dosya (standalone) çalışan **3D/2D Parametrik CAD/CAM/BIM, Çoklu Proje Toplu Nesting, CNC Kuru Çalıştırma Simülatörü, Çevrimdışı Stüdyo Raytracer, Teknik İmalat Resmi, Maliyet/Teklif (BOM), Atölye ERP ve Dahili 24 Araçlı MCP Sunucusu** masaüstü uygulamasıdır.
+**FurniCAD**, mobilya ve mutfak/gardırop atölyeleri için tamamen **saf Rust** ile geliştirilmiş açık kaynaklı, tek dosya (standalone) çalışan **3D/2D Parametrik CAD/CAM/BIM, 1:1 AR/VR USDZ & Dinamik Aydınlatma Stüdyosu, Çoklu Proje Toplu Nesting, CNC Kuru Çalıştırma Simülatörü, Çevrimdışı Stüdyo Raytracer, Teknik İmalat Resmi, Maliyet/Teklif (BOM), Atölye ERP, Topluluk Kütüphanesi Hub ve Dahili 26 Araçlı MCP Sunucusu** masaüstü uygulamasıdır — **`v5.1.0` ile Ana Yol Haritası'nın %100'ü (62/62) tamamlanmıştır**.
 
-Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı gerektirmez: tek bir `AtolyeCAD.exe` dosyası içinde OpenGL 3.3 3D motoru + **dahili saf-Rust BVH çevrimdışı yazılım ışın izleyicisi (Raytracer)**, FNV-1a doğrulamalı **`.fcad` taşınabilir proje arşivleri**, **IFC 2x3 / BIM dışa aktarımı**, çevrimdışı tek dosya İnteraktif 3D Web Teklif Görüntüleyici (`musteri_3d_sunum.html`) ve glTF 2.0 (`sahne_3d.gltf`), 2D Plan/Cephe çizim motoru + saf Rust DXF oda içe aktarıcı, kullanıcı dolap şablon kütüphanesi, güvenli **parametrik JSON makro motoru**, üretici hırdavat profilleri (Blum, Hettich, Samet, Grass), çok odalı projeler, NKBA ergonomi denetçisi, **çoklu proje toplu plaka nesting**, **çarpışma kontrollü CNC kuru çalıştırma simülatörü** + 6 endüstriyel CNC post-işlemcisi (`.nc`, `.mpr`, `.cix`, `.xxl`, `.tcn`, DXF), 5 yüzeyli delik, fire plaka stoğu, saf Rust Vektör PDF 1.4, mobil **Montaj Saha Paketi (HTML)**, **UBL-TR 2.1 muhasebe JSON**, revizyon fark raporu, kritik stok otomatik sipariş uyarısı, atölye kapasite çizelgesi, **LAN ortak klasör atomik senkronizasyonu**, canlı **Türkçe / İngilizce (`TR | EN`) + harici JSON dil paketleri**, uygulama içi **Doğal Dil Tasarım Asistanı (Copilot)** ve AI ajanları için **24 araçlı MCP sunucusu** yer alır.
+Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı gerektirmez: tek bir `AtolyeCAD.exe` dosyası içinde **Dinamik Gündüz/Akşam/Gece LED/Showroom Aydınlatma Stüdyosu** destekli OpenGL 3.3 3D motoru + **dahili saf-Rust BVH çevrimdışı yazılım ışın izleyicisi (Raytracer)**, **1:1 AR Apple USDZ (`.usdz`/`.usda`) & Birinci Şahıs WebGL VR Gezinti** (`vr_gezinti.html`), FNV-1a doğrulamalı **`.fcad` taşınabilir proje arşivleri**, **IFC 2x3 / BIM dışa aktarımı**, çevrimdışı tek dosya İnteraktif 3D Web Teklif Görüntüleyici (`musteri_3d_sunum.html`) ve glTF 2.0 (`sahne_3d.gltf`), sürgülü gardırop ray & ayna motoru, **Tandembox / Legrabox / Sifon U-Kesimli parametrik çekmece kasası üreteci**, gizli çelik destek konsollu çift yönlü ada modülleri, PNG malzeme doku içe aktarıcı (Egger / Kastamonu / Kronospan), dahili **Topluluk Kataloğu & Üretici Kütüphanesi Hub**, sürüm kilitli **Müşteri Dijital Onay & İmza Kaydı**, 2D Plan/Cephe çizim motoru + saf Rust DXF oda içe aktarıcı, kullanıcı dolap şablon kütüphanesi, güvenli **parametrik JSON makro motoru**, üretici hırdavat profilleri (Blum, Hettich, Samet, Grass), çok odalı projeler, NKBA ergonomi denetçisi, **çoklu proje toplu plaka nesting**, **çarpışma kontrollü CNC kuru çalıştırma simülatörü** + 6 endüstriyel CNC post-işlemcisi (`.nc`, `.mpr`, `.cix`, `.xxl`, `.tcn`, DXF), 5 yüzeyli delik, fire plaka stoğu, saf Rust Vektör PDF 1.4, mobil **Montaj Saha Paketi (HTML)**, **UBL-TR 2.1 muhasebe JSON**, revizyon fark raporu, kritik stok otomatik sipariş uyarısı, atölye kapasite çizelgesi, **LAN ortak klasör atomik senkronizasyonu**, canlı **Türkçe / İngilizce (`TR | EN`) + harici JSON dil paketleri**, uygulama içi **Doğal Dil Tasarım Asistanı (Copilot)** ve AI ajanları için **26 araçlı MCP sunucusu** yer alır.
 
 ---
 
@@ -59,8 +59,8 @@ Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı ge
 
 ![Teklif ve Maliyet Analizi Ekranı](docs/screenshots/06-quote-bom.png)
 
-### 7. Dahili 24 Araçlı Rust MCP Sunucusu (AI Ajan Entegrasyonu, Raytracer, Toplu Nesting, CNC Kuru Çalıştırma & BIM)
-*Claude Desktop, Cursor ve Antigravity gibi AI ajanları için tek tıkla kopyalanabilir JSON-RPC 2.0 `stdio` yapılandırması, headless 2D/3D PNG görsel önizleme (`capture_viewport_preview`), çevrimdışı stüdyo ışın izleyicisi (`render_raytrace_studio`), `.fcad`/IFC/Saha Paketi/UBL-TR dışa aktarımı (`export_fcad_and_ifc`), çoklu proje toplu nesting (`run_batch_nesting`), CNC çarpışma kuru çalıştırma simülasyonu (`simulate_cnc_dry_run`), NKBA ergonomi denetimi, Web 3D/glTF 2.0 dışa aktarımı ve 24 canlı CAD/CAM/BIM/ERP aracı.*
+### 7. Dahili 26 Araçlı Rust MCP Sunucusu (AI Ajan Entegrasyonu, AR/VR USDZ, Topluluk Hub, Raytracer, Toplu Nesting, CNC Kuru Çalıştırma & BIM)
+*Claude Desktop, Cursor ve Antigravity gibi AI ajanları için tek tıkla kopyalanabilir JSON-RPC 2.0 `stdio` yapılandırması, 1:1 AR Apple USDZ & VR gezinti dışa aktarımı (`export_ar_vr_walkthrough`), Topluluk Kütüphanesi Hub paket yöneticisi (`community_library_hub`), headless 2D/3D PNG görsel önizleme (`capture_viewport_preview`), çevrimdışı stüdyo ışın izleyicisi (`render_raytrace_studio`), `.fcad`/IFC/Saha Paketi/UBL-TR dışa aktarımı (`export_fcad_and_ifc`), çoklu proje toplu nesting (`run_batch_nesting`), CNC çarpışma kuru çalıştırma simülasyonu (`simulate_cnc_dry_run`), NKBA ergonomi denetimi, Web 3D/glTF 2.0 dışa aktarımı ve 26 canlı CAD/CAM/BIM/ERP aracı.*
 
 ![Dahili MCP Sunucusu Penceresi](docs/screenshots/07-mcp-server.png)
 
@@ -84,9 +84,9 @@ Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı ge
    - **CAD (Orta: Pan)** ve **Blender (Orta: Orbit)** navigasyon profilleri, imlece odaklı üstel zoom, etkileşimli **ViewCube**, **Perspektif / Ortografik** geçişi ve `F` / `Home` ile sahneye sığdırma.
    - **2D Plan:** Pencere (Window) & Kesişim (Crossing) çoklu seçim, çoklu sürükleme, kenardan boyutlandırma tutamakları ve canlı mesafe/boşluk kılavuzları.
    - **2D Cephe:** 3D + Sağ Denetçi ile canlı senkron seçim, 3 kademeli otomatik CAD ölçü zinciri, kapak açılış yönü çizgileri ve kolon kertme (`KERTME`) rozeti.
-   - **3D Araçlar & Gelişmiş Stüdyo PBR:** Doğrudan raycast seçim/taşıma (`Shift` ile Y kotu), eksen kısıtlı **3D Transform Gizmo**, **İç Röntgen (`X`)**, katı çarpışma kilidi, sağ tık **Interchangeable** anlık modül dönüşümü ve 4 görüntüleme modu (*Tel Kafes, CAD, Tam 3D, prosedürel ahşap damar kabartmalı, mermer damar kontrastlı, yarımküre IBL ve zemin temas AO destekli Stüdyo PBR + PNG dışa aktarım*).
-   - **Kavisli Kerf-Bükme & 45° Şelale Adalar:** CNC kerf-bükme kanal operasyonlu (`16mm` adım, `15mm` derinlik) ve 3D yay geometrili parametrik kavisli yan radüs (`0–350mm`) ile 45° gönye kesimli şelale ada yan panelleri ve gönye bağlantı cıvatası BOM'u.
-   - **İnteraktif 3D Web Teklif & glTF 2.0 Dışa Aktarım:** Tek tıkla CDN gerektirmeyen çevrimdışı HTML5 3D müşteri sunumu (`musteri_3d_sunum.html`: döndür/yakınlaştır, kapak/çekmece açma sürgüsü, 4 canlı renk teması, kamera önayarları ve teklif kartı) ve gömülü base64 tamponlu standart glTF 2.0 (`sahne_3d.gltf`) sahne dışa aktarımı.
+   - **3D Araçlar, Dinamik Aydınlatma Stüdyosu & Gelişmiş Stüdyo PBR:** Doğrudan raycast seçim/taşıma (`Shift` ile Y kotu), eksen kısıtlı **3D Transform Gizmo**, **İç Röntgen (`X`)**, katı çarpışma kilidi, sağ tık **Interchangeable** anlık modül dönüşümü, **Dinamik Aydınlatma Stüdyosu** (`Gündüz | Akşam | Gece LED | Showroom` önayarları, pozlama sürgüsü ve dolap altı sıcak LED ışıması) ve 4 görüntüleme modu (*Tel Kafes, CAD, Tam 3D, prosedürel ahşap damar kabartmalı, mermer damar kontrastlı, yarımküre IBL ve zemin temas AO destekli Stüdyo PBR + PNG dışa aktarım*).
+   - **Sürgülü Gardırop Rayları, Parametrik Çekmece Kasaları, Çift Yönlü Adalar & Kavisli Kerf-Bükme:** 26mm bindirmeli 2/3/4 kapaklı sürgü rayları, üst/alt alüminyum ray + fren BOM'u ve opsiyonel ayna bölmeleri; **Tandembox / Legrabox / Ahşap 16mm / Sifon U-Kesimli** parametrik çekmece kasaları (8 noktalı CNC sifon U-oyuğu ile); gizli çelik destek konsollu çift yönlü ada modülleri + 45° şelale yan panelleri ve kavisli kerf-bükme (`0–350mm`) yanları.
+   - **1:1 AR Apple USDZ, Birinci Şahıs VR Gezinti, İnteraktif Web 3D Teklif & glTF 2.0:** Sıfır bağımlılıklı **Apple AR Quick Look `.usdz` / `.usda`**, çevrimdışı **1:1 Birinci Şahıs WebGL VR Gezinti** (`vr_gezinti.html`: 1.65m göz yüksekliği, WASD + mobil sanal joystick + stereo VR), tek dosya HTML5 3D müşteri sunumu (`musteri_3d_sunum.html`) ve standart glTF 2.0 (`sahne_3d.gltf`).
 3. **45°–175° Serbest Açılı Odalar, DXF Kat Planı İçe Aktarım & Çok Odalı Projeler:**
    - I / L / U / 45° Pahlı oda şablonları, `45°–175°` özel duvar köşe açısı düzenleme ve saf Rust **AutoCAD DXF Oda Planı İçe Aktarıcı** (`LINE`/`LWPOLYLINE`/`POLYLINE`, otomatik birim ölçekleme).
    - **Çok Odalı Proje Hiyerarşisi:** Mutfak, Gardırop, Banyo ve TV Ünitesi odalarını tek müşteri projesi altında yönetin; üst çubuktaki oda seçici (`+ Oda`) ile anında geçiş yapın.
@@ -110,23 +110,25 @@ Kurulum, dış veritabanı sunucusu veya çalışma zamanı bağımlılığı ge
    - Özel 2D→3D parça CAD (radyus/pah), otomatik kolon/kiriş kertme, tezgah/taç/süpürgelik metrajı.
    - **Çoklu Döviz Kuru (TRY/EUR/USD)** (`fx_eur_try`, `fx_usd_try`) ve yan yana **3 Kademeli Opsiyon Teklifi (`Ekonomik | Standart | Premium`)**.
    - **Atölye Barkod / QR İstasyon Takibi:** Parça barkodlarını okutarak 6 üretim istasyonunda (`Kesim → Bantlama → CNC → Montaj → Kalite Kontrol → Teslimat`) canlı SQLite iş emri ilerleyişi takibi.
-   - Teklif/revizyon, cari hesaplar, kasa/çek, stok + **Fire Plaka Stoğu**, satın alma, personel ve iş emri takibi.
+   - **Özel PNG Malzeme Doku İçe Aktarıcı & Müşteri Dijital Onay Kilidi:** Egger/Kastamonu/Kronospan PNG dekor görsellerini doku ölçeği (`mm`), parlaklık ve otomatik baskın renk çıkarımıyla malzeme stoğuna aktarın; müşteri teklif onaylarını deterministik FNV-1a mührüyle (`APV-...`) kilitleyip yazdırılabilir HTML onay paketi oluşturun.
+   - **Topluluk Kataloğu & Üretici Kütüphanesi Hub:** Dahili Egger 2026, Kastamonu/Kronospan, Blum/Hettich/Samet/Grass hırdavat ve v5.1 özel dolap paketlerini (`library/community_catalog.json`) tek tıkla yükleyin veya kendi şablonlarınızı JSON paketi olarak paylaşın.
+   - **Teklif/revizyon, cari hesaplar, kasa/çek, stok + Fire Plaka Stoğu, satın alma, personel ve iş emri takibi.**
 8. **Taşınabilir Ekosistem (`.fcad`), IFC/BIM, Çevrimdışı Raytracer, Parametrik Makro Motoru & LAN Senkronizasyonu:**
    - **`.fcad` Taşınabilir Proje Arşivleri & IFC 2x3 BIM Dışa Aktarım:** Malzeme, hırdavat ve kayıtlı dolap şablonlarını içeren FNV-1a doğrulamalı tek dosya proje paketleri ve ISO-10303-21 `.ifc` mimari koordinasyon çıktısı.
    - **Kullanıcı Dolap Şablon Kütüphanesi & Parametrik Makro Motoru:** Özelleştirilmiş dolapları *"Kayıtlı Şablonlarım"* kataloğuna kaydedip tek tıkla yerleştirin; güvenli formül tabanlı JSON makroları çalıştırın.
    - **Dahili Çevrimdışı Stüdyo Raytracer:** Gölgeli, yarımküre GI, Fresnel yansımalı ve ACES ton eşlemeli BVH hızlandırmalı saf-Rust ışın izleyici ile hem arayüzden hem MCP'den stüdyo PNG render alın.
    - **Çoklu Proje Toplu Nesting & Çarpışma Kontrollü CNC Kuru Çalıştırma:** Birden fazla atölye projesini ortak plakalarda birleştirip plaka tasarrufunu görün; kesim öncesi plaka sınırları, Z derinliği, vakum/mengene bölgeleri ve tahmini çevrim süresini simüle edin.
    - **Mobil Montaj Saha Paketi, UBL-TR Muhasebe, Revizyon Farkı, Kritik Stok & LAN Senkronizasyonu:** Çevrimdışı mobil uyumlu montaj kontrol listesi (`localStorage`), UBL-TR 2.1 fatura JSON, revizyon maliyet/dolap fark raporu, eksik stoklar için tek tıkla satın alma siparişi, atölye kapasite çizelgesi, harici JSON dil paketleri ve WAL-güvenli ortak klasör LAN senkronizasyonu.
-9. **Uygulama İçi Tasarım Asistanı & Dahili 24 Araçlı Rust MCP Sunucusu (`--mcp`):**
+9. **Uygulama İçi Tasarım Asistanı & Dahili 26 Araçlı Rust MCP Sunucusu (`--mcp`):**
    - Üst şeritte canlı **Çift Dilli Tasarım Asistanı (Copilot)** çubuğu (`TR | EN`), hızlı kısayol çipleri (`Blum`, `Gola`, `LED`, `Krom Ayak`, `Ergonomi`) ve geri alma/kaydetme destekli doğal dil komutları.
-   - Harici Python/Node servisi olmadan doğrudan `AtolyeCAD.exe --mcp` üzerinden AI ajanlarına tam tasarım, stüdyo raytracing (`render_raytrace_studio`), `.fcad`/IFC/Saha Paketi/UBL-TR (`export_fcad_and_ifc`), çoklu proje toplu nesting (`run_batch_nesting`), CNC çarpışma kuru çalıştırma (`simulate_cnc_dry_run`), headless 2D/3D PNG önizleme, Web 3D/glTF 2.0, NKBA ergonomi, DXF oda içe aktarım, BOM, endüstriyel CNC, saf Rust PDF ve teknik resim otomasyonu sunar.
+   - Harici Python/Node servisi olmadan doğrudan `AtolyeCAD.exe --mcp` üzerinden AI ajanlarına tam tasarım, 1:1 AR USDZ & VR gezinti (`export_ar_vr_walkthrough`), Topluluk Kütüphanesi Hub (`community_library_hub`), stüdyo raytracing (`render_raytrace_studio`), `.fcad`/IFC/Saha Paketi/UBL-TR (`export_fcad_and_ifc`), çoklu proje toplu nesting (`run_batch_nesting`), CNC çarpışma kuru çalıştırma (`simulate_cnc_dry_run`), headless 2D/3D PNG önizleme, Web 3D/glTF 2.0, NKBA ergonomi, DXF oda içe aktarım, BOM, endüstriyel CNC, saf Rust PDF ve teknik resim otomasyonu sunar.
 
 ---
 
 ## Hızlı Başlangıç
 
 ### Hazır Windows x64 Sürümünü İndirin (Önerilen)
-1. [GitHub Releases (`v5.0.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v5.0.0) sayfasından **`AtolyeCAD.exe`** dosyasını indirin.
+1. [GitHub Releases (`v5.1.0`)](https://github.com/Auri3l/FurniCAD/releases/tag/v5.1.0) sayfasından **`AtolyeCAD.exe`** dosyasını indirin.
 2. Herhangi bir klasöre koyup çift tıklayın — kurulum gerekmez.
 3. İlk açılışta çalıştırılan klasörde örnek mutfak projesiyle birlikte yerel `atolye-cad-rust.sqlite` veritabanı otomatik oluşturulur. Üst sağdaki **`EN | TR`** düğmesinden istediğiniz an dil değiştirebilirsiniz.
 
@@ -186,7 +188,7 @@ FurniCAD, dış bağımlılık gerektirmeyen dahili **Model Context Protocol (MC
 
 > Uygulama içinden **Dosya → MCP Sunucusu (AI Bağlantısı)...** penceresini açarak kendi makinenize göre hazır JSON yapılandırmasını tek tıkla kopyalayabilirsiniz.
 
-### Sunulan 24 MCP Aracı
+### Sunulan 26 MCP Aracı
 | Araç | Açıklama |
 | :--- | :--- |
 | `list_projects` | SQLite veritabanındaki tüm projeleri, oda ölçülerini ve dolap sayılarını listeler. |
@@ -213,6 +215,8 @@ FurniCAD, dış bağımlılık gerektirmeyen dahili **Model Context Protocol (MC
 | `run_batch_nesting` | Birden fazla projenin parçalarını ortak plakalarda birleştirip tekil vs toplu plaka tasarrufunu ve birleşik verimliliği hesaplar. |
 | `simulate_cnc_dry_run` | Tüm nested plakalar için plaka sınırları, Z derinliği, vakum/mengene bölgeleri ve tahmini çevrim süresi içeren çarpışma kontrollü CNC kuru çalıştırma simülasyonu yapar. |
 | `render_raytrace_studio` | Dahili saf-Rust ışın izleyici ile BVH gölgeli, Fresnel yansımalı ve ACES ton eşlemeli stüdyo PNG render üretir. |
+| `export_ar_vr_walkthrough` | Birebir 1:1 ölçekli Apple AR Quick Look `.usdz`/`.usda` paketleri ve çevrimdışı birinci şahıs WebGL VR gezintisi (`vr_gezinti.html`) dışa aktarır. |
+| `community_library_hub` | Dahili üretici ve topluluk katalog paketlerini listeler (`action: "list"`) veya seçili paketi doğrudan SQLite veritabanına yükler (`action: "install_pack"`). |
 
 ### Sunulan 4 MCP Kaynağı
 - `furnicad://projects` — Kayıtlı tüm FurniCAD projelerinin JSON özeti
@@ -224,5 +228,5 @@ FurniCAD, dış bağımlılık gerektirmeyen dahili **Model Context Protocol (MC
 
 ## Yol Haritası & Lisans
 
-- **Ana Yol Haritası (`v3.2` → `v5.0`):** Endüstriyel CNC post-işlemcileri (`.mpr`/`.cix`/`.xxl`), 5 yüzeyli delik, fire plaka stoğu, saf Rust PDF, DXF oda içe aktarım, Blum/Hettich/Samet JSON hırdavat, gerçek Gola & LED profilleri, PBR/path-tracing ve `.fcad` arşiv formatı dahil **5 sürümdeki 62 planlanan özelliğin** tamamını **[`ROADMAP.md`](ROADMAP.md)** dosyasında inceleyebilirsiniz.
+- **Ana Yol Haritası (`v3.2` → `v5.1` — 62 / 62 Tamamlandı, %100):** Endüstriyel CNC post-işlemcileri (`.mpr`/`.cix`/`.xxl`/`.tcn`), 5 yüzeyli delik, fire plaka stoğu, saf Rust PDF, DXF oda içe aktarım, Blum/Hettich/Samet/Grass JSON hırdavat, gerçek Gola & LED profilleri, sürgü dolap rayları, Tandembox/Legrabox/U-kesimli çekmeceler, çift yönlü adalar, PNG doku içe aktarıcı, dinamik aydınlatma stüdyosu, müşteri dijital onayı, PBR/path-tracing, 1:1 AR USDZ/VR gezinti, Topluluk Kütüphanesi Hub ve `.fcad` arşiv formatı dahil **5 sürümdeki 62 özelliğin tamamını (%100)** **[`ROADMAP.md`](ROADMAP.md)** dosyasında inceleyebilirsiniz.
 - **Lisans:** FurniCAD, **[MIT Lisansı](LICENSE)** altında açık kaynaklı olarak yayımlanmaktadır (`Copyright (c) 2026 Auri3l — FurniCAD Contributors`).

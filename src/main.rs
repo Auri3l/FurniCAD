@@ -7,6 +7,10 @@ mod ui;
 
 use crate::core::bim_export::export_room_ifc;
 use crate::core::cabinet_engine::create_cabinet_from_preset;
+use crate::core::community_library::{
+    export_community_pack_json, install_pack_into_db, load_builtin_community_packs,
+    parse_community_pack_json, CommunityLibraryPack,
+};
 use crate::core::fcad_archive::{export_fcad_bytes, import_fcad_bytes, FcadArchive};
 use crate::core::i18n::{is_en, load_external_lang_pack, set_lang, tr, AppLang};
 use crate::core::room_engine::{create_room_template, RoomShape};
@@ -30,6 +34,7 @@ struct AtolyeApp {
     applied_dark_theme: bool,
     applied_lang: AppLang,
     show_mcp_dialog: bool,
+    show_community_hub: bool,
     last_surfaced_db_error: Option<String>,
 }
 
@@ -51,6 +56,7 @@ impl AtolyeApp {
             applied_dark_theme,
             applied_lang,
             show_mcp_dialog: false,
+            show_community_hub: false,
             last_surfaced_db_error: None,
         }
     }
@@ -486,6 +492,13 @@ fn nav_rail_item(ui: &mut egui::Ui, icon: &str, label: &str, active: bool, dark:
 impl eframe::App for AtolyeApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let now = ctx.input(|i| i.time);
+
+        if ctx
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::new("open_community_hub_req")))
+            .unwrap_or(false)
+        {
+            self.show_community_hub = true;
+        }
 
         let solved = self.state.poll_async_solver(now);
         if solved || self.state.solver_busy || self.state.pending_solve_at.is_some() {
@@ -1073,6 +1086,17 @@ impl eframe::App for AtolyeApp {
                             self.state.left_tab = 2;
                             ui.close_menu();
                         }
+                        ui.separator();
+                        if ui
+                            .button(tr(
+                                "Topluluk Kütüphanesi (Hub)...",
+                                "Community Library Hub...",
+                            ))
+                            .clicked()
+                        {
+                            self.show_community_hub = true;
+                            ui.close_menu();
+                        }
                     });
 
                     ui.menu_button(tr("İmalat & CNC", "Manufacturing & CNC"), |ui| {
@@ -1523,6 +1547,274 @@ impl eframe::App for AtolyeApp {
                 AppTab::Settings => render_settings(ui, &mut self.state, now),
             }
         });
+
+        // Community Catalog & Manufacturer Library Hub Modal (#59)
+        if self.show_community_hub {
+            let mut open = self.show_community_hub;
+            let packs = load_builtin_community_packs();
+            let mut install_pack: Option<CommunityLibraryPack> = None;
+            let mut import_json_req = false;
+            let mut share_templates_req = false;
+            let card_bg = if dark {
+                Color32::from_rgb(35, 38, 45)
+            } else {
+                Color32::from_rgb(248, 250, 252)
+            };
+
+            egui::Window::new(tr(
+                "Topluluk & Üretici Kütüphanesi (Hub)",
+                "Community & Manufacturer Library Hub",
+            ))
+            .id(egui::Id::new("community_library_hub_dialog"))
+            .open(&mut open)
+            .resizable(true)
+            .collapsible(false)
+            .default_width(680.0)
+            .default_height(520.0)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(tr(
+                        "Egger, Kastamonu, Kronospan dekor kartelaları, hazır Türk/AB dolap şablonları ve Blum/Hettich/Samet aksesuar paketlerini tek tıkla veritabanınıza yükleyin veya kendi şablonlarınızı JSON olarak paylaşın.",
+                        "Install curated Egger, Kastamonu, Kronospan decor palettes, ready-made cabinet templates, and Blum/Hettich/Samet hardware packs in one click, or share your own templates as JSON.",
+                    ))
+                    .size(12.0)
+                    .color(text_muted),
+                );
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .button(tr("JSON Paket İçe Aktar", "Import JSON Pack"))
+                        .clicked()
+                    {
+                        import_json_req = true;
+                    }
+                    if ui
+                        .button(tr("Şablonlarımı JSON Paylaş", "Share My Templates (JSON)"))
+                        .on_hover_text(tr(
+                            "Kayıtlı kullanıcı dolap şablonlarınızı paylaşılabilir topluluk JSON paketi olarak dışa aktarır",
+                            "Exports your saved user cabinet templates as a shareable community JSON pack",
+                        ))
+                        .clicked()
+                    {
+                        share_templates_req = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(if is_en() {
+                                format!(
+                                    "DB: {} materials · {} templates · {} hardware",
+                                    self.state.db.materials.len(),
+                                    self.state.db.user_templates.len(),
+                                    self.state.db.hardware.len()
+                                )
+                            } else {
+                                format!(
+                                    "Stok: {} malzeme · {} şablon · {} hırdavat",
+                                    self.state.db.materials.len(),
+                                    self.state.db.user_templates.len(),
+                                    self.state.db.hardware.len()
+                                )
+                            })
+                            .size(11.0)
+                            .color(text_muted),
+                        );
+                    });
+                });
+                ui.separator();
+
+                egui::ScrollArea::vertical()
+                    .id_salt("community_hub_packs_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for pack in &packs {
+                            egui::Frame::new()
+                                .fill(card_bg)
+                                .stroke(Stroke::new(1.0_f32, divider_col))
+                                .corner_radius(CornerRadius::same(4))
+                                .inner_margin(Margin::same(10))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.label(
+                                                    egui::RichText::new(&pack.name)
+                                                        .strong()
+                                                        .size(13.0)
+                                                        .color(text_primary),
+                                                );
+                                                ui.label(
+                                                    egui::RichText::new(format!(
+                                                        "[{} · v{}]",
+                                                        pack.manufacturer, pack.version
+                                                    ))
+                                                    .size(11.0)
+                                                    .color(win_blue),
+                                                );
+                                            });
+                                            ui.label(
+                                                egui::RichText::new(&pack.description)
+                                                    .size(11.5)
+                                                    .color(text_muted),
+                                            );
+                                            ui.label(
+                                                egui::RichText::new(if is_en() {
+                                                    format!(
+                                                        "Category: {} · {} material(s), {} template(s), {} hardware item(s)",
+                                                        pack.category,
+                                                        pack.materials.len(),
+                                                        pack.templates.len(),
+                                                        pack.hardware.len()
+                                                    )
+                                                } else {
+                                                    format!(
+                                                        "Kategori: {} · {} malzeme, {} şablon, {} hırdavat",
+                                                        pack.category,
+                                                        pack.materials.len(),
+                                                        pack.templates.len(),
+                                                        pack.hardware.len()
+                                                    )
+                                                })
+                                                .size(11.0)
+                                                .color(text_primary),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            egui::RichText::new(tr(
+                                                                "Paketi Yükle",
+                                                                "Install Pack",
+                                                            ))
+                                                            .strong()
+                                                            .color(Color32::WHITE),
+                                                        )
+                                                        .fill(win_blue),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    install_pack = Some(pack.clone());
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
+                            ui.add_space(6.0);
+                        }
+                    });
+            });
+            self.show_community_hub = open;
+
+            if let Some(pack) = install_pack {
+                let (m_added, t_added) = install_pack_into_db(&pack, &mut self.state.db);
+                self.state.mark_dirty();
+                let msg = if is_en() {
+                    format!(
+                        "Installed '{}': +{} material(s), +{} template(s).",
+                        pack.name, m_added, t_added
+                    )
+                } else {
+                    format!(
+                        "'{}' yüklendi: +{} malzeme, +{} şablon.",
+                        pack.name, m_added, t_added
+                    )
+                };
+                self.state.notify(msg, now);
+            }
+            if import_json_req {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Community Pack JSON", &["json"])
+                    .pick_file()
+                {
+                    match std::fs::read_to_string(&path)
+                        .map_err(|e| format!("IO: {}", e))
+                        .and_then(|txt| parse_community_pack_json(&txt))
+                    {
+                        Ok(imp_packs) => {
+                            let mut total_m = 0usize;
+                            let mut total_t = 0usize;
+                            for p in &imp_packs {
+                                let (m, t) = install_pack_into_db(p, &mut self.state.db);
+                                total_m += m;
+                                total_t += t;
+                            }
+                            self.state.mark_dirty();
+                            let msg = if is_en() {
+                                format!(
+                                    "Imported {} pack(s): +{} material(s), +{} template(s).",
+                                    imp_packs.len(),
+                                    total_m,
+                                    total_t
+                                )
+                            } else {
+                                format!(
+                                    "{} paket içe aktarıldı: +{} malzeme, +{} şablon.",
+                                    imp_packs.len(),
+                                    total_m,
+                                    total_t
+                                )
+                            };
+                            self.state.notify(msg, now);
+                        }
+                        Err(e) => {
+                            self.state.notify(
+                                format!("{}: {}", tr("Paket okunamadı", "Pack import failed"), e),
+                                now,
+                            );
+                        }
+                    }
+                }
+            }
+            if share_templates_req {
+                let pack = CommunityLibraryPack {
+                    id: gen_id("pack_user"),
+                    name: format!(
+                        "{} — {}",
+                        self.state.db.settings.company_name,
+                        tr("Şablon Paketi", "Template Pack")
+                    ),
+                    manufacturer: self.state.db.settings.company_name.clone(),
+                    category: "templates".into(),
+                    version: "1.0".into(),
+                    description: tr(
+                        "FurniCAD kullanıcı dolap şablonları paylaşım paketi",
+                        "FurniCAD user cabinet templates community share pack",
+                    )
+                    .into(),
+                    materials: Vec::new(),
+                    templates: self.state.db.user_templates.clone(),
+                    hardware: Vec::new(),
+                };
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("furnicad_templates_pack.json")
+                    .add_filter("Community Pack JSON", &["json"])
+                    .save_file()
+                {
+                    match export_community_pack_json(&pack)
+                        .and_then(|json| std::fs::write(&path, json).map_err(|e| format!("IO: {}", e)))
+                    {
+                        Ok(()) => {
+                            let msg = if is_en() {
+                                format!("Exported {} template(s) as community JSON pack.", pack.templates.len())
+                            } else {
+                                format!("{} şablon topluluk JSON paketi olarak paylaşıldı.", pack.templates.len())
+                            };
+                            self.state.notify(msg, now);
+                        }
+                        Err(e) => {
+                            self.state.notify(
+                                format!("{}: {}", tr("Paylaşım hatası", "Export failed"), e),
+                                now,
+                            );
+                        }
+                    }
+                }
+            }
+        }
 
         // MCP Server Configuration & Tool Catalog Modal
         if self.show_mcp_dialog {
@@ -2308,5 +2600,20 @@ mod tests {
                 && (v.color[2] - 0.52).abs() < 0.03
         });
         assert!(has_gola_alu, "Gola handle channel must render brushed aluminum vertices");
+
+        // Dynamic Lighting Studio (#48): verify all 4 LightingPresets update GlSceneData uniforms cleanly
+        let mut lit_scene = scene_v34;
+        for preset in super::ui::gl3d::LightingPreset::ALL {
+            let p = preset.params();
+            lit_scene.apply_lighting_preset(preset, p.default_exposure, 60.0, true);
+            assert_eq!(lit_scene.sun_tint, p.sun_tint);
+            assert_eq!(lit_scene.ambient_tint, p.ambient_tint);
+            assert!((lit_scene.led_boost - p.led_boost).abs() < 1e-4);
+            assert!(!preset.label().is_empty());
+        }
+        lit_scene.apply_lighting_preset(super::ui::gl3d::LightingPreset::NightLed, 0.9, 45.0, true);
+        assert!((lit_scene.led_boost - 1.8).abs() < 1e-4, "NightLed must boost LED glow to 1.8x");
+        lit_scene.apply_lighting_preset(super::ui::gl3d::LightingPreset::ShowroomBright, 1.15, 45.0, true);
+        assert!((lit_scene.exposure - 1.15).abs() < 1e-4, "ShowroomBright must apply 1.15 exposure");
     }
 }

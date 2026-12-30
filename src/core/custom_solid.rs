@@ -230,6 +230,10 @@ mod tests {
             color: [156, 107, 59, 255],
             has_grain: true,
             currency: String::new(),
+            texture_path: String::new(),
+            tile_scale_mm: 600.0,
+            gloss_level: 0.25,
+            matched_edge_band_id: String::new(),
         }];
 
         // All 4 presets produce valid cut parts with positive area

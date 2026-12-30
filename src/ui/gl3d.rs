@@ -1,8 +1,88 @@
+use crate::core::i18n::tr;
 use eframe::glow::{self, HasContext};
 use glam::{Mat4, Vec3};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LightingPreset {
+    #[default]
+    Daylight,
+    WarmEvening,
+    NightLed,
+    ShowroomBright,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct LightingPresetParams {
+    pub sun_tint: [f32; 3],
+    pub ambient_tint: [f32; 3],
+    pub default_exposure: f32,
+    pub led_boost: f32,
+    pub sun_elevation: f32,
+    pub sky_top: [f32; 4],
+    pub sky_bottom: [f32; 4],
+}
+
+impl LightingPreset {
+    pub const ALL: [LightingPreset; 4] = [
+        Self::Daylight,
+        Self::WarmEvening,
+        Self::NightLed,
+        Self::ShowroomBright,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Daylight => tr("Gündüz", "Daylight"),
+            Self::WarmEvening => tr("Akşam", "Evening"),
+            Self::NightLed => tr("Gece LED", "Night LED"),
+            Self::ShowroomBright => tr("Showroom", "Showroom"),
+        }
+    }
+
+    pub fn params(self) -> LightingPresetParams {
+        match self {
+            Self::Daylight => LightingPresetParams {
+                sun_tint: [1.05, 0.99, 0.92],
+                ambient_tint: [1.00, 1.00, 1.00],
+                default_exposure: 1.00,
+                led_boost: 1.00,
+                sun_elevation: 0.85,
+                sky_top: [0.80, 0.85, 0.92, 1.0],
+                sky_bottom: [0.94, 0.92, 0.88, 1.0],
+            },
+            Self::WarmEvening => LightingPresetParams {
+                sun_tint: [1.00, 0.84, 0.66],
+                ambient_tint: [0.92, 0.80, 0.72],
+                default_exposure: 0.95,
+                led_boost: 1.35,
+                sun_elevation: 0.42,
+                sky_top: [0.38, 0.32, 0.44, 1.0],
+                sky_bottom: [0.94, 0.70, 0.50, 1.0],
+            },
+            Self::NightLed => LightingPresetParams {
+                sun_tint: [0.46, 0.56, 0.78],
+                ambient_tint: [0.42, 0.50, 0.68],
+                default_exposure: 0.90,
+                led_boost: 1.80,
+                sun_elevation: 0.55,
+                sky_top: [0.06, 0.09, 0.16, 1.0],
+                sky_bottom: [0.13, 0.18, 0.28, 1.0],
+            },
+            Self::ShowroomBright => LightingPresetParams {
+                sun_tint: [1.04, 1.04, 1.04],
+                ambient_tint: [1.10, 1.12, 1.14],
+                default_exposure: 1.15,
+                led_boost: 1.15,
+                sun_elevation: 0.95,
+                sky_top: [0.90, 0.93, 0.96, 1.0],
+                sky_bottom: [0.98, 0.98, 0.99, 1.0],
+            },
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -51,12 +131,17 @@ pub struct GlSceneData {
     pub light_dir: Vec3,
     pub render_mode: i32, // 0=unlit/wire, 1=CAD/Solid, 2=StudioRender
     pub room_height: f32,
+    pub sun_tint: [f32; 3],
+    pub ambient_tint: [f32; 3],
+    pub exposure: f32,
+    pub led_boost: f32,
     pub sky_top: Option<[f32; 4]>,
     pub sky_bottom: Option<[f32; 4]>,
 }
 
 impl GlSceneData {
     pub fn new(vp: Mat4, eye_pos: Vec3, light_dir: Vec3, render_mode: i32, room_height: f32) -> Self {
+        let dl = LightingPreset::Daylight.params();
         Self {
             opaque_verts: Vec::with_capacity(12288),
             shadow_verts: Vec::with_capacity(1024),
@@ -67,8 +152,34 @@ impl GlSceneData {
             light_dir: light_dir.normalize_or_zero(),
             render_mode,
             room_height: room_height.max(1.5),
+            sun_tint: dl.sun_tint,
+            ambient_tint: dl.ambient_tint,
+            exposure: dl.default_exposure,
+            led_boost: dl.led_boost,
             sky_top: None,
             sky_bottom: None,
+        }
+    }
+
+    pub fn apply_lighting_preset(
+        &mut self,
+        preset: LightingPreset,
+        exposure: f32,
+        azimuth_deg: f32,
+        is_studio: bool,
+    ) {
+        let p = preset.params();
+        self.sun_tint = p.sun_tint;
+        self.ambient_tint = p.ambient_tint;
+        self.exposure = exposure.clamp(0.65, 1.55);
+        self.led_boost = p.led_boost;
+        let rad = azimuth_deg.to_radians();
+        let horiz = if is_studio { 0.72 } else { 0.65 };
+        self.light_dir = Vec3::new(rad.sin() * horiz, p.sun_elevation, rad.cos() * horiz)
+            .normalize_or_zero();
+        if is_studio {
+            self.sky_top = Some(p.sky_top);
+            self.sky_bottom = Some(p.sky_bottom);
         }
     }
 
@@ -275,6 +386,10 @@ struct GlPipeline {
     u_mode: Option<glow::UniformLocation>,
     u_room_h: Option<glow::UniformLocation>,
     u_ndc_pass: Option<glow::UniformLocation>,
+    u_sun_tint: Option<glow::UniformLocation>,
+    u_ambient_tint: Option<glow::UniformLocation>,
+    u_exposure: Option<glow::UniformLocation>,
+    u_led_boost: Option<glow::UniformLocation>,
 }
 
 pub struct GlRenderer {
@@ -318,6 +433,10 @@ uniform vec3 u_light;
 uniform vec3 u_eye;
 uniform int u_mode;
 uniform float u_room_h;
+uniform vec3 u_sun_tint;
+uniform vec3 u_ambient_tint;
+uniform float u_exposure;
+uniform float u_led_boost;
 out vec4 frag_col;
 
 vec3 aces_tonemap(vec3 x) {
@@ -350,6 +469,11 @@ void main() {
     vec3 V = normalize(u_eye - v_world);
 
     if (u_mode == 1) {
+        if (v_mat.z >= 3.5) {
+            vec3 led_col = clamp(v_col.rgb * vec3(1.06, 0.96, 0.78) * u_led_boost * max(u_exposure, 0.85), 0.0, 1.0);
+            frag_col = vec4(led_col, v_col.a);
+            return;
+        }
         // Crisp directional CAD / Solid shading + soft interior camera bounce so open cabinet interiors are never dark
         // Near-white face dampening + highlight rolloff prevents white tall cabinets from blowing out to flat #FFFFFF
         vec3 L2 = normalize(vec3(-L.x, 0.40, -L.z));
@@ -362,10 +486,13 @@ void main() {
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(n, H), 0.0), 32.0) * (0.04 + 0.26 * v_mat.y);
         float cam_glint = pow(max(dot(n, V), 0.0), 14.0) * (0.02 + 0.20 * v_mat.y);
-        vec3 env_metal = mix(vec3(0.42, 0.46, 0.52), vec3(0.84, 0.88, 0.94), n.y * 0.5 + 0.5) * v_mat.y * 0.24;
-        vec3 col = v_col.rgb * white_damp * (hemi + key * 0.44 + fill + cam_bounce) + env_metal + vec3(spec + cam_glint);
-        vec3 over = max(col - vec3(0.85), vec3(0.0));
-        col = min(col, vec3(0.85)) + over / (vec3(1.0) + over * 2.8);
+        vec3 env_metal = mix(vec3(0.42, 0.46, 0.52), vec3(0.84, 0.88, 0.94), n.y * 0.5 + 0.5) * v_mat.y * 0.24 * u_ambient_tint;
+        vec3 cad_sun = mix(vec3(1.0), u_sun_tint, 0.55);
+        vec3 cad_amb = mix(vec3(1.0), u_ambient_tint, 0.60);
+        vec3 col = v_col.rgb * white_damp * (cad_amb * (hemi + fill + cam_bounce) + cad_sun * (key * 0.44)) + env_metal + vec3(spec + cam_glint) * cad_sun;
+        col *= mix(1.0, u_exposure, 0.75);
+        vec3 over = max(col - vec3(0.88), vec3(0.0));
+        col = min(col, vec3(0.88)) + over / (vec3(1.0) + over * 2.6);
         float seam = panel_edge_seam(v_uv, v_mat.w);
         vec3 seam_col = mix(col * 0.62, vec3(0.32, 0.36, 0.42), 0.45);
         col = mix(col, seam_col, seam);
@@ -378,6 +505,13 @@ void main() {
     float roughness = clamp(v_mat.x, 0.06, 0.95);
     float metallic = clamp(v_mat.y, 0.0, 1.0);
     float pat = v_mat.z;
+
+    if (pat >= 3.5) {
+        // Emissive under-cabinet / wardrobe LED channel strip (boosted dramatically in NightLed preset)
+        vec3 led_hdr = albedo * vec3(1.12, 0.95, 0.72) * u_led_boost * 1.45 * max(u_exposure, 0.85);
+        frag_col = vec4(aces_tonemap(led_hdr), v_col.a);
+        return;
+    }
 
     if (pat > 0.5 && pat < 1.5) {
         // Procedural wood grain + micro-bump normal perturbation & subtle roughness variation
@@ -427,15 +561,19 @@ void main() {
     float fill_d = max(dot(n, L_fill), 0.0);
     float rim_d = max(dot(n, L_rim), 0.0);
 
-    vec3 key_col = vec3(1.05, 0.98, 0.89) * key_d * 0.74;
-    vec3 fill_col = vec3(0.75, 0.86, 1.03) * fill_d * 0.34;
-    vec3 rim_col = vec3(0.96, 0.97, 1.00) * rim_d * 0.20;
-    vec3 interior_bounce = vec3(0.96, 0.97, 1.00) * max(dot(n, V), 0.0) * 0.16;
+    vec3 key_col = u_sun_tint * key_d * 0.74;
+    vec3 fill_col = vec3(0.75, 0.86, 1.03) * u_ambient_tint * fill_d * 0.34;
+    vec3 rim_col = vec3(0.96, 0.97, 1.00) * u_ambient_tint * rim_d * 0.20;
+    vec3 interior_bounce = vec3(0.96, 0.97, 1.00) * u_ambient_tint * max(dot(n, V), 0.0) * 0.16;
+
+    // Warm under-cabinet LED ambient spill when NightLed / Evening LED boost is active
+    float led_band = smoothstep(0.55, 0.95, v_world.y) * (1.0 - smoothstep(1.35, 1.75, v_world.y));
+    vec3 led_spill = vec3(1.0, 0.82, 0.54) * max(u_led_boost - 1.0, 0.0) * 0.28 * led_band;
 
     // Warm sky / cool floor hemisphere IBL bounce for architectural depth
     float hemi_t = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 cool_floor_ibl = vec3(0.27, 0.31, 0.37);
-    vec3 warm_sky_ibl = vec3(0.52, 0.49, 0.45);
+    vec3 cool_floor_ibl = vec3(0.27, 0.31, 0.37) * u_ambient_tint;
+    vec3 warm_sky_ibl = vec3(0.52, 0.49, 0.45) * u_ambient_tint;
     vec3 hemi = mix(cool_floor_ibl, warm_sky_ibl, hemi_t);
 
     // PBR-inspired specular + Fresnel + reflected warm-sky/cool-floor IBL bounce
@@ -443,12 +581,12 @@ void main() {
     vec3 H = normalize(L + V);
     float spec_term = pow(max(dot(n, H), 0.0), shininess);
     float spec_str = mix(0.05, 0.90, metallic) * (1.0 - roughness * 0.65);
-    vec3 spec_tint = mix(vec3(1.0, 0.98, 0.94), eff_albedo, metallic);
+    vec3 spec_tint = mix(u_sun_tint, eff_albedo, metallic);
     vec3 spec = spec_tint * spec_term * spec_str * 1.12;
 
     vec3 R = reflect(-V, n);
     float r_t = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 ibl_refl = mix(vec3(0.32, 0.37, 0.45), vec3(0.98, 0.93, 0.86), r_t);
+    vec3 ibl_refl = mix(vec3(0.32, 0.37, 0.45), vec3(0.98, 0.93, 0.86), r_t) * u_ambient_tint;
     float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0) * (0.12 + 0.36 * metallic) * (1.0 - roughness * 0.62);
     vec3 fres_col = mix(ibl_refl, eff_albedo, metallic) * fres;
     vec3 env_metal = ibl_refl * metallic * (0.38 * (1.0 - roughness * 0.45));
@@ -458,9 +596,9 @@ void main() {
     float ao_ceil = mix(0.86, 1.0, smoothstep(u_room_h, u_room_h - 0.20, v_world.y));
     float ao = ao_floor * ao_ceil;
 
-    vec3 diff = eff_albedo * (1.0 - metallic * 0.45) * (hemi + key_col + fill_col + rim_col + interior_bounce);
+    vec3 diff = eff_albedo * (1.0 - metallic * 0.45) * (hemi + key_col + fill_col + rim_col + interior_bounce + led_spill);
     vec3 hdr = (diff + env_metal + spec + fres_col) * ao;
-    vec3 mapped = aces_tonemap(hdr * 0.98);
+    vec3 mapped = aces_tonemap(hdr * 0.98 * u_exposure);
     float seam = panel_edge_seam(v_uv, v_mat.w);
     vec3 seam_col = mix(mapped * 0.68, vec3(0.36, 0.40, 0.46), 0.40);
     mapped = mix(mapped, seam_col, seam);
@@ -557,6 +695,10 @@ impl GlRenderer {
             let u_mode = gl.get_uniform_location(program, "u_mode");
             let u_room_h = gl.get_uniform_location(program, "u_room_h");
             let u_ndc_pass = gl.get_uniform_location(program, "u_ndc_pass");
+            let u_sun_tint = gl.get_uniform_location(program, "u_sun_tint");
+            let u_ambient_tint = gl.get_uniform_location(program, "u_ambient_tint");
+            let u_exposure = gl.get_uniform_location(program, "u_exposure");
+            let u_led_boost = gl.get_uniform_location(program, "u_led_boost");
             Ok(Self {
                 pipeline: Some(GlPipeline {
                     program,
@@ -568,6 +710,10 @@ impl GlRenderer {
                     u_mode,
                     u_room_h,
                     u_ndc_pass,
+                    u_sun_tint,
+                    u_ambient_tint,
+                    u_exposure,
+                    u_led_boost,
                 }),
             })
         }
@@ -611,6 +757,10 @@ impl GlRenderer {
             gl.uniform_3_f32(pipe.u_light.as_ref(), scene.light_dir.x, scene.light_dir.y, scene.light_dir.z);
             gl.uniform_3_f32(pipe.u_eye.as_ref(), scene.eye_pos.x, scene.eye_pos.y, scene.eye_pos.z);
             gl.uniform_1_f32(pipe.u_room_h.as_ref(), scene.room_height);
+            gl.uniform_3_f32(pipe.u_sun_tint.as_ref(), scene.sun_tint[0], scene.sun_tint[1], scene.sun_tint[2]);
+            gl.uniform_3_f32(pipe.u_ambient_tint.as_ref(), scene.ambient_tint[0], scene.ambient_tint[1], scene.ambient_tint[2]);
+            gl.uniform_1_f32(pipe.u_exposure.as_ref(), scene.exposure);
+            gl.uniform_1_f32(pipe.u_led_boost.as_ref(), scene.led_boost);
             gl.bind_vertex_array(Some(pipe.vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(pipe.vbo));
 

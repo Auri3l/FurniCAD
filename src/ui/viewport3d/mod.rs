@@ -14,7 +14,7 @@ pub use scene::{build_gl_scene, build_gl_scene_ex};
 use picking::ray_plane_y;
 use super::app_state::{AppState, RenderMode3D, Selection};
 use super::cad_camera::{render_viewcube_gizmo, CadCamera, CadNavPreset, ProjectionMode};
-use super::gl3d::{GlRenderer, GlSceneData};
+use super::gl3d::{GlRenderer, GlSceneData, LightingPreset};
 use crate::core::i18n::{is_en, tr};
 use crate::core::room_engine::*;
 use crate::core::types::*;
@@ -149,6 +149,8 @@ pub struct Viewport3DState {
     renderer: Option<Arc<Mutex<GlRenderer>>>,
     pending_screenshot: Option<PathBuf>,
     screenshot_result: Arc<Mutex<Option<Result<String, String>>>>,
+    pub lighting_preset: LightingPreset,
+    pub lighting_exposure: f32,
 }
 
 impl Default for Viewport3DState {
@@ -166,6 +168,8 @@ impl Default for Viewport3DState {
             renderer: None,
             pending_screenshot: None,
             screenshot_result: Arc::new(Mutex::new(None)),
+            lighting_preset: LightingPreset::Daylight,
+            lighting_exposure: 1.0,
         }
     }
 }
@@ -485,6 +489,36 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                     ui.ctx().request_repaint();
                 }
             }
+        });
+
+        // Dynamic Lighting Studio (#48): Daylight | WarmEvening | NightLed | ShowroomBright + Exposure
+        grp_frame().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.label(egui::RichText::new(tr("Işık:", "Light:")).size(11.0).color(pal.text_muted));
+            for preset in LightingPreset::ALL {
+                let tip = match preset {
+                    LightingPreset::Daylight => tr("Doğal gündüz pencere ışığı", "Crisp natural window daylight"),
+                    LightingPreset::WarmEvening => tr("Sıcak akşamüstü altın saat ışığı", "Warm golden-hour evening key light"),
+                    LightingPreset::NightLed => tr("Gece ay ışığı + parlak dolap altı LED vurgu", "Cool night moonlight + boosted warm under-cabinet LED glow"),
+                    LightingPreset::ShowroomBright => tr("Yüksek aydınlıklı mimari showroom sunumu", "High-key bright architectural showroom showcase"),
+                };
+                if ui
+                    .selectable_label(vp.lighting_preset == preset, preset.label())
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    vp.lighting_preset = preset;
+                    vp.lighting_exposure = preset.params().default_exposure;
+                }
+            }
+            ui.add(
+                egui::DragValue::new(&mut vp.lighting_exposure)
+                    .range(0.65..=1.55)
+                    .speed(0.02)
+                    .fixed_decimals(2)
+                    .prefix(tr("Pozlama ", "Exp ")),
+            )
+            .on_hover_text(tr("Dinamik sahne pozlama çarpanı (0.65 - 1.55)", "Dynamic scene exposure multiplier (0.65 - 1.55)"));
         });
     });
 
@@ -1216,7 +1250,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
         .flat_map(|d| d.affected_cabinet_ids.iter().cloned())
         .collect();
 
-    let scene = if let Some(prj) = st.active_project() {
+    let mut scene = if let Some(prj) = st.active_project() {
         build_gl_scene_ex(
             &prj.design,
             &st.db.materials,
@@ -1242,6 +1276,12 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
     } else {
         GlSceneData::new(vp_mat, eye, Vec3::new(0.45, 0.8, 0.55), 1, 2.7)
     };
+    scene.apply_lighting_preset(
+        vp.lighting_preset,
+        vp.lighting_exposure,
+        st.studio_light_deg,
+        st.render_mode == RenderMode3D::StudioRender,
+    );
 
 
     let cb = scene::create_gl_paint_callback(

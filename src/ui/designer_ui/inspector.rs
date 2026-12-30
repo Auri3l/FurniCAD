@@ -875,14 +875,18 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
         match cur_tab {
             0 => {
                 // ÖLÇÜ TAB
+                let is_filler_cat = c.category == CabinetCategory::FillerStrip;
                 win_group_box(ui, pal, tr("Boyutlar (mm)", "Dimensions (mm)"), |ui| {
                     egui::Grid::new("ins_dims_grid")
                         .num_columns(2)
                         .striped(true)
                         .spacing([10.0, 5.0])
                         .show(ui, |ui| {
+                            let min_w = if is_filler_cat { 10.0 } else { 50.0 };
+                            let min_d = if is_filler_cat { 18.0 } else { 180.0 };
+                            let w_spd = if is_filler_cat { 1.0 } else { 10.0 };
                             ui.label(egui::RichText::new(tr("Genişlik", "Width")).color(pal.text_primary));
-                            let r = ui.add(egui::DragValue::new(&mut c.width).range(50.0..=3600.0).speed(10.0).suffix(" mm"));
+                            let r = ui.add(egui::DragValue::new(&mut c.width).range(min_w..=3600.0).speed(w_spd).suffix(" mm"));
                             mark_drag!(&r, "cab_width", tr("Genişlik Düzenlendi", "Width Edited"), false);
                             ui.end_row();
                             ui.label(egui::RichText::new(tr("Yükseklik", "Height")).color(pal.text_primary));
@@ -890,7 +894,7 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                             mark_drag!(&r, "cab_height", tr("Yükseklik Düzenlendi", "Height Edited"), false);
                             ui.end_row();
                             ui.label(egui::RichText::new(tr("Derinlik", "Depth")).color(pal.text_primary));
-                            let r = ui.add(egui::DragValue::new(&mut c.depth).range(180.0..=1200.0).speed(10.0).suffix(" mm"));
+                            let r = ui.add(egui::DragValue::new(&mut c.depth).range(min_d..=1200.0).speed(10.0).suffix(" mm"));
                             mark_drag!(&r, "cab_depth", tr("Derinlik Düzenlendi", "Depth Edited"), false);
                             ui.end_row();
                             if matches!(
@@ -935,7 +939,12 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                     ui.label(egui::RichText::new(tr("Hızlı Genişlik (mm):", "Quick Width (mm):")).size(10.5).color(pal.text_muted));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                        for w in [350.0_f32, 450.0, 600.0, 800.0, 900.0, 1000.0, 1200.0] {
+                        let presets: &[f32] = if is_filler_cat {
+                            &[18.0, 30.0, 36.0, 50.0, 80.0, 100.0, 110.0]
+                        } else {
+                            &[350.0, 450.0, 600.0, 800.0, 900.0, 1000.0, 1200.0]
+                        };
+                        for &w in presets {
                             let active = (c.width - w).abs() < 1.0;
                             if win_choice_button(ui, pal, &format!("{:.0}", w), active, false).clicked() {
                                 c.width = w;
@@ -965,6 +974,53 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                         }
                     });
                 });
+
+                if is_filler_cat {
+                    ui.add_space(6.0);
+                    win_group_box(ui, pal, tr("Dikme / Sütun / Dolgu Tipi", "Divider / Pillar / Filler Type"), |ui| {
+                        egui::Grid::new("ins_divider_mode_grid")
+                            .num_columns(2)
+                            .striped(true)
+                            .spacing([8.0, 5.0])
+                            .show(ui, |ui| {
+                                ui.label(egui::RichText::new(tr("Yapı Tipi", "Structure Mode")).color(pal.text_primary));
+                                egui::ComboBox::from_id_salt("ins_divider_mode")
+                                    .width(ui.available_width().min(175.0))
+                                    .selected_text(c.divider_mode.label())
+                                    .show_ui(ui, |ui| {
+                                        for dm in DividerMode::ALL {
+                                            if ui.selectable_value(&mut c.divider_mode, dm, dm.label()).changed() {
+                                                changed = true;
+                                                undo_key = Some(("cab_div_mode", tr("Dikme Yapı Tipi Değiştirildi", "Divider Mode Changed")));
+                                            }
+                                        }
+                                    });
+                                ui.end_row();
+
+                                if c.divider_mode == DividerMode::Doubled36Panel {
+                                    ui.label(egui::RichText::new(tr("İç Kalınlaştırma (mm)", "Inner Strip Depth (mm)")).color(pal.text_primary));
+                                    let r = ui.add(
+                                        egui::DragValue::new(&mut c.divider_inner_strip_mm)
+                                            .range(80.0..=c.depth.max(100.0))
+                                            .speed(5.0)
+                                            .suffix(" mm"),
+                                    );
+                                    mark_drag!(&r, "cab_div_strip", tr("İç Dikme Derinliği Düzenlendi", "Inner Strip Depth Edited"), false);
+                                    ui.end_row();
+                                }
+
+                                ui.label(egui::RichText::new(tr("Zemin Payı (mm)", "Floor Clearance (mm)")).color(pal.text_primary));
+                                let r = ui.add(
+                                    egui::DragValue::new(&mut c.floor_clearance_mm)
+                                        .range(0.0..=50.0)
+                                        .speed(1.0)
+                                        .suffix(" mm"),
+                                );
+                                mark_drag!(&r, "cab_floor_clr", tr("Dikme Zemin Payı Düzenlendi", "Divider Floor Clearance Edited"), false);
+                                ui.end_row();
+                            });
+                    });
+                }
 
                 if c.category == CabinetCategory::Hood || c.appliance == ApplianceType::Hood {
                     ui.add_space(6.0);
@@ -1151,15 +1207,31 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                                         egui::RichText::new(tr("Havalandırma Kanalı (mm)", "Ventilation Gap (mm)"))
                                             .color(pal.text_primary),
                                     );
+                                    let min_vent = if c.fridge_full_side_panels { 20.0 } else { 0.0 };
                                     let r = ui.add(
                                         egui::DragValue::new(&mut c.fridge_vent_gap_mm)
-                                            .range(20.0..=100.0)
+                                            .range(min_vent..=100.0)
                                             .speed(2.0)
                                             .suffix(" mm"),
                                     );
                                     mark_drag!(&r, "cab_fridge_vent", tr("Buzdolabı Havalandırma Kanalı Düzenlendi", "Fridge Vent Gap Edited"), false);
                                     ui.end_row();
                                 });
+                            ui.add_space(4.0);
+                            if ui
+                                .checkbox(
+                                    &mut c.fridge_full_side_panels,
+                                    tr("Tam Boy Yan Dikmeler (Yere Kadar)", "Full-Height Side Panels (To Floor)"),
+                                )
+                                .on_hover_text(tr(
+                                    "Kapalıyken sadece buzdolabı üstü köprü dolap üretilir (yanlarda zaten dikme/duvar varsa ekstra dikme kesmez).",
+                                    "When off, generates only the over-fridge bridge box without full-height side panels.",
+                                ))
+                                .changed()
+                            {
+                                changed = true;
+                                undo_key = Some(("cab_fridge_sides", tr("Buzdolabı Yan Dikme Modu Değiştirildi", "Fridge Side Panel Mode Toggled")));
+                            }
 
                             ui.add_space(5.0);
                             ui.label(
@@ -1547,7 +1619,34 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                                 );
                                 mark_drag!(&r, "cab_bar_overhang", tr("Bar Oturma Çıkıntısı Düzenlendi", "Bar Overhang Edited"), false);
                                 ui.end_row();
+
+                                ui.label(
+                                    egui::RichText::new(tr("Açık Masa Kanadı (mm)", "Open Table Wing (mm)"))
+                                        .color(pal.text_primary),
+                                );
+                                let max_wing = (c.width - 450.0).max(0.0);
+                                let r = ui.add(
+                                    egui::DragValue::new(&mut c.island_open_wing_mm)
+                                        .range(0.0..=max_wing)
+                                        .speed(10.0)
+                                        .suffix(" mm"),
+                                );
+                                mark_drag!(&r, "cab_island_wing", tr("Ada Açık Masa Kanadı Düzenlendi", "Island Open Wing Edited"), false);
+                                ui.end_row();
                             });
+                        if c.island_open_wing_mm >= 200.0 {
+                            ui.add_space(4.0);
+                            if ui
+                                .checkbox(
+                                    &mut c.island_open_wing_left,
+                                    tr("Açık Masa Kanadı Sol Tarafta", "Open Table Wing on Left"),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                                undo_key = Some(("cab_island_wing_side", tr("Ada Masa Kanat Yönü Değiştirildi", "Island Wing Side Toggled")));
+                            }
+                        }
                         ui.add_space(5.0);
                         if ui
                             .checkbox(
@@ -1564,6 +1663,40 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                             undo_key = Some((
                                 "cab_waterfall_sides",
                                 tr("45° Şelale Yan Tezgah Değiştirildi", "45° Waterfall Sides Toggled"),
+                            ));
+                        }
+                        if ui
+                            .checkbox(
+                                &mut c.island_back_to_back,
+                                tr("Çift Yönlü (Arka Dolaplı)", "Back-to-Back Rear Doors"),
+                            )
+                            .on_hover_text(tr(
+                                "Adanın arka yüzüne orta bölme dikmesi ve çift yönlü arka kapaklar ekler",
+                                "Adds a center divider panel and rear-facing doors on the back side of the island",
+                            ))
+                            .changed()
+                        {
+                            changed = true;
+                            undo_key = Some((
+                                "cab_island_b2b",
+                                tr("Çift Yönlü Ada Değiştirildi", "Back-to-Back Island Toggled"),
+                            ));
+                        }
+                        if ui
+                            .checkbox(
+                                &mut c.bar_overhang_bracing,
+                                tr("Bar Çıkıntı Destek Konsolu", "Overhang Steel Bracing"),
+                            )
+                            .on_hover_text(tr(
+                                "250 mm ve üzeri bar çıkıntılarında gizli çelik destek konsolları üretir ve BOM'a ekler",
+                                "Adds concealed cantilever steel support brackets to 3D & BOM when overhang >= 250 mm",
+                            ))
+                            .changed()
+                        {
+                            changed = true;
+                            undo_key = Some((
+                                "cab_bar_bracing",
+                                tr("Bar Destek Konsolu Değiştirildi", "Overhang Steel Bracing Toggled"),
                             ));
                         }
                         ui.add_space(5.0);
@@ -1809,7 +1942,56 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                                     }
                                 });
                             ui.end_row();
+
+                            if c.handle_style == HandleStyle::Gola || c.door_profile == DoorProfile::Gola {
+                                ui.label(egui::RichText::new(tr("Gola Sistemi", "Gola System")).color(pal.text_primary));
+                                egui::ComboBox::from_id_salt("ins_gola_mode")
+                                    .width(ui.available_width().min(165.0))
+                                    .selected_text(c.gola_mode.label())
+                                    .show_ui(ui, |ui| {
+                                        for gm in GolaSystemMode::ALL {
+                                            if ui.selectable_value(&mut c.gola_mode, gm, gm.label()).changed() {
+                                                changed = true;
+                                                undo_key = Some(("cab_gola_mode", tr("Gola Sistemi Değiştirildi", "Gola System Changed")));
+                                            }
+                                        }
+                                    });
+                                ui.end_row();
+
+                                if c.gola_mode == GolaSystemMode::WoodOverhang {
+                                    ui.label(egui::RichText::new(tr("Ahşap Gola Çıkıntısı", "Wood Gola Overhang")).color(pal.text_primary));
+                                    let r = ui.add(
+                                        egui::DragValue::new(&mut c.gola_overhang_mm)
+                                            .range(0.0..=40.0)
+                                            .speed(1.0)
+                                            .suffix(" mm"),
+                                    );
+                                    mark_drag!(&r, "cab_gola_oh", tr("Ahşap Gola Çıkıntısı Düzenlendi", "Wood Gola Overhang Edited"), false);
+                                    ui.end_row();
+                                }
+                            }
                         });
+
+                    if c.door_style == DoorStyle::Sliding || c.door_swing == DoorSwing::Sliding {
+                        ui.add_space(5.0);
+                        if ui
+                            .checkbox(
+                                &mut c.sliding_mirror_panel,
+                                tr("Ayna / Cam Bölme", "Mirror / Glass Insert"),
+                            )
+                            .on_hover_text(tr(
+                                "Sürgü kapaklara 4mm ayna / cam dekoratif bölme ekler ve kesim/BOM listesine işler",
+                                "Adds decorative 4mm mirror / glass insert panels onto sliding doors and BOM",
+                            ))
+                            .changed()
+                        {
+                            changed = true;
+                            undo_key = Some((
+                                "cab_sliding_mirror",
+                                tr("Sürgü Ayna / Cam Bölme Değiştirildi", "Sliding Mirror / Glass Insert Toggled"),
+                            ));
+                        }
+                    }
                 });
 
                 ui.add_space(6.0);
@@ -1931,6 +2113,30 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                                 undo_key = Some(("cab_inner_drw", tr("İç Çekmece Düzenlendi", "Inner Drawers Edited")));
                             }
                             ui.end_row();
+                            if c.drawer_count > 0 || c.inner_drawer_count > 0 {
+                                ui.label(
+                                    egui::RichText::new(tr("Çekmece Kasası", "Drawer Box"))
+                                        .color(pal.text_primary),
+                                );
+                                egui::ComboBox::from_id_salt("ins_drawer_box_sys")
+                                    .width(ui.available_width().min(168.0))
+                                    .selected_text(c.drawer_box_system.label())
+                                    .show_ui(ui, |ui| {
+                                        for dbs in DrawerBoxSystem::ALL {
+                                            if ui
+                                                .selectable_value(&mut c.drawer_box_system, dbs, dbs.label())
+                                                .changed()
+                                            {
+                                                changed = true;
+                                                undo_key = Some((
+                                                    "cab_drawer_box_sys",
+                                                    tr("Çekmece Kasası Değiştirildi", "Drawer Box System Changed"),
+                                                ));
+                                            }
+                                        }
+                                    });
+                                ui.end_row();
+                            }
                         });
                     ui.add_space(4.0);
                     if ui

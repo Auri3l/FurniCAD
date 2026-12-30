@@ -101,7 +101,7 @@ impl CabinetCategory {
             Self::Island => tr("Mutfak Adası", "Kitchen Island"),
             Self::CornerLBase => tr("L-Köşe Alt Dolap", "L-Corner Base Cabinet"),
             Self::BlindCornerBase => tr("Kör Köşe Alt Dolap", "Blind Corner Base"),
-            Self::FillerStrip => tr("Kör Parça / Dolgu Çıtası", "Filler Strip"),
+            Self::FillerStrip => tr("Kör Parça / Dolgu / Dikme & Sütun", "Filler / Divider & Pillar"),
             Self::Wall => tr("Üst Dolap (Standart)", "Wall Cabinet (Standard)"),
             Self::CornerLWall => tr("L-Köşe Üst Dolap", "L-Corner Wall Cabinet"),
             Self::Hood => tr("Davlumbaz Dolabı", "Range Hood Cabinet"),
@@ -332,19 +332,94 @@ pub enum DoorSwing {
     Sliding,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DrawerBoxSystem {
+    #[default]
+    Wooden16mm,
+    TandemboxMetal,
+    LegraboxSlim,
+    SinkUCutout,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl DrawerBoxSystem {
+    pub const ALL: [DrawerBoxSystem; 4] = [
+        Self::Wooden16mm,
+        Self::TandemboxMetal,
+        Self::LegraboxSlim,
+        Self::SinkUCutout,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Wooden16mm => tr("Ahşap Kasa (16mm)", "Wooden Box (16mm)"),
+            Self::TandemboxMetal => tr("Tandembox Metal Yan", "Tandembox Metal Side"),
+            Self::LegraboxSlim => tr("Legrabox Slim (İnce Metal)", "Legrabox Slim Metal"),
+            Self::SinkUCutout => tr("Sifon U-Kesimli Kasa", "Sink U-Cutout Box"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum GolaSystemMode {
+    #[default]
+    AluminumProfile,
+    WoodOverhang,
+}
+
+impl GolaSystemMode {
+    pub const ALL: [GolaSystemMode; 2] = [Self::AluminumProfile, Self::WoodOverhang];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::AluminumProfile => tr("Alüminyum Gola Profili", "Aluminum Gola Profile"),
+            Self::WoodOverhang => tr("Ahşap / MDF Gola (Çıkıntılı)", "Wood / MDF Gola (Overhang)"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DividerMode {
+    #[default]
+    FrontStrip,
+    FullDepthPanel,
+    Doubled36Panel,
+    ClosedPillar,
+}
+
+impl DividerMode {
+    pub const ALL: [DividerMode; 4] = [
+        Self::FrontStrip,
+        Self::FullDepthPanel,
+        Self::Doubled36Panel,
+        Self::ClosedPillar,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::FrontStrip => tr("Ön Kör Çıta (18mm)", "Front Filler Strip (18mm)"),
+            Self::FullDepthPanel => tr("Tam Derinlik Ara Dikme", "Full-Depth Side Divider"),
+            Self::Doubled36Panel => tr("Çift Katmanlı Yan Dikme (36mm)", "Doubled End Divider (36mm)"),
+            Self::ClosedPillar => tr("Kapaksız Kapalı Sütun / Çerçeve", "Closed Decorative Pillar"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum BackType {
     Groove,
+    RebatedShort,
     Overlay,
     None,
 }
 
 impl BackType {
-    pub const ALL: [BackType; 3] = [Self::Groove, Self::Overlay, Self::None];
+    pub const ALL: [BackType; 4] = [Self::Groove, Self::RebatedShort, Self::Overlay, Self::None];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Groove => tr("Kanallı (8mm)", "Grooved (8mm)"),
+            Self::RebatedShort => tr("Kısa Alt/Üst (D-15mm · Atölye)", "Short Top/Bot (D-15mm · Shop)"),
             Self::Overlay => tr("Çakma Arkalık", "Overlay Back"),
             Self::None => tr("Arkalıksız (Açık)", "No Back (Open)"),
         }
@@ -595,6 +670,14 @@ fn default_corner_angle_deg() -> f32 {
     90.0
 }
 
+fn default_gola_overhang_mm() -> f32 {
+    20.0
+}
+
+fn default_divider_inner_strip_mm() -> f32 {
+    250.0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct HoodConfig {
     #[serde(default)]
@@ -745,6 +828,30 @@ pub struct CabinetModule {
     pub curved_radius_mm: f32,
     #[serde(default)]
     pub waterfall_sides: bool,
+    #[serde(default)]
+    pub gola_mode: GolaSystemMode,
+    #[serde(default = "default_gola_overhang_mm")]
+    pub gola_overhang_mm: f32,
+    #[serde(default)]
+    pub divider_mode: DividerMode,
+    #[serde(default = "default_divider_inner_strip_mm")]
+    pub divider_inner_strip_mm: f32,
+    #[serde(default)]
+    pub floor_clearance_mm: f32,
+    #[serde(default = "super::default_true")]
+    pub fridge_full_side_panels: bool,
+    #[serde(default)]
+    pub island_open_wing_mm: f32,
+    #[serde(default = "super::default_true")]
+    pub island_open_wing_left: bool,
+    #[serde(default)]
+    pub sliding_mirror_panel: bool,
+    #[serde(default)]
+    pub drawer_box_system: DrawerBoxSystem,
+    #[serde(default)]
+    pub island_back_to_back: bool,
+    #[serde(default = "super::default_true")]
+    pub bar_overhang_bracing: bool,
 }
 
 // ============================================================

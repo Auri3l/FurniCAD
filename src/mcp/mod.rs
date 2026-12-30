@@ -1,10 +1,14 @@
+use crate::core::ar_vr_export::{
+    export_room_usda, export_room_usdz_bytes, export_vr_walkthrough_html,
+};
 use crate::core::bim_export::export_room_ifc;
 use crate::core::cabinet_engine::{
     create_cabinet_from_preset, generate_cabinet_parts, preset_defaults,
 };
 use crate::core::cnc_sim::simulate_sheet_cnc_dry_run;
+use crate::core::community_library::{install_pack_into_db, load_builtin_community_packs};
 use crate::core::copilot::execute_copilot_command;
-use crate::core::cost_engine::build_manufacturing_bundle;
+use crate::core::cost_engine::{build_manufacturing_bundle, build_manufacturing_bundle_with_scope};
 use crate::core::dxf_import::parse_dxf_room_plan;
 use crate::core::ergonomics::audit_room_ergonomics;
 use crate::core::fcad_archive::{export_fcad_bytes, FcadArchive};
@@ -50,7 +54,7 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 
-/// Returns a localized summary of all 24 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
+/// Returns a localized summary of all 26 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
 pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
     vec![
         (
@@ -219,6 +223,20 @@ pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
             tr(
                 "Yerleşik saf-Rust ışın izleyici ile gölgeli, yansımalı ve ACES ton eşlemeli stüdyo PNG render üretir.",
                 "Renders a studio-lit PNG image with BVH raytraced shadows, Fresnel reflections, and ACES tone mapping using the built-in pure-Rust raytracer.",
+            ),
+        ),
+        (
+            "export_ar_vr_walkthrough",
+            tr(
+                "1:1 ölçekli Apple AR USDZ (.usdz), Pixar ASCII USD (.usda) ve çevrimdışı 1:1 WebGL VR Gezinti (vr_gezinti.html) dosyalarını dışa aktarır.",
+                "Exports 1:1 scale Apple AR USDZ (.usdz), Pixar ASCII USD (.usda), and offline 1:1 WebGL VR Walkthrough (vr_gezinti.html) files.",
+            ),
+        ),
+        (
+            "community_library_hub",
+            tr(
+                "Dahili üretici/topluluk paketlerini (Egger, Kastamonu, Kronospan, şablonlar, Blum/Hettich) listeler veya tek tıkla SQLite'a yükler.",
+                "Lists curated built-in manufacturer & community packs (Egger, Kastamonu, Kronospan, templates, Blum/Hettich) or installs a pack into SQLite.",
             ),
         ),
     ]
@@ -599,6 +617,11 @@ impl McpServer {
             "run_batch_nesting" => self.tool_run_batch_nesting(args),
             "simulate_cnc_dry_run" => self.tool_simulate_cnc_dry_run(args),
             "render_raytrace_studio" => self.tool_render_raytrace_studio(args),
+            "export_ar_vr_walkthrough" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_export_ar_vr_walkthrough(args)
+            }
+            "community_library_hub" => self.tool_community_library_hub(args),
             _ => Err(format!(
                 "{} '{}'. {}: {}",
                 tr("Bilinmeyen araç", "Unknown tool"),
@@ -1316,14 +1339,16 @@ impl McpServer {
             Some("guillotine") => NestingMode::Guillotine,
             _ => NestingMode::MaxRects,
         };
+        let all_rooms = opt_bool(args, "all_rooms").unwrap_or(false);
 
-        let bundle = build_manufacturing_bundle(
+        let bundle = build_manufacturing_bundle_with_scope(
             &prj,
             &self.db.materials,
             &self.db.bands,
             &self.db.hardware,
             &self.db.settings,
             mode,
+            all_rooms,
         );
         let trim = generate_auto_trim(&prj.design);
 
@@ -2461,6 +2486,129 @@ impl McpServer {
             "cabinet_count": prj.design.cabinets.len(),
             "wall_count": prj.design.walls.len()
         }))
+    }
+
+    fn tool_export_ar_vr_walkthrough(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let out_dir_str = req_str(args, "output_dir")?;
+        let format = opt_str(args, "format").unwrap_or("all").to_ascii_lowercase();
+        let valid_fmt = matches!(format.as_str(), "all" | "usdz" | "usda" | "vr_html");
+        if !valid_fmt {
+            return Err(format!(
+                "Geçersiz format '{}'. Desteklenen değerler: all, usdz, usda, vr_html.",
+                format
+            ));
+        }
+
+        let out_dir = Path::new(out_dir_str);
+        std::fs::create_dir_all(out_dir)
+            .map_err(|e| format!("Çıktı klasörü oluşturulamadı '{}': {}", out_dir_str, e))?;
+
+        let code_slug = sanitize_filename_part(&prj.code, "project").to_lowercase();
+        let mut files: Vec<String> = Vec::new();
+        let mut usdz_bytes = 0usize;
+        let mut usda_bytes = 0usize;
+        let mut vr_html_bytes = 0usize;
+
+        if format == "all" || format == "usdz" {
+            let p = out_dir.join(format!("{}_ar.usdz", code_slug));
+            let bytes = export_room_usdz_bytes(&prj.design, &self.db.materials, &self.db.hardware);
+            usdz_bytes = bytes.len();
+            std::fs::write(&p, &bytes)
+                .map_err(|e| format!("USDZ yazılamadı: {}", e))?;
+            files.push(p.to_string_lossy().to_string());
+        }
+        if format == "all" || format == "usda" {
+            let p = out_dir.join(format!("{}_ar.usda", code_slug));
+            let txt = export_room_usda(&prj.design, &self.db.materials, &self.db.hardware);
+            usda_bytes = txt.len();
+            std::fs::write(&p, &txt)
+                .map_err(|e| format!("USDA yazılamadı: {}", e))?;
+            files.push(p.to_string_lossy().to_string());
+        }
+        if format == "all" || format == "vr_html" {
+            let p = out_dir.join("vr_gezinti.html");
+            let html = export_vr_walkthrough_html(&prj, &self.db.materials, &self.db.hardware);
+            vr_html_bytes = html.len();
+            std::fs::write(&p, &html)
+                .map_err(|e| format!("VR HTML yazılamadı: {}", e))?;
+            files.push(p.to_string_lossy().to_string());
+        }
+
+        Ok(json!({
+            "project_id": prj.id,
+            "project_code": prj.code,
+            "output_dir": out_dir_str,
+            "format": format,
+            "file_count": files.len(),
+            "files": files,
+            "usdz_bytes": usdz_bytes,
+            "usda_bytes": usda_bytes,
+            "vr_html_bytes": vr_html_bytes
+        }))
+    }
+
+    fn tool_community_library_hub(&mut self, args: &Value) -> Result<Value, String> {
+        let action = req_str(args, "action")?.trim().to_ascii_lowercase();
+        let packs = load_builtin_community_packs();
+
+        match action.as_str() {
+            "list" => {
+                let list: Vec<Value> = packs
+                    .iter()
+                    .map(|p| {
+                        json!({
+                            "id": p.id,
+                            "name": p.name,
+                            "manufacturer": p.manufacturer,
+                            "category": p.category,
+                            "version": p.version,
+                            "description": p.description,
+                            "material_count": p.materials.len(),
+                            "template_count": p.templates.len(),
+                            "hardware_count": p.hardware.len()
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "action": "list",
+                    "pack_count": list.len(),
+                    "packs": list
+                }))
+            }
+            "install_pack" => {
+                let pack_id = req_str(args, "pack_id")?.trim();
+                let pack = packs
+                    .iter()
+                    .find(|p| p.id.eq_ignore_ascii_case(pack_id))
+                    .ok_or_else(|| {
+                        let ids: Vec<&str> = packs.iter().map(|p| p.id.as_str()).collect();
+                        format!(
+                            "Topluluk paketi bulunamadı: '{}'. Mevcut paketler: {}",
+                            pack_id,
+                            ids.join(", ")
+                        )
+                    })?;
+                let (materials_added, templates_added) = install_pack_into_db(pack, &mut self.db);
+                Ok(json!({
+                    "action": "install_pack",
+                    "installed": true,
+                    "pack_id": pack.id,
+                    "pack_name": pack.name,
+                    "manufacturer": pack.manufacturer,
+                    "materials_added": materials_added,
+                    "templates_added": templates_added,
+                    "hardware_in_pack": pack.hardware.len(),
+                    "db_material_count": self.db.materials.len(),
+                    "db_template_count": self.db.user_templates.len(),
+                    "db_hardware_count": self.db.hardware.len()
+                }))
+            }
+            other => Err(format!(
+                "Geçersiz action '{}'. Desteklenen değerler: list, install_pack.",
+                other
+            )),
+        }
     }
 }
 
@@ -4602,6 +4750,32 @@ fn build_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "export_ar_vr_walkthrough",
+            "description": "Export 1:1 scale Apple AR USDZ (.usdz), Pixar ASCII USD (.usda), and/or offline single-file WebGL 1:1 VR Walkthrough HTML (vr_gezinti.html) into output_dir. / 1:1 ölçekli Apple AR USDZ, USDA ve çevrimdışı WebGL VR Gezinti HTML dosyalarını dışa aktarır.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
+                    "output_dir": { "type": "string", "description": "Target directory path for exported .usdz, .usda, and vr_gezinti.html files." },
+                    "format": { "type": "string", "enum": ["all", "usdz", "usda", "vr_html"], "description": "Output format selection (default: all)." },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
+                }
+            }
+        }),
+        json!({
+            "name": "community_library_hub",
+            "description": "List curated built-in manufacturer & community catalog packs (Egger, Kastamonu/Kronospan, templates, Blum/Hettich/Samet hardware) or install a pack into SQLite. / Üretici ve topluluk kütüphanesi paketlerini listeler veya SQLite'a yükler.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["action"],
+                "properties": {
+                    "action": { "type": "string", "enum": ["list", "install_pack"], "description": "Operation: 'list' built-in packs or 'install_pack' into SQLite." },
+                    "pack_id": { "type": "string", "description": "Required pack ID when action='install_pack' (e.g. from action='list')." }
+                }
+            }
+        }),
     ]
 }
 
@@ -4704,14 +4878,14 @@ mod tests {
             .expect("ping response");
         assert_eq!(ping_resp["result"], json!({}));
 
-        // 4. tools/list returns all 24 tools with valid object inputSchema
+        // 4. tools/list returns all 26 tools with valid object inputSchema
         let tools_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .expect("tools/list response");
         let tools = tools_resp["result"]["tools"]
             .as_array()
             .expect("tools array");
-        assert_eq!(tools.len(), 24, "Must expose exactly 24 FurniCAD MCP tools");
+        assert_eq!(tools.len(), 26, "Must expose exactly 26 FurniCAD MCP tools");
 
         let expected_names = [
             "list_projects",
@@ -4738,6 +4912,8 @@ mod tests {
             "run_batch_nesting",
             "simulate_cnc_dry_run",
             "render_raytrace_studio",
+            "export_ar_vr_walkthrough",
+            "community_library_hub",
         ];
         for name in expected_names {
             let t = tools
@@ -4749,7 +4925,7 @@ mod tests {
         }
 
         // 5. Helper config JSON & summary consistency
-        assert_eq!(tool_catalog_summary().len(), 24);
+        assert_eq!(tool_catalog_summary().len(), 26);
         let cfg_str = mcp_client_config_json(
             r"C:\İşler\FurniCAD\atolye-cad-rs\AtolyeCAD.exe",
             Some(r"C:\data\test.sqlite"),
@@ -5469,6 +5645,92 @@ mod tests {
         assert!(rt["bytes_written"].as_u64().unwrap_or(0) > 256);
         let png_bytes = std::fs::read(&png_path).expect("read rendered PNG");
         assert_eq!(&png_bytes[0..8], b"\x89PNG\r\n\x1a\n");
+
+        let _ = std::fs::remove_dir_all(&out_dir);
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn test_mcp_v51_ar_vr_walkthrough_and_community_library_hub() {
+        let (mut srv, db_path) = temp_server("v51");
+
+        let projects = call_tool_ok(&mut srv, 1, "list_projects", json!({}));
+        let project_id = projects["projects"][0]["id"]
+            .as_str()
+            .expect("project_id")
+            .to_string();
+
+        // 1. Tool 25: export_ar_vr_walkthrough (format = "all")
+        let out_dir = std::env::temp_dir().join(format!("furnicad_v51_arvr_{}", gen_id("arvr")));
+        let arvr = call_tool_ok(
+            &mut srv,
+            2,
+            "export_ar_vr_walkthrough",
+            json!({
+                "project_id": project_id,
+                "output_dir": out_dir.to_string_lossy(),
+                "format": "all"
+            }),
+        );
+        assert_eq!(arvr["file_count"].as_u64(), Some(3));
+        assert!(arvr["usdz_bytes"].as_u64().unwrap_or(0) > 500);
+        assert!(arvr["usda_bytes"].as_u64().unwrap_or(0) > 500);
+        assert!(arvr["vr_html_bytes"].as_u64().unwrap_or(0) > 1500);
+
+        let files = arvr["files"].as_array().expect("files array");
+        let usdz_path = files
+            .iter()
+            .filter_map(|v| v.as_str())
+            .find(|s| s.ends_with(".usdz"))
+            .expect("usdz path");
+        let usda_path = files
+            .iter()
+            .filter_map(|v| v.as_str())
+            .find(|s| s.ends_with(".usda"))
+            .expect("usda path");
+        let vr_path = files
+            .iter()
+            .filter_map(|v| v.as_str())
+            .find(|s| s.ends_with("vr_gezinti.html"))
+            .expect("vr_gezinti.html path");
+
+        let usdz_raw = std::fs::read(usdz_path).expect("read .usdz");
+        assert_eq!(&usdz_raw[0..4], b"PK\x03\x04", "USDZ must start with ZIP magic");
+        let usda_txt = std::fs::read_to_string(usda_path).expect("read .usda");
+        assert!(usda_txt.starts_with("#usda 1.0"), "USDA must start with #usda 1.0");
+        let vr_html = std::fs::read_to_string(vr_path).expect("read vr_gezinti.html");
+        assert!(vr_html.contains("EYE_HEIGHT") && vr_html.contains("<canvas"));
+
+        // 2. Tool 26: community_library_hub (list + idempotent install_pack)
+        let listed = call_tool_ok(
+            &mut srv,
+            3,
+            "community_library_hub",
+            json!({ "action": "list" }),
+        );
+        let packs = listed["packs"].as_array().expect("packs array");
+        assert!(packs.len() >= 4, "Expected at least 4 curated built-in packs");
+        let first_pack_id = packs[0]["id"].as_str().expect("first pack id").to_string();
+
+        let inst1 = call_tool_ok(
+            &mut srv,
+            4,
+            "community_library_hub",
+            json!({ "action": "install_pack", "pack_id": first_pack_id }),
+        );
+        assert_eq!(inst1["installed"], true);
+        let added_first =
+            inst1["materials_added"].as_u64().unwrap_or(0) + inst1["templates_added"].as_u64().unwrap_or(0);
+        assert!(added_first > 0, "First install of built-in pack must add items");
+
+        let inst2 = call_tool_ok(
+            &mut srv,
+            5,
+            "community_library_hub",
+            json!({ "action": "install_pack", "pack_id": first_pack_id }),
+        );
+        assert_eq!(inst2["materials_added"].as_u64(), Some(0));
+        assert_eq!(inst2["templates_added"].as_u64(), Some(0));
 
         let _ = std::fs::remove_dir_all(&out_dir);
         let _ = std::fs::remove_file(db_path);

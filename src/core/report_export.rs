@@ -2,6 +2,8 @@ use super::cabinet_engine::generate_cabinet_parts;
 use super::cam_export::{
     export_cutlist_csv, export_sheet_dxf, export_sheet_gcode, export_sheet_industrial_program,
 };
+#[allow(unused_imports)]
+pub use super::community_library::import_material_swatch_png;
 use super::i18n::{is_en, tr};
 use super::module_drawing::{
     build_module_drawing_spec, export_all_module_drawings_html, export_module_drawing_dxf,
@@ -444,6 +446,10 @@ fn synthesize_materials_for_pack(
                 color: snap.color,
                 has_grain: snap.has_grain,
                 currency: String::new(),
+                texture_path: String::new(),
+                tile_scale_mm: 600.0,
+                gloss_level: 0.25,
+                matched_edge_band_id: String::new(),
             },
         );
     }
@@ -463,6 +469,10 @@ fn synthesize_materials_for_pack(
             color: [235, 235, 235, 255],
             has_grain: part.grain != GrainDirection::None,
             currency: String::new(),
+            texture_path: String::new(),
+            tile_scale_mm: 600.0,
+            gloss_level: 0.25,
+            matched_edge_band_id: String::new(),
         });
     }
     map.into_values().collect()
@@ -1050,6 +1060,212 @@ pub fn export_accounting_ubl_json(
     serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string())
 }
 
+/// Builds a bilingual, version-locked customer quote approval & digital sign-off HTML document
+/// with deterministic FNV-1a verification seal, QR code, module inventory, locked cost summary,
+/// and printable signature blocks.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn build_client_approval_package_html(
+    project: &ProjectRecord,
+    cost: &CostBreakdown,
+    log: &ClientApprovalLog,
+    settings: &WorkshopSettings,
+) -> String {
+    let en = is_en();
+    let cur = match log.currency.as_str() {
+        "USD" => "$",
+        "EUR" => "€",
+        _ => match settings.currency.as_str() {
+            "USD" => "$",
+            "EUR" => "€",
+            _ => "₺",
+        },
+    };
+    let qr_payload = format!(
+        "{}|REV{}|{}|{:.2}|{}|{}",
+        project.code, log.revision_no, log.client_name, log.locked_total, log.currency, log.approval_hash
+    );
+    let qr_svg = render_qr_matrix_svg(&qr_payload);
+
+    let mut h = String::with_capacity(8192);
+    let _ = write!(
+        h,
+        "<!doctype html><html lang='{}'><head><meta charset='utf-8'><title>{} {} — REV.{}</title>\
+<style>\
+@page{{size:A4;margin:12mm}}\
+*{{box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}}\
+body{{margin:0;padding:24px;color:#0f172a;background:#fff;font-size:12px;line-height:1.45}}\
+.hdr{{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0f766e;padding-bottom:12px;margin-bottom:16px}}\
+.badge{{display:inline-block;background:#0f766e;color:#fff;padding:4px 10px;border-radius:4px;font-weight:700;font-size:11px;letter-spacing:0.5px}}\
+.seal{{display:flex;align-items:center;gap:14px;background:#f0fdfa;border:1.5px solid #14b8a6;border-radius:6px;padding:12px;margin:14px 0}}\
+.seal .qr{{width:68px;height:68px;flex-shrink:0;border:1px solid #99f6e4;border-radius:4px}}\
+.hash{{font-family:Consolas,monospace;font-size:13px;font-weight:800;color:#0f766e;letter-spacing:0.8px}}\
+table{{width:100%;border-collapse:collapse;margin:10px 0 14px}}\
+th{{background:#0f172a;color:#fff;padding:6px 8px;text-align:left;font-size:11px}}\
+td{{border-bottom:1px solid #e2e8f0;padding:5px 8px}}\
+.r{{text-align:right}}\
+.tot{{width:340px;margin-left:auto;border:1.5px solid #cbd5e1}}\
+.grand{{background:#0f766e;color:#fff;font-weight:800;font-size:14px}}\
+.notes{{background:#fffbeb;border-left:4px solid #f59e0b;padding:10px 12px;margin:14px 0}}\
+.sigs{{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:28px}}\
+.sig-box{{border:1px solid #cbd5e1;border-radius:6px;padding:14px;min-height:110px;display:flex;flex-direction:column;justify-content:space-between}}\
+.sig-line{{border-top:1px dashed #64748b;padding-top:6px;font-size:10.5px;color:#475569}}\
+</style></head><body>",
+        if en { "en" } else { "tr" },
+        tr("Müşteri Onay Paketi", "Client Approval Package"),
+        esc_html(&project.code),
+        log.revision_no
+    );
+
+    let _ = write!(
+        h,
+        "<div class='hdr'>\
+<div><h2 style='margin:0 0 4px'>{}</h2><div>{}</div><div>{}: {} | {}</div><div>{}: {} / {}</div></div>\
+<div style='text-align:right'><span class='badge'>{}</span>\
+<div style='margin-top:6px'><strong>{}:</strong> {} (REV.{})</div>\
+<div><strong>{}:</strong> {}</div>\
+<div><strong>{}:</strong> {}</div></div>\
+</div>",
+        esc_html(&settings.company_name),
+        esc_html(&settings.address),
+        tr("Tel", "Phone"),
+        esc_html(&settings.phone),
+        esc_html(&settings.email),
+        tr("Vergi D. / No", "Tax Office / ID"),
+        esc_html(&settings.tax_office),
+        esc_html(&settings.tax_number),
+        tr("SÜRÜM KİLİTLİ ONAY PAKETİ", "VERSION-LOCKED APPROVAL PACKAGE"),
+        tr("Proje Kodu", "Project Code"),
+        esc_html(&project.code),
+        log.revision_no,
+        tr("Proje Başlığı", "Project Title"),
+        esc_html(&project.title),
+        tr("Onay Tarihi", "Signed At"),
+        esc_html(&log.signed_at)
+    );
+
+    let _ = write!(
+        h,
+        "<div class='seal'>{}<div>\
+<div><strong>{}:</strong> {} &nbsp;|&nbsp; <strong>{}:</strong> {:.2} {} ({})</div>\
+<div style='margin:4px 0'><strong>{}:</strong> <span class='hash'>{}</span></div>\
+<div style='font-size:10.5px;color:#334155'>{}</div>\
+</div></div>",
+        qr_svg,
+        tr("Onaylayan Müşteri", "Approving Client"),
+        esc_html(&log.client_name),
+        tr("Kilitlenen Toplam", "Locked Total"),
+        log.locked_total,
+        cur,
+        esc_html(&log.currency),
+        tr("Dijital Kilit Mührü (FNV-1a)", "Digital Lock Seal (FNV-1a)"),
+        esc_html(&log.approval_hash),
+        tr(
+            "Bu belge, belirtilen revizyon numarası ve toplam tutar için üretim öncesi dijital müşteri onayını belgelemektedir.",
+            "This document certifies pre-production client approval locked to the stated revision number and contract total."
+        )
+    );
+
+    let _ = write!(
+        h,
+        "<table><thead><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+        tr("Modül", "Module"),
+        tr("Ölçüler (G×Y×D mm)", "Dimensions (W×H×D mm)"),
+        tr("Donanım / Detay", "Configuration")
+    );
+    for (i, m) in project.design.cabinets.iter().enumerate() {
+        let _ = write!(
+            h,
+            "<tr><td>{}</td><td>{}</td><td>{:.0}×{:.0}×{:.0}</td><td>{} {} / {} {} / {} {}</td></tr>",
+            i + 1,
+            esc_html(&m.name),
+            m.width,
+            m.height,
+            m.depth,
+            m.door_count,
+            tr("Kapak", "Doors"),
+            m.drawer_count,
+            tr("Çekmece", "Drawers"),
+            m.shelf_count,
+            tr("Raf", "Shelves")
+        );
+    }
+    h.push_str("</tbody></table>");
+
+    let _ = write!(
+        h,
+        "<table class='tot'>\
+<tr><td>{} ({} {})</td><td class='r'>{:.2} {}</td></tr>\
+<tr><td>{} ({:.1} m)</td><td class='r'>{:.2} {}</td></tr>\
+<tr><td>{}</td><td class='r'>{:.2} {}</td></tr>\
+<tr><td>{}</td><td class='r'>{:.2} {}</td></tr>\
+<tr><td>{}</td><td class='r'>{:.2} {}</td></tr>\
+<tr><td>{} ({:.0}%)</td><td class='r'>{:.2} {}</td></tr>\
+<tr class='grand'><td>{}</td><td class='r'>{:.2} {}</td></tr>\
+</table>",
+        tr("Plaka Malzemeler", "Sheet Materials"),
+        cost.total_sheets,
+        tr("plaka", "sheets"),
+        cost.sheets_cost,
+        cur,
+        tr("Kenar Bandı", "Edge Banding"),
+        cost.total_edge_band_meters,
+        cost.edge_band_cost,
+        cur,
+        tr("Hırdavat & Bağlantı", "Hardware & Fittings"),
+        cost.hardware_cost,
+        cur,
+        tr("İşçilik + Montaj + Nakliye", "Labor + Assembly + Delivery"),
+        cost.labor_cost + cost.assembly_cost + cost.delivery_cost,
+        cur,
+        tr("Ara Toplam (KDV Hariç)", "Subtotal (Excl. VAT)"),
+        cost.net_total,
+        cur,
+        tr("KDV", "VAT"),
+        cost.vat_rate_pct,
+        cost.vat_amount,
+        cur,
+        tr("KİLİTLENEN GENEL TOPLAM", "LOCKED GRAND TOTAL"),
+        log.locked_total,
+        cur
+    );
+
+    if !log.notes.is_empty() || !project.extra_notes.is_empty() {
+        let _ = write!(
+            h,
+            "<div class='notes'><strong>{}:</strong> {} {}</div>",
+            tr("Onay Notları & Şartlar", "Approval Notes & Terms"),
+            esc_html(&log.notes),
+            if !project.extra_notes.is_empty() {
+                format!("— {}", esc_html(&project.extra_notes))
+            } else {
+                String::new()
+            }
+        );
+    }
+
+    let _ = write!(
+        h,
+        "<div class='sigs'>\
+<div class='sig-box'><div><strong>{}</strong><div style='margin-top:4px'>{}</div></div>\
+<div class='sig-line'>{}: {} &nbsp;|&nbsp; {}: _______________</div></div>\
+<div class='sig-box'><div><strong>{}</strong><div style='margin-top:4px'>{}</div></div>\
+<div class='sig-line'>{}: {} &nbsp;|&nbsp; {}: _______________</div></div>\
+</div></body></html>",
+        tr("MÜŞTERİ ONAYI", "CLIENT APPROVAL"),
+        esc_html(&log.client_name),
+        tr("Tarih", "Date"),
+        esc_html(&log.signed_at),
+        tr("İmza", "Signature"),
+        tr("ATÖLYE / FİRMA YETKİLİSİ", "WORKSHOP REPRESENTATIVE"),
+        esc_html(&settings.company_name),
+        tr("Kilit Mührü", "Lock Seal"),
+        esc_html(&log.approval_hash),
+        tr("İmza", "Signature")
+    );
+
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1261,6 +1477,39 @@ mod tests {
         assert!(ubl["invoice_lines"].as_array().unwrap().len() >= 3);
         let payable = ubl["legal_monetary_total"]["payable_amount"].as_f64().unwrap() as f32;
         assert!((payable - bundle.cost.grand_total).abs() < 0.05);
+
+        let _ = std::fs::remove_file(&tmp_db);
+    }
+
+    #[test]
+    fn test_client_approval_package_html() {
+        let tmp_db = std::env::temp_dir().join(format!("atolye_apv_html_{}.sqlite", gen_id("db")));
+        let mut db = AppDatabase::open(&tmp_db.to_string_lossy()).unwrap();
+        let prj = db.projects[0].clone();
+        let bundle = build_manufacturing_bundle(
+            &prj,
+            &db.materials,
+            &db.bands,
+            &db.hardware,
+            &db.settings,
+            NestingMode::MaxRects,
+        );
+        let cur = db.settings.currency.clone();
+        let log = db.record_client_approval(
+            &prj.id,
+            prj.revision.max(1) as usize,
+            "Zeynep Kaya",
+            bundle.cost.grand_total,
+            &cur,
+            "Kapak rengi ve kulp modeli kesinleştirildi.",
+        );
+        let html = build_client_approval_package_html(&prj, &bundle.cost, &log, &db.settings);
+        assert!(html.contains("<!doctype html>"));
+        assert!(html.contains(&prj.code));
+        assert!(html.contains("Zeynep Kaya"));
+        assert!(html.contains(&log.approval_hash));
+        assert!(html.contains("<svg class=\"qr\""));
+        assert!(html.contains("REV."));
 
         let _ = std::fs::remove_file(&tmp_db);
     }

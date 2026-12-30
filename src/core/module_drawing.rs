@@ -4891,6 +4891,10 @@ mod tests {
                 color: [242, 242, 240, 255],
                 has_grain: false,
                 currency: String::new(),
+                texture_path: String::new(),
+                tile_scale_mm: 600.0,
+                gloss_level: 0.25,
+                matched_edge_band_id: String::new(),
             },
             MaterialItem {
                 id: "mat_antrasit_mdf".into(),
@@ -4907,6 +4911,10 @@ mod tests {
                 color: [72, 78, 86, 255],
                 has_grain: true,
                 currency: String::new(),
+                texture_path: String::new(),
+                tile_scale_mm: 600.0,
+                gloss_level: 0.25,
+                matched_edge_band_id: String::new(),
             },
             MaterialItem {
                 id: "mat_arkalik_8".into(),
@@ -4923,6 +4931,10 @@ mod tests {
                 color: [245, 245, 245, 255],
                 has_grain: false,
                 currency: String::new(),
+                texture_path: String::new(),
+                tile_scale_mm: 600.0,
+                gloss_level: 0.25,
+                matched_edge_band_id: String::new(),
             },
         ]
     }

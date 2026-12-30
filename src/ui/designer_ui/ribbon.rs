@@ -711,6 +711,10 @@ pub(super) fn render_material_reconciliation_drawer(ui: &mut egui::Ui, pal: &Win
                             stock_qty: 20.0,
                             min_stock_qty: 5.0,
                             currency: String::new(),
+                            texture_path: String::new(),
+                            tile_scale_mm: 600.0,
+                            gloss_level: 0.25,
+                            matched_edge_band_id: String::new(),
                         };
                         st.db.upsert_material(&new_mat);
                         st.mark_dirty();
