@@ -4,7 +4,7 @@ use crate::core::custom_solid::{build_filleted_polygon, polygon_bounds};
 use crate::core::i18n::tr;
 use crate::core::room_engine::*;
 use crate::core::types::*;
-use crate::ui::app_state::{RenderMode3D, Selection};
+use crate::ui::app_state::{RenderMode3D, Selection, WallDisplayMode};
 use crate::ui::gl3d::{capture_viewport_png, GlRenderer, GlSceneData, MatProps, Vert};
 use eframe::egui_glow;
 use glam::{Mat4, Vec3};
@@ -366,6 +366,11 @@ pub fn build_gl_scene(
     hovered: &Selection,
     hide_selection_for_render: bool,
 ) -> GlSceneData {
+    let wall_mode = if show_walls {
+        WallDisplayMode::Full
+    } else {
+        WallDisplayMode::Hidden
+    };
     build_gl_scene_ex(
         design,
         mats,
@@ -376,7 +381,7 @@ pub fn build_gl_scene(
         studio_light_deg,
         door_open_pct,
         xray_doors,
-        show_walls,
+        wall_mode,
         show_fixtures,
         selection,
         selected_cabinets,
@@ -387,6 +392,7 @@ pub fn build_gl_scene(
         0.0,
         None,
         true,
+        None,
     )
 }
 
@@ -401,7 +407,7 @@ pub fn build_gl_scene_ex(
     studio_light_deg: f32,
     door_open_pct: f32,
     xray_doors: bool,
-    show_walls: bool,
+    wall_display_mode: WallDisplayMode,
     show_fixtures: bool,
     selection: &Selection,
     selected_cabinets: &[String],
@@ -412,12 +418,15 @@ pub fn build_gl_scene_ex(
     explode_pct: f32,
     highlight_module_id: Option<&str>,
     show_countertop: bool,
+    isolate_cab_id: Option<&str>,
 ) -> GlSceneData {
     const S: f32 = 0.001;
     let is_wire = mode == RenderMode3D::Wireframe;
     let is_studio = mode == RenderMode3D::StudioRender;
     let draw_fill = !is_wire;
     let base_edges = matches!(mode, RenderMode3D::Wireframe | RenderMode3D::ShadedEdges);
+    let is_isolated = isolate_cab_id.is_some();
+    let show_walls = !is_isolated && wall_display_mode != WallDisplayMode::Hidden;
 
     let shader_mode = match mode {
         RenderMode3D::Wireframe => 0,
@@ -438,8 +447,46 @@ pub fn build_gl_scene_ex(
         scene.sky_bottom = Some([0.94, 0.92, 0.88, 1.0]);
     }
 
-    // Floor Grid (visible in Wireframe / CAD / Solid, hidden in Studio Render)
-    if !is_studio {
+    // Floor Grid: clean centered studio analysis floor grid in Isolation mode, or standard room grid
+    if let Some(iso_id) = isolate_cab_id {
+        let (gx, gz, half_span) = design
+            .cabinets
+            .iter()
+            .find(|c| c.id == iso_id)
+            .map(|c| {
+                let bb = cabinet_world_aabb(c);
+                let cx = (bb.min_x + bb.max_x) * 0.5 * S;
+                let cz = (bb.min_z + bb.max_z) * 0.5 * S;
+                let span = ((bb.max_x - bb.min_x).max(bb.max_z - bb.min_z) * S * 1.15).clamp(1.25, 3.0);
+                (cx, cz, span)
+            })
+            .unwrap_or((0.0, 0.0, 1.5));
+        let step = 0.25_f32;
+        let count = (half_span / step).ceil() as i32;
+        let ext = count as f32 * step;
+        for i in -count..=count {
+            let off = i as f32 * step;
+            let is_axis = i == 0;
+            let is_major = i % 2 == 0;
+            let col = if is_studio {
+                if is_axis {
+                    [0.52, 0.60, 0.70, 0.75]
+                } else if is_major {
+                    [0.68, 0.73, 0.80, 0.55]
+                } else {
+                    [0.78, 0.82, 0.87, 0.38]
+                }
+            } else if is_axis {
+                [0.34, 0.66, 0.88, 0.85]
+            } else if is_major {
+                [0.26, 0.35, 0.48, 0.68]
+            } else {
+                [0.18, 0.24, 0.33, 0.45]
+            };
+            scene.add_line(Vec3::new(gx + off, 0.0, gz - ext), Vec3::new(gx + off, 0.0, gz + ext), col);
+            scene.add_line(Vec3::new(gx - ext, 0.0, gz + off), Vec3::new(gx + ext, 0.0, gz + off), col);
+        }
+    } else if !is_studio {
         for i in -2..=12 {
             let v = i as f32 * 0.5;
             let col = if i == 0 {
@@ -488,15 +535,93 @@ pub fn build_gl_scene_ex(
         } else {
             ([0.24, 0.29, 0.37, 1.0], MatProps::plaster(), [0.38, 0.46, 0.58, 0.85])
         };
+        let is_half = wall_display_mode == WallDisplayMode::HalfHeight;
         for w in &design.walls {
             let len = wall_length(w);
+            let eff_h = if is_half { w.height * 0.5 } else { w.height };
             let ang = -(w.y2 - w.y1).atan2(w.x2 - w.x1);
-            let xf = Mat4::from_translation(Vec3::new((w.x1 + w.x2) * 0.5 * S, w.height * 0.5 * S, (w.y1 + w.y2) * 0.5 * S)) * Mat4::from_rotation_y(ang);
-            scene.add_box_ex(xf, Vec3::new(len * S, w.height * S, w.thickness * S), wall_col, wall_edge, wall_mat, draw_fill, base_edges);
+            let is_wall_sel = !hide_selection_for_render && matches!(selection, Selection::Wall(s) if s == &w.id);
+            let is_wall_hov = !hide_selection_for_render && matches!(hovered, Selection::Wall(h) if h == &w.id);
+            let wall_hl = if is_wall_sel {
+                Some([0.22, 0.74, 0.97, 1.0])
+            } else if is_wall_hov {
+                Some([0.45, 0.85, 1.0, 0.85])
+            } else {
+                None
+            };
+            let eff_edge = wall_hl.unwrap_or(wall_edge);
+            let draw_wall_edges = base_edges || wall_hl.is_some();
+
+            if is_half {
+                let cap_h_mm = (eff_h * 0.04).clamp(6.0, 14.0).min(eff_h * 0.25);
+                let body_h_mm = (eff_h - cap_h_mm).max(1.0);
+                let body_xf = Mat4::from_translation(Vec3::new(
+                    (w.x1 + w.x2) * 0.5 * S,
+                    body_h_mm * 0.5 * S,
+                    (w.y1 + w.y2) * 0.5 * S,
+                )) * Mat4::from_rotation_y(ang);
+                scene.add_box_ex(
+                    body_xf,
+                    Vec3::new(len * S, body_h_mm * S, w.thickness * S),
+                    wall_col,
+                    eff_edge,
+                    wall_mat,
+                    draw_fill,
+                    draw_wall_edges,
+                );
+                let cap_xf = Mat4::from_translation(Vec3::new(
+                    (w.x1 + w.x2) * 0.5 * S,
+                    (eff_h - cap_h_mm * 0.5) * S,
+                    (w.y1 + w.y2) * 0.5 * S,
+                )) * Mat4::from_rotation_y(ang);
+                let (cap_col, cap_edge, cap_draw_edges) = if is_studio {
+                    ([0.68, 0.72, 0.78, 1.0], wall_hl.unwrap_or([0.52, 0.57, 0.65, 1.0]), wall_hl.is_some())
+                } else {
+                    ([0.36, 0.43, 0.54, 1.0], wall_hl.unwrap_or([0.54, 0.64, 0.78, 0.92]), true)
+                };
+                scene.add_box_ex(
+                    cap_xf,
+                    Vec3::new(len * S, cap_h_mm * S, w.thickness * S),
+                    cap_col,
+                    cap_edge,
+                    MatProps::plaster().with_seam(if is_studio { 0.25 } else { 0.0 }),
+                    draw_fill,
+                    cap_draw_edges,
+                );
+            } else {
+                let xf = Mat4::from_translation(Vec3::new(
+                    (w.x1 + w.x2) * 0.5 * S,
+                    eff_h * 0.5 * S,
+                    (w.y1 + w.y2) * 0.5 * S,
+                )) * Mat4::from_rotation_y(ang);
+                scene.add_box_ex(
+                    xf,
+                    Vec3::new(len * S, eff_h * S, w.thickness * S),
+                    wall_col,
+                    eff_edge,
+                    wall_mat,
+                    draw_fill,
+                    draw_wall_edges,
+                );
+            }
+
+            if let Some(hc) = wall_hl {
+                let outline_xf = Mat4::from_translation(Vec3::new(
+                    (w.x1 + w.x2) * 0.5 * S,
+                    eff_h * 0.5 * S,
+                    (w.y1 + w.y2) * 0.5 * S,
+                )) * Mat4::from_rotation_y(ang);
+                scene.add_box_outline(
+                    outline_xf,
+                    Vec3::new(len * S + 0.014, eff_h * S + 0.014, w.thickness * S + 0.014),
+                    hc,
+                );
+            }
         }
     }
 
-    // Structural Columns & Beams (selectable & draggable in 3D, with amber/cyan selection outline)
+    // Structural Columns & Beams (hidden in single-module isolation mode)
+    if !is_isolated {
     for cs in &design.structures {
         let is_sel = !hide_selection_for_render && matches!(selection, Selection::Structure(s) if s == &cs.id);
         let is_hov = !hide_selection_for_render && matches!(hovered, Selection::Structure(h) if h == &cs.id);
@@ -548,12 +673,31 @@ pub fn build_gl_scene_ex(
             );
         }
     }
+    }
 
     // Wall Fixtures: Window (4-sided PVC frame + translucent glass), Door, Gas Pipe/Valve, Water, Outlet, Combi
-    if show_fixtures {
+    if show_fixtures && !is_isolated {
+        let is_half_walls = wall_display_mode == WallDisplayMode::HalfHeight;
         for fx in &design.fixtures {
             let Some(w) = design.walls.iter().find(|x| x.id == fx.wall_id) else { continue };
+            let wall_cap_mm = if is_half_walls { w.height * 0.5 } else { w.height };
+            if is_half_walls && fx.elevation_mm >= wall_cap_mm {
+                continue;
+            }
             let fb = wall_fixture_world_box(fx, w, rcx, rcz);
+            let eff_fx_h_mm = if is_half_walls {
+                (fx.elevation_mm + fx.height_mm).min(wall_cap_mm) - fx.elevation_mm
+            } else {
+                fx.height_mm
+            };
+            if is_half_walls && eff_fx_h_mm < 40.0 {
+                continue;
+            }
+            let eff_cy_mm = if is_half_walls {
+                fx.elevation_mm + eff_fx_h_mm * 0.5
+            } else {
+                fb.center[1]
+            };
             let is_sel = !hide_selection_for_render && matches!(selection, Selection::Fixture(s) if s == &fx.id);
             let is_hov = !hide_selection_for_render && matches!(hovered, Selection::Fixture(h) if h == &fx.id);
             let hl_edge = if is_sel {
@@ -566,34 +710,38 @@ pub fn build_gl_scene_ex(
             let edge = hl_edge.unwrap_or(def_edge);
             let draw_fx_edges = base_edges || hl_edge.is_some();
             let rot = fb.rotation_y_deg.to_radians();
-            let xf = Mat4::from_translation(Vec3::new(fb.center[0] * S, fb.center[1] * S, fb.center[2] * S)) * Mat4::from_rotation_y(rot);
+            let xf = Mat4::from_translation(Vec3::new(fb.center[0] * S, eff_cy_mm * S, fb.center[2] * S)) * Mat4::from_rotation_y(rot);
 
             match fx.kind {
                 WallFixtureKind::Window => {
                     let fw = fx.width_mm * S;
-                    let fh = fx.height_mm * S;
+                    let fh = eff_fx_h_mm * S;
                     let fd = fb.size[2] * S;
-                    let rail = 0.055_f32;
+                    let rail = 0.055_f32.min(fh * 0.35);
                     let frame_col = [0.94, 0.95, 0.97, 1.0];
                     // Glass pane (transparent pass)
                     let glass_col = if is_studio { [0.68, 0.84, 0.96, 0.34] } else { [0.22, 0.74, 0.97, 0.36] };
-                    scene.add_box_ex(xf, Vec3::new((fw - rail * 1.2).max(0.05), (fh - rail * 1.2).max(0.05), 0.018), glass_col, edge, MatProps::glass(), draw_fill, is_wire);
+                    scene.add_box_ex(xf, Vec3::new((fw - rail * 1.2).max(0.05), (fh - rail * 1.2).max(0.04), 0.018), glass_col, edge, MatProps::glass(), draw_fill, is_wire);
                     // 4-sided PVC frame + center mullion
                     scene.add_box_ex(xf * Mat4::from_translation(Vec3::new(0.0, (fh - rail) * 0.5, 0.0)), Vec3::new(fw, rail, fd + 0.012), frame_col, edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
                     scene.add_box_ex(xf * Mat4::from_translation(Vec3::new(0.0, -(fh - rail) * 0.5, 0.0)), Vec3::new(fw, rail, fd + 0.016), frame_col, edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
                     scene.add_box_ex(xf * Mat4::from_translation(Vec3::new(-(fw - rail) * 0.5, 0.0, 0.0)), Vec3::new(rail, fh, fd + 0.012), frame_col, edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
                     scene.add_box_ex(xf * Mat4::from_translation(Vec3::new((fw - rail) * 0.5, 0.0, 0.0)), Vec3::new(rail, fh, fd + 0.012), frame_col, edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
-                    scene.add_box_ex(xf, Vec3::new(0.044, fh - rail, fd + 0.008), frame_col, edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
+                    scene.add_box_ex(xf, Vec3::new(0.044, (fh - rail).max(0.04), fd + 0.008), frame_col, edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
                 }
                 WallFixtureKind::Door => {
-                    scene.add_box_ex(xf, Vec3::new(fx.width_mm * S, fx.height_mm * S, fb.size[2] * S), [0.54, 0.34, 0.18, 1.0], edge, MatProps::grain_wood(), draw_fill, draw_fx_edges);
-                    // Simple metallic door handle
-                    let hxf = xf * Mat4::from_translation(Vec3::new(fx.width_mm * 0.36 * S, -0.05, fb.size[2] * 0.5 * S + 0.025));
-                    scene.add_box_ex(hxf, Vec3::new(0.12, 0.022, 0.04), [0.85, 0.87, 0.90, 1.0], edge, MatProps::metal(), draw_fill, draw_fx_edges);
+                    scene.add_box_ex(xf, Vec3::new(fx.width_mm * S, eff_fx_h_mm * S, fb.size[2] * S), [0.54, 0.34, 0.18, 1.0], edge, MatProps::grain_wood(), draw_fill, draw_fx_edges);
+                    // Simple metallic door handle (if within clipped door height)
+                    let handle_y_mm = fx.elevation_mm + 1000.0;
+                    if handle_y_mm <= fx.elevation_mm + eff_fx_h_mm - 50.0 {
+                        let hxf = xf * Mat4::from_translation(Vec3::new(fx.width_mm * 0.36 * S, (handle_y_mm - eff_cy_mm) * S, fb.size[2] * 0.5 * S + 0.025));
+                        scene.add_box_ex(hxf, Vec3::new(0.12, 0.022, 0.04), [0.85, 0.87, 0.90, 1.0], edge, MatProps::metal(), draw_fill, draw_fx_edges);
+                    }
                 }
                 WallFixtureKind::GasPipeValve => {
-                    let pipe_h = (design.height - fx.elevation_mm).max(300.0) * S;
-                    let pipe_xf = Mat4::from_translation(Vec3::new(fb.center[0] * S, (fx.elevation_mm + (design.height - fx.elevation_mm) * 0.5) * S, fb.center[2] * S)) * Mat4::from_rotation_y(rot);
+                    let top_mm = if is_half_walls { wall_cap_mm } else { design.height };
+                    let pipe_h = (top_mm - fx.elevation_mm).max(60.0) * S;
+                    let pipe_xf = Mat4::from_translation(Vec3::new(fb.center[0] * S, (fx.elevation_mm + (top_mm - fx.elevation_mm) * 0.5) * S, fb.center[2] * S)) * Mat4::from_rotation_y(rot);
                     scene.add_box_ex(pipe_xf, Vec3::new(0.036, pipe_h, 0.036), [0.98, 0.80, 0.08, 1.0], edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
                     scene.add_box_ex(xf, Vec3::new(0.11, 0.14, 0.10), [0.98, 0.80, 0.08, 1.0], edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
                     let lever_xf = xf * Mat4::from_translation(Vec3::new(0.05, 0.03, 0.055));
@@ -613,18 +761,20 @@ pub fn build_gl_scene_ex(
                     scene.add_box_ex(inner_xf, Vec3::new(0.06, 0.06, 0.01), [0.18, 0.22, 0.28, 1.0], edge, MatProps::glossy_dark(), draw_fill, draw_fx_edges);
                 }
                 WallFixtureKind::CombiBoiler => {
-                    scene.add_box_ex(xf, Vec3::new(fx.width_mm * S, fx.height_mm * S, fx.depth_mm * S), [0.93, 0.95, 0.97, 1.0], edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
-                    let disp = xf * Mat4::from_translation(Vec3::new(0.0, -fx.height_mm * 0.28 * S, fx.depth_mm * 0.5 * S + 0.008));
+                    scene.add_box_ex(xf, Vec3::new(fx.width_mm * S, eff_fx_h_mm * S, fx.depth_mm * S), [0.93, 0.95, 0.97, 1.0], edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
+                    let disp = xf * Mat4::from_translation(Vec3::new(0.0, -eff_fx_h_mm * 0.28 * S, fx.depth_mm * 0.5 * S + 0.008));
                     scene.add_box_ex(disp, Vec3::new(0.18, 0.08, 0.01), [0.12, 0.16, 0.22, 1.0], edge, MatProps::glossy_dark(), draw_fill, draw_fx_edges);
-                    let flue = xf * Mat4::from_translation(Vec3::new(0.0, fx.height_mm * 0.5 * S + 0.24, 0.0));
-                    scene.add_box_ex(flue, Vec3::new(0.09, 0.48, 0.09), [0.82, 0.85, 0.89, 1.0], edge, MatProps::metal(), draw_fill, draw_fx_edges);
-                    let gp = xf * Mat4::from_translation(Vec3::new(-0.10, -fx.height_mm * 0.5 * S - 0.18, 0.0));
+                    if !is_half_walls {
+                        let flue = xf * Mat4::from_translation(Vec3::new(0.0, eff_fx_h_mm * 0.5 * S + 0.24, 0.0));
+                        scene.add_box_ex(flue, Vec3::new(0.09, 0.48, 0.09), [0.82, 0.85, 0.89, 1.0], edge, MatProps::metal(), draw_fill, draw_fx_edges);
+                    }
+                    let gp = xf * Mat4::from_translation(Vec3::new(-0.10, -eff_fx_h_mm * 0.5 * S - 0.18, 0.0));
                     scene.add_box_ex(gp, Vec3::new(0.03, 0.36, 0.03), [0.98, 0.80, 0.08, 1.0], edge, MatProps::lacquer(), draw_fill, draw_fx_edges);
                 }
             }
 
             if let Some(hc) = hl_edge {
-                scene.add_box_outline(xf, Vec3::new(fb.size[0] * S + 0.012, fb.size[1] * S + 0.012, fb.size[2] * S + 0.012), hc);
+                scene.add_box_outline(xf, Vec3::new(fb.size[0] * S + 0.012, eff_fx_h_mm * S + 0.012, fb.size[2] * S + 0.012), hc);
             }
         }
     }
@@ -632,6 +782,11 @@ pub fn build_gl_scene_ex(
     // Parametric Cabinets + Animation + Shaker Trim + Appliances
     let open_r = door_open_pct / 100.0;
     for (i, cab) in design.cabinets.iter().enumerate() {
+        if let Some(iso_id) = isolate_cab_id {
+            if cab.id != iso_id {
+                continue;
+            }
+        }
         let (_p, _h, boxes, _n) = generate_cabinet_parts(cab, mats, hw, i, Some(design));
         let is_cutlist_hl = !hide_selection_for_render && highlight_module_id == Some(cab.id.as_str());
         let is_primary = !hide_selection_for_render && matches!(selection, Selection::Cabinet(s) if s == &cab.id);
@@ -1579,11 +1734,34 @@ pub fn build_gl_scene_ex(
     }
 
     // Auto Trim (countertop, backsplash, stepped crown, light rail, continuous plinth) + sink/faucet & hob/burners
-    let trim = generate_auto_trim(design);
+    let trim_boxes = if let Some(iso_id) = isolate_cab_id {
+        if let Some(iso_cab) = design.cabinets.iter().find(|c| c.id == iso_id) {
+            let mut iso_design = RoomDesign {
+                width: design.width,
+                depth: design.depth,
+                height: design.height,
+                walls: design.walls.clone(),
+                auto_trim: design.auto_trim.clone(),
+                cabinets: vec![iso_cab.clone()],
+                ..RoomDesign::default()
+            };
+            iso_design.collision_enabled = design.collision_enabled;
+            generate_auto_trim(&iso_design).boxes
+        } else {
+            Vec::new()
+        }
+    } else {
+        generate_auto_trim(design).boxes
+    };
     let nearest_trim_front = |tx: f32, tz: f32, is_crown: bool| -> Option<([f32; 4], MatProps)> {
         let mut best_d = f32::INFINITY;
         let mut best_id: Option<&str> = None;
         for c in &design.cabinets {
+            if let Some(iso_id) = isolate_cab_id {
+                if c.id != iso_id {
+                    continue;
+                }
+            }
             let matched = if is_crown {
                 c.crown_mode == TrimJoinMode::JoinedRun
             } else {
@@ -1600,8 +1778,11 @@ pub fn build_gl_scene_ex(
         }
         best_id.map(|id| (mat_color(mats, &design.material_snapshots, id), mat_props_for(mats, id)))
     };
-    for tb in trim.boxes {
+    for tb in trim_boxes {
         if !show_countertop && (tb.kind == 0 || tb.kind == 1) {
+            continue;
+        }
+        if is_isolated && tb.kind == 1 {
             continue;
         }
         if !tb.poly.is_empty() {
@@ -1857,7 +2038,8 @@ pub fn build_gl_scene_ex(
         }
     }
 
-    // Custom Solids + 4 legs for Tables
+    // Custom Solids + 4 legs for Tables (hidden in isolation mode)
+    if !is_isolated {
     for sol in &design.solids {
         let sm = build_filleted_polygon(&sol.profile, sol.fillet_radius, 4);
         let pts: Vec<(f32, f32)> = sm.iter().map(|p| (p.x * S, p.y * S)).collect();
@@ -1892,8 +2074,10 @@ pub fn build_gl_scene_ex(
             scene.add_prism_xy_ex(xf, &pts, sol.thickness * S, col, s_edge, mprop, draw_fill, base_edges);
         }
     }
+    }
 
     // Auto-Kitchen / Auto-Wardrobe Generator Ghost Preview in 3D (translucent cyan holograms)
+    if !is_isolated {
     if let Some(ghosts) = ghost_cabinets {
         let gcol = [0.16, 0.78, 0.96, 0.32];
         let gedge = [0.22, 0.88, 0.98, 0.95];
@@ -1929,6 +2113,7 @@ pub fn build_gl_scene_ex(
                 );
             }
         }
+    }
     }
 
     scene

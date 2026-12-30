@@ -1,4 +1,4 @@
-use super::app_state::{AppState, Selection};
+use super::app_state::{AppState, Selection, WallDisplayMode};
 use super::viewport3d::{render_cabinet_subpart_context_menu, snap_structure_xz};
 use crate::core::cabinet_engine::create_cabinet_from_preset;
 use crate::core::i18n::{is_en, tr};
@@ -34,6 +34,7 @@ pub struct WallVertexDragState {
 pub struct Plan2DState {
     pub zoom: f32,
     pub pan: Vec2,
+    pub last_canvas_size: Vec2,
     pub wall_start: Option<(f32, f32)>,
     pub ruler_start: Option<(f32, f32)>,
     pub ruler_end: Option<(f32, f32)>,
@@ -76,6 +77,18 @@ impl Plan2DState {
             ((canvas_size.x - rw) * 0.5).max(20.0),
             ((canvas_size.y - rh) * 0.5).max(20.0),
         );
+    }
+
+    /// Shifts `pan` by half the canvas size delta when the 2D pane is resized so the world center
+    /// stays locked smoothly without jumping or resetting zoom.
+    pub fn on_canvas_resize(&mut self, canvas_size: Vec2) {
+        if self.last_canvas_size.x > 10.0 && self.last_canvas_size.y > 10.0 {
+            let delta = canvas_size - self.last_canvas_size;
+            if delta.length() > 0.5 {
+                self.pan += delta * 0.5;
+            }
+        }
+        self.last_canvas_size = canvas_size;
     }
 }
 
@@ -663,11 +676,13 @@ fn collect_wall_vertices(walls: &[RoomWall]) -> Vec<(Point2D, Vec<(String, bool)
 }
 
 /// Draws all room walls as solid quads plus crisp miter joins at every wall intersection.
+/// When `selected_wall_id` matches a wall, highlights it cleanly in crisp selection blue.
 fn draw_walls_with_miters(
     painter: &egui::Painter,
     design: &RoomDesign,
     corners: &[WallCorner],
     zoom: f32,
+    selected_wall_id: Option<&str>,
     to_scr: &impl Fn(f32, f32) -> Pos2,
     pal: &Cad2DPalette,
 ) {
@@ -757,6 +772,33 @@ fn draw_walls_with_miters(
             fill_polygon_2d(painter, &in_wedge, pal.wall_plan);
         }
     }
+
+    // Crisp blue selection highlight drawn on top of wall & miters
+    if let Some(sel_id) = selected_wall_id {
+        if let Some(w) = design.walls.iter().find(|wl| wl.id == sel_id) {
+            let info = wall_geom_info(w, rcx, rcz);
+            let half_t = (w.thickness * 0.5).max(min_half_w);
+            let quad = vec![
+                to_scr(w.x1 + info.nx * half_t, w.y1 + info.ny * half_t),
+                to_scr(w.x2 + info.nx * half_t, w.y2 + info.ny * half_t),
+                to_scr(w.x2 - info.nx * half_t, w.y2 - info.ny * half_t),
+                to_scr(w.x1 - info.nx * half_t, w.y1 - info.ny * half_t),
+            ];
+            let (sel_fill, sel_stroke) = if pal.dark {
+                (
+                    Color32::from_rgba_unmultiplied(56, 152, 255, 165),
+                    Color32::from_rgb(102, 194, 255),
+                )
+            } else {
+                (
+                    Color32::from_rgba_unmultiplied(0, 103, 192, 185),
+                    Color32::from_rgb(0, 120, 215),
+                )
+            };
+            fill_polygon_2d(painter, &quad, sel_fill);
+            painter.add(egui::Shape::closed_line(quad, Stroke::new(2.4_f32, sel_stroke)));
+        }
+    }
 }
 
 /// Returns world-space polygon for a cabinet (exact 5-point diagonal or 6-point arbitrary-angle
@@ -816,7 +858,7 @@ pub fn render_plan_2d(
     st: &mut AppState,
     invert_zoom: bool,
     now: f64,
-    _avail: Vec2,
+    avail: Vec2,
 ) {
     p2.ensure_init();
     let pal = Cad2DPalette::from_dark(ui.visuals().dark_mode);
@@ -870,7 +912,9 @@ pub fn render_plan_2d(
     });
 
     let rem = ui.available_size();
-    let canvas_size = Vec2::new(rem.x.max(200.0), (rem.y - 2.0).max(160.0));
+    let max_w = if avail.x > 10.0 { avail.x } else { rem.x };
+    let canvas_size = Vec2::new(rem.x.min(max_w).max(80.0), (rem.y - 2.0).max(60.0));
+    p2.on_canvas_resize(canvas_size);
     if fit_requested {
         if let Some(p) = st.active_project() {
             p2.fit_room(&p.design, canvas_size);
@@ -1061,6 +1105,33 @@ pub fn render_plan_2d(
                 return Selection::Cabinet(c.id.clone());
             }
         }
+        // Empty wall hit-test (only when no fixture, structure, cabinet, or wall vertex is hit)
+        let verts = collect_wall_vertices(&design.walls);
+        let on_vertex = verts
+            .iter()
+            .any(|(vpt, _)| to_scr(vpt.x, vpt.y).distance(pos) <= 10.0);
+        if !on_vertex {
+            let mut best_wall: Option<(String, f32)> = None;
+            let min_half_w = 8.0 / zoom.max(0.01);
+            for w in &design.walls {
+                let info = wall_geom_info(w, rcx, rcz);
+                if info.length < 1.0 {
+                    continue;
+                }
+                let proj = (wx - w.x1) * info.tx + (wz - w.y1) * info.ty;
+                if proj < -15.0 || proj > info.length + 15.0 {
+                    continue;
+                }
+                let perp = ((wx - w.x1) * info.nx + (wz - w.y1) * info.ny).abs();
+                let hit_half = (w.thickness * 0.5).max(min_half_w) + 12.0;
+                if perp <= hit_half && best_wall.as_ref().map(|(_, d)| perp < *d).unwrap_or(true) {
+                    best_wall = Some((w.id.clone(), perp));
+                }
+            }
+            if let Some((wid, _)) = best_wall {
+                return Selection::Wall(wid);
+            }
+        }
         Selection::None
     };
 
@@ -1093,6 +1164,9 @@ pub fn render_plan_2d(
                         }
                         Selection::Structure(id) => {
                             st.select_structure(id);
+                        }
+                        Selection::Wall(id) => {
+                            st.select_wall(id);
                         }
                         Selection::None => {
                             if !multi_mod {
@@ -1250,6 +1324,13 @@ pub fn render_plan_2d(
                         p2.ctx_pos = up;
                         p2.ctx_open = true;
                     }
+                    Selection::Wall(id) => {
+                        st.select_wall(id.clone());
+                        p2.ctx_target = Selection::Wall(id);
+                        p2.ctx_multi_count = 0;
+                        p2.ctx_pos = up;
+                        p2.ctx_open = true;
+                    }
                     Selection::None => {
                         if st.selected_cabinet_count() > 1 {
                             p2.ctx_target = Selection::None;
@@ -1366,7 +1447,7 @@ pub fn render_plan_2d(
                         p2.dragging_struct = Some((id, cs.x - wx, cs.z - wz));
                     }
                 }
-                Selection::None => {
+                Selection::Wall(_) | Selection::None => {
                     // Check interactive wall vertex handles before starting Marquee Box Selection
                     let hit_vertex = st.active_project().and_then(|p| {
                         let verts = collect_wall_vertices(&p.design.walls);
@@ -1782,7 +1863,7 @@ pub fn render_plan_2d(
         };
 
         // 1. Draw wall segments with crisp diagonal/angled miter joins at wall intersections
-        draw_walls_with_miters(&painter, d, &corners, zoom, &to_scr, &pal);
+        draw_walls_with_miters(&painter, d, &corners, zoom, st.selected_wall_id(), &to_scr, &pal);
 
         // Subtle interactive wall corner / endpoint handles in Select mode (`plan_tool == 0`)
         if st.plan_tool == 0 {
@@ -3080,6 +3161,8 @@ pub fn render_plan_2d(
             (330.0_f32, 460.0_f32.min(max_popup_h))
         } else if matches!(p2.ctx_target, Selection::Structure(_)) {
             (230.0_f32, 205.0_f32.min(max_popup_h))
+        } else if matches!(p2.ctx_target, Selection::Wall(_)) {
+            (225.0_f32, 185.0_f32.min(max_popup_h))
         } else {
             (215.0_f32, 130.0_f32.min(max_popup_h))
         };
@@ -3258,6 +3341,54 @@ pub fn render_plan_2d(
                                                     st.save_active_project();
                                                     st.notify(tr("Kolon/Kiriş silindi.", "Column/Beam deleted."), now);
                                                     p2.ctx_open = false;
+                                                }
+                                                if ui.small_button(tr("Kapat", "Close")).clicked() {
+                                                    p2.ctx_open = false;
+                                                }
+                                            } else {
+                                                p2.ctx_open = false;
+                                            }
+                                        }
+                                        Selection::Wall(id) => {
+                                            ui.set_min_width(205.0);
+                                            let w_info = st.active_project().and_then(|p| {
+                                                let w_count = p.design.walls.len();
+                                                p.design.walls.iter().enumerate().find(|(_, w)| w.id == id).map(|(idx, w)| {
+                                                    (idx, w.id.to_uppercase(), wall_length(w), w.height, w_count)
+                                                })
+                                            });
+                                            if let Some((w_idx, w_tag, w_len, w_h, w_count)) = w_info {
+                                                ui.strong(if is_en() {
+                                                    format!("Wall: {} ({:.0}×{:.0} mm)", w_tag, w_len, w_h)
+                                                } else {
+                                                    format!("Duvar: {} ({:.0}×{:.0} mm)", w_tag, w_len, w_h)
+                                                });
+                                                ui.separator();
+                                                if ui.button(tr("2D Cepheyi Aç", "Open 2D Elevation")).clicked() {
+                                                    st.view_mode = 3;
+                                                    st.elev_wall_idx = w_idx;
+                                                    p2.ctx_open = false;
+                                                }
+                                                let next_mode = if st.wall_display_mode == WallDisplayMode::HalfHeight {
+                                                    WallDisplayMode::Full
+                                                } else {
+                                                    WallDisplayMode::HalfHeight
+                                                };
+                                                let mode_lbl = if st.wall_display_mode == WallDisplayMode::HalfHeight {
+                                                    tr("3D: Tam Duvar", "3D: Full Walls")
+                                                } else {
+                                                    tr("3D: Yarım Duvar (½)", "3D: Half Walls (½)")
+                                                };
+                                                if ui.button(mode_lbl).clicked() {
+                                                    st.set_wall_display_mode(next_mode);
+                                                    p2.ctx_open = false;
+                                                }
+                                                if w_count > 1 {
+                                                    ui.separator();
+                                                    if ui.button(tr("Duvarı Sil", "Delete Wall")).clicked() {
+                                                        st.delete_selected_items(now);
+                                                        p2.ctx_open = false;
+                                                    }
                                                 }
                                                 if ui.small_button(tr("Kapat", "Close")).clicked() {
                                                     p2.ctx_open = false;
@@ -4719,6 +4850,9 @@ pub fn render_elevation_2d(ui: &mut egui::Ui, st: &mut AppState, avail: Vec2) {
             Selection::Structure(id) => {
                 st.select_structure(id);
             }
+            Selection::Wall(id) => {
+                st.select_wall(id);
+            }
             Selection::None => {
                 if !multi_mod {
                     st.clear_selection();
@@ -5821,6 +5955,49 @@ mod tests {
             assert!(
                 point_in_polygon_2d(Point2D { x: lx, y: lz }, &fp),
                 "label ({lx}, {lz}) must sit strictly inside diagonal {ang}° pentagon"
+            );
+        }
+    }
+
+    #[test]
+    fn canvas_resize_preserves_world_center_without_resetting_zoom() {
+        let mut p2 = Plan2DState::default();
+        p2.zoom = 0.23;
+        p2.pan = Vec2::new(115.0, -42.0);
+
+        // First call initializes last_canvas_size without shifting pan or zoom
+        let init_sz = Vec2::new(800.0, 360.0);
+        p2.on_canvas_resize(init_sz);
+        assert_eq!(p2.last_canvas_size, init_sz);
+        assert!((p2.zoom - 0.23).abs() < 1e-6);
+        assert!((p2.pan.x - 115.0).abs() < 1e-6);
+        assert!((p2.pan.y - (-42.0)).abs() < 1e-6);
+
+        let world_center = |st: &Plan2DState, sz: Vec2| -> Vec2 {
+            (sz * 0.5 - st.pan) / st.zoom
+        };
+        let orig_center = world_center(&p2, init_sz);
+
+        // Simulate user dragging 2D splitter taller, then resizing window wider, then smaller
+        for new_sz in [
+            Vec2::new(800.0, 580.0),
+            Vec2::new(1140.0, 580.0),
+            Vec2::new(640.0, 210.0),
+            Vec2::new(920.0, 440.0),
+        ] {
+            p2.on_canvas_resize(new_sz);
+            assert!(
+                (p2.zoom - 0.23).abs() < 1e-6,
+                "zoom must never reset on canvas resize (got {})",
+                p2.zoom
+            );
+            let cur_center = world_center(&p2, new_sz);
+            assert!(
+                (cur_center - orig_center).length() < 1e-3,
+                "world center drifted on resize to {:?}: orig={:?}, cur={:?}",
+                new_sz,
+                orig_center,
+                cur_center
             );
         }
     }

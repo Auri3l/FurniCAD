@@ -31,6 +31,7 @@ pub enum Selection {
     Cabinet(String),
     Fixture(String),
     Structure(String),
+    Wall(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +56,27 @@ impl RenderMode3D {
             Self::ShadedEdges => tr("CAD", "CAD"),
             Self::Solid => tr("Tam 3D", "Full 3D"),
             Self::StudioRender => tr("Stüdyo Render", "Studio Render"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WallDisplayMode {
+    #[default]
+    Full,
+    HalfHeight,
+    Hidden,
+}
+
+#[allow(dead_code)]
+impl WallDisplayMode {
+    pub const ALL: [WallDisplayMode; 3] = [Self::Full, Self::HalfHeight, Self::Hidden];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Full => tr("Tam Duvar", "Full Walls"),
+            Self::HalfHeight => tr("Yarım Duvar (½)", "Half Walls (½)"),
+            Self::Hidden => tr("Duvar Yok", "No Walls"),
         }
     }
 }
@@ -171,6 +193,12 @@ pub struct AppState {
     pub xray_doors: bool,
     pub show_3d_gizmo: bool,
     pub show_walls: bool,
+    #[allow(dead_code)]
+    pub wall_display_mode: WallDisplayMode,
+    #[allow(dead_code)]
+    pub plan_split_ratio: f32,
+    #[allow(dead_code)]
+    pub isolate_selected_module: bool,
     pub show_fixtures: bool,
     pub show_countertop: bool,
     pub snap_enabled: bool,
@@ -248,6 +276,9 @@ impl AppState {
             xray_doors: false,
             show_3d_gizmo: true,
             show_walls: true,
+            wall_display_mode: WallDisplayMode::Full,
+            plan_split_ratio: 0.42,
+            isolate_selected_module: false,
             show_fixtures: true,
             show_countertop: true,
             snap_enabled: true,
@@ -637,6 +668,14 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
+    pub fn selected_wall_id(&self) -> Option<&str> {
+        match &self.selection {
+            Selection::Wall(id) => Some(id.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn is_cabinet_selected(&self, id: &str) -> bool {
         self.selected_cabinets.iter().any(|x| x == id)
             || matches!(&self.selection, Selection::Cabinet(s) if s == id)
@@ -646,9 +685,16 @@ impl AppState {
         self.selected_cabinets.len()
     }
 
+    #[allow(dead_code)]
+    pub fn set_wall_display_mode(&mut self, mode: WallDisplayMode) {
+        self.wall_display_mode = mode;
+        self.show_walls = mode != WallDisplayMode::Hidden;
+    }
+
     pub fn clear_selection(&mut self) {
         self.selected_cabinets.clear();
         self.selection = Selection::None;
+        self.isolate_selected_module = false;
     }
 
     pub fn select_single_cabinet(&mut self, id: String) {
@@ -710,12 +756,21 @@ impl AppState {
 
     pub fn select_fixture(&mut self, id: String) {
         self.selected_cabinets.clear();
+        self.isolate_selected_module = false;
         self.selection = Selection::Fixture(id);
     }
 
     pub fn select_structure(&mut self, id: String) {
         self.selected_cabinets.clear();
+        self.isolate_selected_module = false;
         self.selection = Selection::Structure(id);
+    }
+
+    #[allow(dead_code)]
+    pub fn select_wall(&mut self, id: String) {
+        self.selected_cabinets.clear();
+        self.isolate_selected_module = false;
+        self.selection = Selection::Wall(id);
     }
 
     pub fn delete_selected_items(&mut self, now: f64) {
@@ -755,6 +810,90 @@ impl AppState {
             self.clear_selection();
             self.save_active_project();
             self.notify(tr("Kolon/Kiriş silindi.", "Column/beam deleted."), now);
+        } else if let Selection::Wall(wid) = self.selection.clone() {
+            let can_delete = self
+                .active_project()
+                .map(|p| p.design.walls.len() > 1)
+                .unwrap_or(false);
+            if can_delete {
+                self.push_undo_named(tr("Duvar Silindi", "Deleted Wall"));
+                if let Some(p) = self.active_project_mut() {
+                    p.design.walls.retain(|w| w.id != wid);
+                    p.design.fixtures.retain(|f| f.wall_id != wid);
+                }
+                self.clear_selection();
+                self.save_active_project();
+                self.notify(tr("Duvar silindi.", "Wall deleted."), now);
+            } else {
+                self.notify(
+                    tr(
+                        "Odadaki son duvar silinemez.",
+                        "Cannot delete the last wall in the room.",
+                    ),
+                    now,
+                );
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::i18n::{AppLang, LangGuard};
+
+    #[test]
+    fn test_wall_display_mode_and_isolate_selection_sync() {
+        let db_path = std::env::temp_dir().join(format!(
+            "furnicad_app_state_v52_{}.sqlite",
+            gen_id("st")
+        ));
+        let db = AppDatabase::open(&db_path.to_string_lossy()).expect("open temp db");
+        let mut state = AppState::new(db);
+
+        assert_eq!(state.wall_display_mode, WallDisplayMode::Full);
+        assert!(state.show_walls);
+        assert!((state.plan_split_ratio - 0.42).abs() < 1e-4);
+        assert!(!state.isolate_selected_module);
+        assert_eq!(WallDisplayMode::ALL.len(), 3);
+
+        {
+            let _lg = LangGuard::new(AppLang::Tr);
+            assert_eq!(WallDisplayMode::Full.label(), "Tam Duvar");
+            assert_eq!(WallDisplayMode::HalfHeight.label(), "Yarım Duvar (½)");
+            assert_eq!(WallDisplayMode::Hidden.label(), "Duvar Yok");
+        }
+        {
+            let _lg = LangGuard::new(AppLang::En);
+            assert_eq!(WallDisplayMode::Full.label(), "Full Walls");
+            assert_eq!(WallDisplayMode::HalfHeight.label(), "Half Walls (½)");
+            assert_eq!(WallDisplayMode::Hidden.label(), "No Walls");
+        }
+
+        state.set_wall_display_mode(WallDisplayMode::HalfHeight);
+        assert_eq!(state.wall_display_mode, WallDisplayMode::HalfHeight);
+        assert!(state.show_walls);
+
+        state.set_wall_display_mode(WallDisplayMode::Hidden);
+        assert_eq!(state.wall_display_mode, WallDisplayMode::Hidden);
+        assert!(!state.show_walls);
+
+        state.set_wall_display_mode(WallDisplayMode::Full);
+        assert_eq!(state.wall_display_mode, WallDisplayMode::Full);
+        assert!(state.show_walls);
+
+        state.select_single_cabinet("cab_1".to_string());
+        state.isolate_selected_module = true;
+        state.clear_selection();
+        assert!(!state.isolate_selected_module);
+        assert_eq!(state.selection, Selection::None);
+
+        state.select_wall("w1".to_string());
+        assert_eq!(state.selected_wall_id(), Some("w1"));
+        assert_eq!(state.selection, Selection::Wall("w1".to_string()));
+        state.clear_selection();
+        assert_eq!(state.selected_wall_id(), None);
+
+        let _ = std::fs::remove_file(db_path);
     }
 }

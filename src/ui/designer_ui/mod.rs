@@ -701,6 +701,7 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                             Selection::Cabinet(id) => inspector::render_cabinet_inspector(ui, &pal, st, &id, now),
                             Selection::Fixture(id) => inspector::render_fixture_inspector(ui, &pal, st, &id, now),
                             Selection::Structure(id) => inspector::render_structure_inspector(ui, &pal, st, &id, now),
+                            Selection::Wall(id) => inspector::render_wall_inspector(ui, &pal, st, &id, now),
                             Selection::None => {
                                 win_group_box(ui, &pal, tr("Hızlı Başlangıç", "Quick Start"), |ui| {
                                     ui.label(
@@ -757,19 +758,91 @@ pub fn render_designer(ui: &mut egui::Ui, vp: &mut Viewport3DState, p2: &mut Pla
                 render_viewport_3d(ui, vp, st, now, avail);
             }
             1 => {
-                let total_h = ui.available_height().max(340.0);
-                egui::TopBottomPanel::bottom("designer_plan_split")
-                    .resizable(true)
-                    .default_height((total_h * 0.44).clamp(180.0, 420.0))
-                    .height_range(150.0..=(total_h - 170.0).max(160.0))
-                    .show_inside(ui, |ui| {
-                        let avail = ui.available_size();
-                        render_plan_2d(ui, p2, st, inv_zoom, now, avail);
-                    });
-                egui::CentralPanel::default().show_inside(ui, |ui| {
-                    let avail = ui.available_size();
-                    render_viewport_3d(ui, vp, st, now, avail);
+                let full_rect = ui.available_rect_before_wrap();
+                let split_h = 6.0_f32;
+                let usable_h = (full_rect.height() - split_h).max(260.0);
+                let h_2d = (usable_h * st.plan_split_ratio.clamp(0.18, 0.78))
+                    .clamp(140.0, (usable_h - 140.0).max(150.0));
+                let h_3d = (usable_h - h_2d).max(140.0);
+                let top_rect = Rect::from_min_size(full_rect.min, Vec2::new(full_rect.width(), h_3d));
+                let split_rect = Rect::from_min_size(
+                    Pos2::new(full_rect.min.x, top_rect.max.y),
+                    Vec2::new(full_rect.width(), split_h),
+                );
+                let bot_rect = Rect::from_min_size(
+                    Pos2::new(full_rect.min.x, split_rect.max.y),
+                    Vec2::new(full_rect.width(), h_2d),
+                );
+
+                ui.scope_builder(egui::UiBuilder::new().max_rect(top_rect), |ui| {
+                    ui.set_clip_rect(top_rect);
+                    render_viewport_3d(ui, vp, st, now, top_rect.size());
                 });
+
+                let split_resp = ui.interact(
+                    split_rect,
+                    ui.id().with("plan_split_drag"),
+                    Sense::click_and_drag(),
+                );
+                if split_resp.hovered() || split_resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                }
+                if split_resp.dragged() {
+                    let dy = split_resp.drag_delta().y;
+                    if dy.abs() > 0.0 {
+                        st.plan_split_ratio = ((h_2d - dy) / usable_h).clamp(0.18, 0.78);
+                    }
+                }
+                if split_resp.double_clicked() {
+                    st.plan_split_ratio = 0.42;
+                }
+                {
+                    let painter = ui.painter();
+                    let active = split_resp.hovered() || split_resp.dragged();
+                    let bar_bg = if split_resp.dragged() {
+                        pal.accent.gamma_multiply(0.30)
+                    } else if active {
+                        pal.active_bg
+                    } else {
+                        pal.header_bar
+                    };
+                    painter.rect_filled(split_rect, 0.0_f32, bar_bg);
+                    let border_col = if active { pal.accent } else { pal.border };
+                    painter.line_segment(
+                        [
+                            Pos2::new(split_rect.left(), split_rect.top() + 0.5),
+                            Pos2::new(split_rect.right(), split_rect.top() + 0.5),
+                        ],
+                        Stroke::new(1.0_f32, border_col),
+                    );
+                    painter.line_segment(
+                        [
+                            Pos2::new(split_rect.left(), split_rect.bottom() - 0.5),
+                            Pos2::new(split_rect.right(), split_rect.bottom() - 0.5),
+                        ],
+                        Stroke::new(1.0_f32, border_col),
+                    );
+                    let cx = split_rect.center().x;
+                    let cy = split_rect.center().y;
+                    let grip_col = if active { pal.accent } else { pal.text_muted };
+                    for off in [-16.0_f32, -8.0, 0.0, 8.0, 16.0] {
+                        painter.line_segment(
+                            [Pos2::new(cx + off - 2.0, cy), Pos2::new(cx + off + 2.0, cy)],
+                            Stroke::new(1.6_f32, grip_col),
+                        );
+                    }
+                }
+                split_resp.on_hover_text(tr(
+                    "2D/3D yüksekliğini ayarlamak için sürükleyin (çift tık: varsayılan)",
+                    "Drag to resize 2D/3D split (double-click: reset)",
+                ));
+
+                ui.scope_builder(egui::UiBuilder::new().max_rect(bot_rect), |ui| {
+                    ui.set_clip_rect(bot_rect);
+                    render_plan_2d(ui, p2, st, inv_zoom, now, bot_rect.size());
+                });
+
+                ui.advance_cursor_after_rect(full_rect);
             }
             2 => {
                 let avail = ui.available_size();

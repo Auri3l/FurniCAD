@@ -19,6 +19,7 @@ use crate::core::kitchen_generator::{
     WardrobeGeneratorConfig,
 };
 use crate::core::material_resolver::{diagnose_project_materials, MaterialStatus};
+use crate::core::module_analysis::analyze_single_module;
 use crate::core::module_drawing::{
     build_module_drawing_spec, collect_roughin_points, export_all_module_drawings_html,
     export_module_drawing_dxf, export_module_drawing_svg, export_roughin_html,
@@ -54,7 +55,7 @@ const ERR_METHOD_NOT_FOUND: i64 = -32601;
 const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 
-/// Returns a localized summary of all 26 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
+/// Returns a localized summary of all 27 FurniCAD MCP tools for the GUI dialog and `--mcp-info`.
 pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
     vec![
         (
@@ -237,6 +238,13 @@ pub fn tool_catalog_summary() -> Vec<(&'static str, &'static str)> {
             tr(
                 "Dahili üretici/topluluk paketlerini (Egger, Kastamonu, Kronospan, şablonlar, Blum/Hettich) listeler veya tek tıkla SQLite'a yükler.",
                 "Lists curated built-in manufacturer & community packs (Egger, Kastamonu, Kronospan, templates, Blum/Hettich) or installs a pack into SQLite.",
+            ),
+        ),
+        (
+            "analyze_single_module",
+            tr(
+                "Tek bir modül için detaylı mühendislik analizi (m² alan, kg ağırlık, PVC bant, CNC delik/kanal, iç hacim, maliyet ve yapısal uyarılar) üretir.",
+                "Runs detailed single-module engineering analysis (board m², weight kg, PVC band meters, CNC drills/grooves, internal volume, cost, and structural warnings).",
             ),
         ),
     ]
@@ -622,6 +630,10 @@ impl McpServer {
                 self.tool_export_ar_vr_walkthrough(args)
             }
             "community_library_hub" => self.tool_community_library_hub(args),
+            "analyze_single_module" => {
+                let _lg = opt_str(args, "lang").map(|l| LangGuard::new(AppLang::from_code(l)));
+                self.tool_analyze_single_module(args)
+            }
             _ => Err(format!(
                 "{} '{}'. {}: {}",
                 tr("Bilinmeyen araç", "Unknown tool"),
@@ -2610,6 +2622,33 @@ impl McpServer {
             )),
         }
     }
+
+    fn tool_analyze_single_module(&self, args: &Value) -> Result<Value, String> {
+        let prj = self.resolve_project(opt_str(args, "project_id"))?;
+        let cab_id = req_str(args, "cabinet_id")?.trim();
+        let cab = prj
+            .design
+            .cabinets
+            .iter()
+            .find(|c| c.id == cab_id)
+            .ok_or_else(|| {
+                if is_en() {
+                    format!("Cabinet not found: '{}'", cab_id)
+                } else {
+                    format!("Dolap bulunamadı: '{}'", cab_id)
+                }
+            })?;
+        let report = analyze_single_module(
+            cab,
+            &prj.design,
+            &self.db.materials,
+            &self.db.bands,
+            &self.db.hardware,
+            &self.db.settings,
+        );
+        serde_json::to_value(&report)
+            .map_err(|e| format!("ModuleAnalysisReport serialization error: {}", e))
+    }
 }
 
 /// Runs the blocking MCP JSON-RPC 2.0 server loop over `stdin` -> `stdout`.
@@ -4372,7 +4411,7 @@ fn render_dual_viewport_preview_rgba(
 }
 
 // ============================================================
-// MCP Tools JSON Schema Definitions (All 24 Bilingual Tools)
+// MCP Tools JSON Schema Definitions (All 27 Bilingual Tools)
 // ============================================================
 
 fn build_tools_schema() -> Vec<Value> {
@@ -4776,6 +4815,19 @@ fn build_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "name": "analyze_single_module",
+            "description": "Run a single-module engineering analysis returning exact board area (m²), estimated weight (kg), 4-edge PVC band meters, CNC drill/groove counts, internal clear volume (liters), pro-rated material/hardware/total cost, parts & hardware summaries, and structural warnings/highlights. / Tek bir modül için mühendislik, ağırlık, bant, CNC, maliyet ve yapısal analiz raporu üretir.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["cabinet_id"],
+                "properties": {
+                    "project_id": { "type": "string", "description": "Optional project ID or code. Defaults to latest/first project." },
+                    "cabinet_id": { "type": "string", "description": "Target cabinet ID to analyze." },
+                    "lang": { "type": "string", "enum": ["en", "tr"], "description": "Optional output language override ('en' or 'tr')." }
+                }
+            }
+        }),
     ]
 }
 
@@ -4878,14 +4930,14 @@ mod tests {
             .expect("ping response");
         assert_eq!(ping_resp["result"], json!({}));
 
-        // 4. tools/list returns all 26 tools with valid object inputSchema
+        // 4. tools/list returns all 27 tools with valid object inputSchema
         let tools_resp = srv
             .handle_value(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .expect("tools/list response");
         let tools = tools_resp["result"]["tools"]
             .as_array()
             .expect("tools array");
-        assert_eq!(tools.len(), 26, "Must expose exactly 26 FurniCAD MCP tools");
+        assert_eq!(tools.len(), 27, "Must expose exactly 27 FurniCAD MCP tools");
 
         let expected_names = [
             "list_projects",
@@ -4914,6 +4966,7 @@ mod tests {
             "render_raytrace_studio",
             "export_ar_vr_walkthrough",
             "community_library_hub",
+            "analyze_single_module",
         ];
         for name in expected_names {
             let t = tools
@@ -4925,7 +4978,7 @@ mod tests {
         }
 
         // 5. Helper config JSON & summary consistency
-        assert_eq!(tool_catalog_summary().len(), 26);
+        assert_eq!(tool_catalog_summary().len(), 27);
         let cfg_str = mcp_client_config_json(
             r"C:\İşler\FurniCAD\atolye-cad-rs\AtolyeCAD.exe",
             Some(r"C:\data\test.sqlite"),
@@ -5733,6 +5786,103 @@ mod tests {
         assert_eq!(inst2["templates_added"].as_u64(), Some(0));
 
         let _ = std::fs::remove_dir_all(&out_dir);
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn test_mcp_v52_analyze_single_module() {
+        let (mut srv, db_path) = temp_server("v52");
+
+        let projects = call_tool_ok(&mut srv, 1, "list_projects", json!({}));
+        let project_id = projects["projects"][0]["id"]
+            .as_str()
+            .expect("project_id")
+            .to_string();
+
+        // Add a wide cabinet with shelf_count=2, Blum hardware, LED channel
+        let added = call_tool_ok(
+            &mut srv,
+            2,
+            "add_cabinet",
+            json!({
+                "project_id": project_id,
+                "category": "Base",
+                "name": "Geniş Analiz Dolabı",
+                "width": 1100.0,
+                "shelf_count": 2,
+                "hardware_brand": "Blum",
+                "led_channel_enabled": true
+            }),
+        );
+        let cab_id = added["cabinet"]["id"].as_str().expect("cab_id").to_string();
+
+        // 1. Call analyze_single_module in English
+        let rep_en = call_tool_ok(
+            &mut srv,
+            3,
+            "analyze_single_module",
+            json!({
+                "project_id": project_id,
+                "cabinet_id": cab_id,
+                "lang": "en"
+            }),
+        );
+        assert_eq!(rep_en["module_id"], cab_id);
+        assert_eq!(rep_en["module_name"], "Geniş Analiz Dolabı");
+        assert_eq!(rep_en["category_label"], "Base Cabinet (Double Door)");
+        assert_eq!(rep_en["dims_mm"][0], 1100.0);
+        assert!(rep_en["internal_volume_liters"].as_f64().unwrap_or(0.0) > 200.0);
+        assert!(rep_en["total_board_area_m2"].as_f64().unwrap_or(0.0) > 2.0);
+        assert!(rep_en["total_pvc_band_m"].as_f64().unwrap_or(0.0) > 5.0);
+        assert!(rep_en["est_weight_kg"].as_f64().unwrap_or(0.0) > 20.0);
+        assert!(rep_en["part_count"].as_u64().unwrap_or(0) >= 4);
+        assert!(rep_en["total_piece_qty"].as_u64().unwrap_or(0) >= 6);
+        assert!(rep_en["est_total_cost"].as_f64().unwrap_or(0.0) > 0.0);
+        assert!(rep_en["parts_summary"].as_array().is_some_and(|a| !a.is_empty()));
+        assert!(rep_en["hardware_summary"].as_array().is_some_and(|a| !a.is_empty()));
+        assert!(rep_en["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap_or("").contains("850")));
+        assert!(rep_en["highlights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h.as_str().unwrap_or("").contains("Blum")));
+
+        // 2. Call analyze_single_module in Turkish
+        let rep_tr = call_tool_ok(
+            &mut srv,
+            4,
+            "analyze_single_module",
+            json!({
+                "project_id": project_id,
+                "cabinet_id": cab_id,
+                "lang": "tr"
+            }),
+        );
+        assert_eq!(rep_tr["category_label"], "Alt Dolap (Çift Kapak)");
+        assert!(rep_tr["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap_or("").contains("raf")));
+
+        // 3. Unknown cabinet_id returns MCP tool error (`isError: true`)
+        let missing = srv
+            .handle_value(json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "analyze_single_module",
+                    "arguments": { "project_id": project_id, "cabinet_id": "nonexistent_cab" }
+                }
+            }))
+            .expect("missing cab response");
+        assert_eq!(missing["result"]["isError"], true);
+
         let _ = std::fs::remove_file(db_path);
     }
 }

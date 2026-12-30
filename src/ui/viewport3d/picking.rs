@@ -2,7 +2,7 @@ use crate::core::cabinet_engine::generate_cabinet_parts;
 use crate::core::i18n::tr;
 use crate::core::room_engine::*;
 use crate::core::types::*;
-use crate::ui::app_state::Selection;
+use crate::ui::app_state::{Selection, WallDisplayMode};
 use crate::ui::cad_camera::{screen_to_ray_mat, Ray3D};
 use eframe::egui::{Pos2, Rect};
 use glam::{Mat4, Vec3};
@@ -404,21 +404,56 @@ pub fn subpart_role_label(role: Part3DRole, is_left: Option<bool>) -> &'static s
     }
 }
 
-pub fn pick_3d_with_t(ray: &Ray3D, design: &RoomDesign) -> (Selection, Option<f32>) {
+pub fn pick_3d_with_wall_mode(
+    ray: &Ray3D,
+    design: &RoomDesign,
+    wall_mode: WallDisplayMode,
+    isolate_cab_id: Option<&str>,
+) -> (Selection, Option<f32>) {
+    if let Some(cid) = isolate_cab_id {
+        for c in &design.cabinets {
+            if c.id == cid {
+                let bb = cabinet_pick_aabb(c);
+                if let Some(t) = ray_aabb_intersect(ray, &bb) {
+                    return (Selection::Cabinet(c.id.clone()), Some(t));
+                }
+                break;
+            }
+        }
+        return (Selection::None, None);
+    }
+
     let mut best_t = f32::INFINITY;
     let mut best = Selection::None;
     for c in &design.cabinets {
         let bb = cabinet_pick_aabb(c);
         if let Some(t) = ray_aabb_intersect(ray, &bb) {
-            if t < best_t { best_t = t; best = Selection::Cabinet(c.id.clone()); }
+            if t < best_t {
+                best_t = t;
+                best = Selection::Cabinet(c.id.clone());
+            }
         }
     }
     let (rcx, rcz) = (design.width * 0.5, design.depth * 0.5);
+    let is_half = wall_mode == WallDisplayMode::HalfHeight;
     for fx in &design.fixtures {
         if let Some(w) = design.walls.iter().find(|w| w.id == fx.wall_id) {
-            let fb = wall_fixture_world_box(fx, w, rcx, rcz);
+            if is_half && fx.elevation_mm >= w.height * 0.5 {
+                continue;
+            }
+            let mut fb = wall_fixture_world_box(fx, w, rcx, rcz);
+            if is_half {
+                let cap_y = w.height * 0.5;
+                if fb.aabb.min_y >= cap_y {
+                    continue;
+                }
+                fb.aabb.max_y = fb.aabb.max_y.min(cap_y);
+            }
             if let Some(t) = ray_aabb_intersect(ray, &fb.aabb) {
-                if t < best_t { best_t = t; best = Selection::Fixture(fx.id.clone()); }
+                if t < best_t {
+                    best_t = t;
+                    best = Selection::Fixture(fx.id.clone());
+                }
             }
         }
     }
@@ -438,9 +473,40 @@ pub fn pick_3d_with_t(ray: &Ray3D, design: &RoomDesign) -> (Selection, Option<f3
             }
         }
     }
+    if wall_mode != WallDisplayMode::Hidden {
+        const S: f32 = 0.001;
+        for w in &design.walls {
+            let eff_h = if is_half { w.height * 0.5 } else { w.height };
+            let len = wall_length(w);
+            let ang = -(w.y2 - w.y1).atan2(w.x2 - w.x1);
+            let xf = Mat4::from_translation(Vec3::new(
+                (w.x1 + w.x2) * 0.5 * S,
+                eff_h * 0.5 * S,
+                (w.y1 + w.y2) * 0.5 * S,
+            )) * Mat4::from_rotation_y(ang);
+            let half = Vec3::new(
+                (len * 0.5 * S).max(0.01),
+                (eff_h * 0.5 * S).max(0.01),
+                (w.thickness.max(40.0) * 0.5 * S).max(0.01),
+            );
+            if let Some(t) = ray_obb_intersect(ray, xf, half) {
+                let wall_t = if best != Selection::None { t + 0.008 } else { t };
+                if wall_t < best_t {
+                    best_t = t;
+                    best = Selection::Wall(w.id.clone());
+                }
+            }
+        }
+    }
     (best, if best_t.is_finite() { Some(best_t) } else { None })
 }
 
+#[allow(dead_code)]
+pub fn pick_3d_with_t(ray: &Ray3D, design: &RoomDesign) -> (Selection, Option<f32>) {
+    pick_3d_with_wall_mode(ray, design, WallDisplayMode::Full, None)
+}
+
+#[allow(dead_code)]
 pub fn pick_3d(ray: &Ray3D, design: &RoomDesign) -> Selection {
     pick_3d_with_t(ray, design).0
 }

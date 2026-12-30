@@ -1,11 +1,131 @@
 use super::picking::subpart_role_label;
 use super::{Viewport3DState, VpChromePalette};
-use crate::core::cabinet_engine::convert_cabinet_category;
+use crate::core::cabinet_engine::{convert_cabinet_category, create_cabinet_from_preset};
 use crate::core::i18n::{is_en, tr};
 use crate::core::room_engine::*;
 use crate::core::types::*;
-use crate::ui::app_state::{AppState, Selection};
+use crate::ui::app_state::{AppState, Selection, WallDisplayMode};
 use eframe::egui::{self, Color32, Pos2, Vec2};
+
+fn place_cabinet_on_wall(st: &mut AppState, wall_id: &str, cat: CabinetCategory, now: f64) {
+    let Some((wall, design_snap, body_m, front_m, back_m, band_m)) = st.active_project().and_then(|p| {
+        let w = p.design.walls.iter().find(|w| w.id == wall_id)?.clone();
+        let (bm, fm, bkm, bnd) = p
+            .design
+            .cabinets
+            .first()
+            .map(|c| {
+                (
+                    c.body_material_id.clone(),
+                    c.front_material_id.clone(),
+                    c.back_material_id.clone(),
+                    c.edge_band_id.clone(),
+                )
+            })
+            .unwrap_or_else(|| {
+                (
+                    "mat_beyaz_sunta".to_string(),
+                    "mat_antrasit_mdf".to_string(),
+                    "mat_arkalik_8".to_string(),
+                    "band_antrasit_08".to_string(),
+                )
+            });
+        Some((w, p.design.clone(), bm, fm, bkm, bnd))
+    }) else {
+        return;
+    };
+
+    let new_id = gen_id("cab");
+    let mut cab = create_cabinet_from_preset(&new_id, cat, 0.0, 0.0, &body_m, &front_m, &back_m, &band_m);
+    let (rcx, rcz) = (design_snap.width * 0.5, design_snap.depth * 0.5);
+    let info = wall_geom_info(&wall, rcx, rcz);
+    let min_u = 80.0_f32;
+    let max_u = (info.length - cab.width - 80.0).max(min_u);
+    let mid_u = ((info.length - cab.width) * 0.5).clamp(min_u, max_u);
+
+    let mut candidates = vec![mid_u];
+    let mut step_off = 120.0_f32;
+    while mid_u - step_off >= min_u || mid_u + step_off <= max_u {
+        if mid_u - step_off >= min_u {
+            candidates.push(mid_u - step_off);
+        }
+        if mid_u + step_off <= max_u {
+            candidates.push(mid_u + step_off);
+        }
+        step_off += 120.0;
+    }
+
+    let mut chosen: Option<CabinetModule> = None;
+    for u in candidates {
+        let mut cand = cab.clone();
+        cand.x = (info.cab_origin_x + info.cab_tx * u + info.nx * (wall.thickness * 0.5)).round();
+        cand.z = (info.cab_origin_y + info.cab_ty * u + info.ny * (wall.thickness * 0.5)).round();
+        cand.rotation_y = info.rotation_y_deg;
+        let res = resolve_cabinet_placement(&cand, &design_snap, 180.0);
+        cand.x = res.x;
+        cand.y = res.y;
+        cand.z = res.z;
+        cand.rotation_y = res.rotation_y;
+        if let Some(ang) = res.snapped_corner_angle_deg {
+            cand.corner_angle_deg = ang;
+        }
+        if res.collided_with.is_empty() {
+            chosen = Some(cand);
+            break;
+        }
+        if chosen.is_none() {
+            chosen = Some(cand);
+        }
+    }
+    if let Some(c) = chosen {
+        cab = c;
+    }
+
+    let label = match cat {
+        CabinetCategory::Wall => tr("Duvara Üst Dolap Eklendi", "Wall Cabinet Added to Wall"),
+        _ => tr("Duvara Alt Dolap Eklendi", "Base Cabinet Added to Wall"),
+    };
+    st.push_undo_named(label);
+    if let Some(p) = st.active_project_mut() {
+        p.design.cabinets.push(cab);
+    }
+    st.select_single_cabinet(new_id);
+    st.save_active_project();
+    st.notify(label, now);
+}
+
+fn add_window_on_wall(st: &mut AppState, wall_id: &str, now: f64) {
+    let Some(wall) = st
+        .active_project()
+        .and_then(|p| p.design.walls.iter().find(|w| w.id == wall_id).cloned())
+    else {
+        return;
+    };
+    let len = wall_length(&wall);
+    let win_w = 1200.0_f32.min((len - 200.0).max(400.0)).round();
+    let offset_mm = ((len - win_w) * 0.5).max(40.0).round();
+    let win_h = 1200.0_f32.min((wall.height - 1050.0).max(600.0)).round();
+    let fx_id = gen_id("fx");
+    let fx = WallFixture {
+        id: fx_id.clone(),
+        wall_id: wall.id.clone(),
+        kind: WallFixtureKind::Window,
+        name: tr("Pencere", "Window").to_string(),
+        offset_mm,
+        elevation_mm: 950.0_f32.min((wall.height - win_h - 100.0).max(400.0)),
+        width_mm: win_w,
+        height_mm: win_h,
+        depth_mm: wall.thickness + 30.0,
+        has_vertical_riser: false,
+    };
+    st.push_undo_named(tr("Duvara Pencere Eklendi", "Window Added to Wall"));
+    if let Some(p) = st.active_project_mut() {
+        p.design.fixtures.push(fx);
+    }
+    st.select_fixture(fx_id);
+    st.save_active_project();
+    st.notify(tr("Duvara pencere eklendi.", "Window added to wall."), now);
+}
 
 fn ctx_card_frame(pal: VpChromePalette, highlighted: bool) -> egui::Frame {
     egui::Frame::new()
@@ -145,14 +265,140 @@ pub(crate) fn render_cabinet_subpart_context_menu(
             });
     }
 
+    // Prominent Single Module Analysis (Isolate) Toggle Button
+    let is_iso_this = st.isolate_selected_module && st.selected_cabinet_id() == Some(cab_id);
+    let iso_lbl = if is_iso_this {
+        tr("Tekil Modül Analizinden Çık", "Exit Single Module Analysis")
+    } else {
+        tr("Tekil Modül Analizi (İzole Et)", "Single Module Analysis (Isolate)")
+    };
+    ui.add_space(4.0);
+    let iso_fill = if is_iso_this {
+        cyan
+    } else if pal.dark {
+        Color32::from_rgba_unmultiplied(cyan.r(), cyan.g(), cyan.b(), 44)
+    } else {
+        Color32::from_rgb(224, 242, 254)
+    };
+    let iso_text_col = if is_iso_this || pal.dark {
+        Color32::WHITE
+    } else {
+        pal.text_primary
+    };
+    if ui
+        .add_sized(
+            Vec2::new(ui.available_width(), 26.0),
+            egui::Button::new(egui::RichText::new(iso_lbl).strong().size(11.5).color(iso_text_col))
+                .fill(iso_fill)
+                .stroke(egui::Stroke::new(1.2_f32, cyan))
+                .corner_radius(4.0),
+        )
+        .clicked()
+    {
+        st.select_single_cabinet(cab_id.to_string());
+        st.isolate_selected_module = !is_iso_this;
+        should_close = true;
+    }
+
     ui.add_space(5.0);
 
-    let max_scroll_h = (ui.ctx().screen_rect().height() - 48.0).clamp(240.0, 560.0);
+    let max_scroll_h = (ui.ctx().screen_rect().height() - 78.0).clamp(220.0, 530.0);
     egui::ScrollArea::vertical()
         .max_height(max_scroll_h)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 5.0;
+
+            // 0A. BOŞ İÇ BÖLME İŞLEMLERİ (Interior Bay Quick Actions when clicking Back / Body / SideLeft / SideRight / Empty Interior)
+            let show_interior_bay_card = matches!(
+                subpart,
+                None | Some(
+                    Part3DRole::Back
+                        | Part3DRole::Body
+                        | Part3DRole::SideLeft
+                        | Part3DRole::SideRight
+                )
+            );
+            if show_interior_bay_card {
+                ctx_card_frame(pal, true).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(tr("Boş İç Bölme İşlemleri", "Interior Bay Actions"))
+                                .strong()
+                                .size(11.5)
+                                .color(pal.text_primary),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} {} · {} {}",
+                                    cab_snap.section_count.max(1),
+                                    tr("Bölme", "Bay"),
+                                    cab_snap.shelf_count,
+                                    tr("Raf", "Shf")
+                                ))
+                                .size(10.0)
+                                .color(pal.text_muted),
+                            );
+                        });
+                    });
+                    ui.add_space(3.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                        if ctx_chip_btn(ui, pal, tr("+1 Raf", "+1 Shelf"), false, amber).clicked() {
+                            st.push_undo_named(tr("İç Bölmeye +1 Raf", "+1 Shelf in Bay"));
+                            if let Some(p) = st.active_project_mut() {
+                                if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
+                                    c.shelf_count = (c.shelf_count + 1).clamp(0, 12);
+                                }
+                            }
+                            edited_cab = true;
+                        }
+                        if ctx_chip_btn(ui, pal, tr("+1 Cam Raf", "+1 Glass Shelf"), false, cyan).clicked() {
+                            st.push_undo_named(tr("İç Bölmeye +1 Cam Raf", "+1 Glass Shelf in Bay"));
+                            if let Some(p) = st.active_project_mut() {
+                                if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
+                                    c.shelf_count = (c.shelf_count + 1).clamp(0, 12);
+                                    c.shelf_mode = ShelfMaterialMode::ClearGlass;
+                                }
+                            }
+                            edited_cab = true;
+                        }
+                        if ctx_chip_btn(ui, pal, tr("+1 İç Çekmece", "+1 Inner Drawer"), false, emerald).clicked() {
+                            st.push_undo_named(tr("İç Bölmeye +1 İç Çekmece", "+1 Inner Drawer in Bay"));
+                            if let Some(p) = st.active_project_mut() {
+                                if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
+                                    c.inner_drawer_count = (c.inner_drawer_count + 1).clamp(0, 6);
+                                }
+                            }
+                            edited_cab = true;
+                        }
+                        let rod_lbl = if cab_snap.has_hanging_rod {
+                            tr("Askı Borusu (Açık)", "Hanging Rod (On)")
+                        } else {
+                            tr("Askı Borusu Aç", "Enable Hanging Rod")
+                        };
+                        if ctx_chip_btn(ui, pal, rod_lbl, cab_snap.has_hanging_rod, slate_blue).clicked() {
+                            st.push_undo_named(tr("Askı Borusu Değiştirildi", "Hanging Rod Toggled"));
+                            if let Some(p) = st.active_project_mut() {
+                                if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
+                                    c.has_hanging_rod = !c.has_hanging_rod;
+                                }
+                            }
+                            edited_cab = true;
+                        }
+                        if ctx_chip_btn(ui, pal, tr("+1 Dikme Bölme", "+1 Vertical Divider"), false, amber).clicked() {
+                            st.push_undo_named(tr("+1 Ara Dikme Bölme", "+1 Vertical Divider"));
+                            if let Some(p) = st.active_project_mut() {
+                                if let Some(c) = p.design.cabinets.iter_mut().find(|x| x.id == cab_id) {
+                                    c.section_count = (c.section_count.max(1) + 1).clamp(1, 6);
+                                }
+                            }
+                            edited_cab = true;
+                        }
+                    });
+                });
+            }
 
             // 0. KÖŞE GEOMETRİSİ Card (for arbitrary-angle L-corner cabinets)
             if cab_snap.category.is_l_corner() {
@@ -920,12 +1166,16 @@ pub(super) fn render_viewport_context_menu(
         let safe_screen = full_screen.shrink(8.0);
         let menu_w = if matches!(vp.context_target, Selection::Cabinet(_)) {
             344.0_f32.min(safe_screen.width().max(240.0))
+        } else if matches!(vp.context_target, Selection::Wall(_)) {
+            280.0_f32.min(safe_screen.width().max(220.0))
         } else {
             240.0_f32.min(safe_screen.width().max(200.0))
         };
         let max_scroll_h = (full_screen.height() - 48.0).clamp(240.0, 560.0);
         let est_h = if matches!(vp.context_target, Selection::Cabinet(_)) {
             (max_scroll_h + 68.0).min(safe_screen.height())
+        } else if matches!(vp.context_target, Selection::Wall(_)) {
+            270.0_f32.min(safe_screen.height())
         } else {
             190.0_f32.min(safe_screen.height())
         };
@@ -1072,6 +1322,112 @@ pub(super) fn render_viewport_context_menu(
                                     }
                                     if ui.small_button(tr("Kapat", "Close")).clicked() {
                                         vp.context_menu_open = false;
+                                    }
+                                } else {
+                                    vp.context_menu_open = false;
+                                }
+                            }
+                            Selection::Wall(id) => {
+                                ui.set_min_width(256.0);
+                                let wall_info = st.active_project().and_then(|p| {
+                                    let idx = p.design.walls.iter().position(|w| w.id == id)?;
+                                    let w = &p.design.walls[idx];
+                                    Some((
+                                        idx,
+                                        wall_length(w),
+                                        w.height,
+                                        w.thickness,
+                                        p.design.walls.len(),
+                                    ))
+                                });
+                                if let Some((wall_idx, w_len, w_h, w_t, wall_count)) = wall_info {
+                                    let w_code = format!("W{}", wall_idx + 1);
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(if is_en() {
+                                                format!("Wall: {} ({:.0}×{:.0} mm)", w_code, w_len, w_h)
+                                            } else {
+                                                format!("Duvar: {} ({:.0}×{:.0} mm)", w_code, w_len, w_h)
+                                            })
+                                            .strong()
+                                            .size(12.5)
+                                            .color(pal.text_primary),
+                                        );
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new("×").size(12.0).color(pal.text_muted),
+                                                    )
+                                                    .frame(false),
+                                                )
+                                                .clicked()
+                                            {
+                                                vp.context_menu_open = false;
+                                            }
+                                        });
+                                    });
+                                    ui.label(
+                                        egui::RichText::new(if is_en() {
+                                            format!("Thickness: {:.0} mm", w_t)
+                                        } else {
+                                            format!("Kalınlık: {:.0} mm", w_t)
+                                        })
+                                        .size(10.5)
+                                        .color(pal.text_muted),
+                                    );
+                                    ui.separator();
+
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    if ctx_chip_btn(ui, pal, tr("+ Alt Dolap Ekle", "+ Add Base Cabinet"), false, pal.accent).clicked() {
+                                        place_cabinet_on_wall(st, &id, CabinetCategory::Base, now);
+                                        vp.context_menu_open = false;
+                                    }
+                                    if ctx_chip_btn(ui, pal, tr("+ Üst Dolap Ekle", "+ Add Wall Cabinet"), false, pal.cyan).clicked() {
+                                        place_cabinet_on_wall(st, &id, CabinetCategory::Wall, now);
+                                        vp.context_menu_open = false;
+                                    }
+                                    if ctx_chip_btn(ui, pal, tr("+ Pencere Ekle", "+ Add Window"), false, pal.emerald).clicked() {
+                                        add_window_on_wall(st, &id, now);
+                                        vp.context_menu_open = false;
+                                    }
+
+                                    ui.separator();
+                                    let is_half = st.wall_display_mode == WallDisplayMode::HalfHeight;
+                                    let half_lbl = if is_half {
+                                        tr("Tam Duvar Moduna Geç", "Switch to Full Walls")
+                                    } else {
+                                        tr("Yarım Duvar (½) Kesit Modu", "Half-Height (½) Cutaway")
+                                    };
+                                    if ctx_chip_btn(ui, pal, half_lbl, is_half, pal.indigo).clicked() {
+                                        st.set_wall_display_mode(if is_half {
+                                            WallDisplayMode::Full
+                                        } else {
+                                            WallDisplayMode::HalfHeight
+                                        });
+                                        vp.context_menu_open = false;
+                                    }
+                                    if ctx_chip_btn(ui, pal, tr("2D Cephesini Aç", "Open 2D Elevation"), false, pal.cyan).clicked() {
+                                        st.view_mode = 3;
+                                        st.elev_wall_idx = wall_idx;
+                                        vp.context_menu_open = false;
+                                    }
+
+                                    if wall_count > 1 {
+                                        ui.separator();
+                                        if ctx_chip_btn(ui, pal, tr("Duvarı Sil", "Delete Wall"), false, pal.danger).clicked() {
+                                            st.push_undo_named(tr("Duvar Silindi", "Wall Deleted"));
+                                            if let Some(p) = st.active_project_mut() {
+                                                if p.design.walls.len() > 1 {
+                                                    p.design.walls.retain(|w| w.id != id);
+                                                    p.design.fixtures.retain(|f| f.wall_id != id);
+                                                }
+                                            }
+                                            st.clear_selection();
+                                            st.save_active_project();
+                                            st.notify(tr("Duvar silindi.", "Wall deleted."), now);
+                                            vp.context_menu_open = false;
+                                        }
                                     }
                                 } else {
                                     vp.context_menu_open = false;

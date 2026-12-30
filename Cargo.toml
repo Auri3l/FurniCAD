@@ -1,6 +1,6 @@
 [package]
 name = "atolye-cad"
-version = "5.1.0"
+version = "5.2.0"
 edition = "2021"
 license = "MIT"
 description = "AtolyeCAD Rust Edition — 3D Raycast CAD/CAM, Solid Collision, MEP Wall Fixtures & Workshop ERP"
@@ -10,7 +10,7 @@ name = "atolye-cad"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "persistence"] }
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "persistence", "x11", "wayland"] }
 glam = "0.29"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

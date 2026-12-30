@@ -25,3 +25,4 @@ pub mod raytracer;
 pub mod cnc_sim;
 pub mod ar_vr_export;
 pub mod community_library;
+pub mod module_analysis;

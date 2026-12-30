@@ -5,17 +5,18 @@ mod scene;
 pub(crate) use context_menu::render_cabinet_subpart_context_menu;
 #[allow(unused_imports)]
 pub use picking::{
-    exploded_part_offset_m, pick_3d, pick_3d_subpart, pick_3d_with_t, ray_aabb_intersect,
-    screen_to_ray, subpart_role_label,
+    exploded_part_offset_m, pick_3d, pick_3d_subpart, pick_3d_with_t, pick_3d_with_wall_mode,
+    ray_aabb_intersect, screen_to_ray, subpart_role_label,
 };
 #[allow(unused_imports)]
 pub use scene::{build_gl_scene, build_gl_scene_ex};
 
 use picking::ray_plane_y;
-use super::app_state::{AppState, RenderMode3D, Selection};
+use super::app_state::{AppState, AppTab, RenderMode3D, Selection, WallDisplayMode};
 use super::cad_camera::{render_viewcube_gizmo, CadCamera, CadNavPreset, ProjectionMode};
 use super::gl3d::{GlRenderer, GlSceneData, LightingPreset};
 use crate::core::i18n::{is_en, tr};
+use crate::core::module_analysis::analyze_single_module;
 use crate::core::room_engine::*;
 use crate::core::types::*;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
@@ -146,6 +147,9 @@ pub struct Viewport3DState {
     pub(super) context_subpart: Option<Part3DRole>,
     pub(super) context_subpart_is_left: Option<bool>,
     hood_bar_rect: Option<Rect>,
+    analysis_hud_rect: Option<Rect>,
+    analysis_hud_collapsed: bool,
+    last_isolated_cab: Option<String>,
     renderer: Option<Arc<Mutex<GlRenderer>>>,
     pending_screenshot: Option<PathBuf>,
     screenshot_result: Arc<Mutex<Option<Result<String, String>>>>,
@@ -165,6 +169,9 @@ impl Default for Viewport3DState {
             context_subpart: None,
             context_subpart_is_left: None,
             hood_bar_rect: None,
+            analysis_hud_rect: None,
+            analysis_hud_collapsed: false,
+            last_isolated_cab: None,
             renderer: None,
             pending_screenshot: None,
             screenshot_result: Arc::new(Mutex::new(None)),
@@ -294,6 +301,15 @@ fn min_dist_to_ring(p: Pos2, ring_pts: &[Pos2]) -> f32 {
     best
 }
 
+
+fn fit_camera_to_cabinet(vp: &mut Viewport3DState, cab: &CabinetModule, aspect: f32) {
+    const S: f32 = 0.001;
+    let bb = cabinet_world_aabb(cab);
+    let min_v = Vec3::new(bb.min_x * S, bb.min_y * S, bb.min_z * S);
+    let max_v = Vec3::new(bb.max_x * S, bb.max_y * S, bb.max_z * S);
+    let pad = (max_v - min_v) * 0.06;
+    vp.cam.fit_bounds(min_v - pad, max_v + pad, aspect);
+}
 
 pub fn fit_camera_to_scene(vp: &mut Viewport3DState, st: &AppState, aspect: f32) {
     const S: f32 = 0.001;
@@ -438,14 +454,62 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
             }
         });
 
-        // Group 4: Scene Toggles
+        // Group 4: Scene Toggles (3-state Wall Mode + MEP + Countertop + X-Ray + Single Module Analysis)
         grp_frame().show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
-            ui.toggle_value(&mut st.show_walls, tr("Duvar", "Walls")).on_hover_text(tr("Duvarları ve zemini göster/gizle", "Show/hide walls and floor"));
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (wm, lbl, tip) in [
+                (
+                    WallDisplayMode::Full,
+                    tr("Tam", "Full"),
+                    tr("Duvarları tam yükseklikte göster", "Show full-height walls"),
+                ),
+                (
+                    WallDisplayMode::HalfHeight,
+                    tr("½ Duvar", "½ Wall"),
+                    tr("Yarım boy (%50) kesit duvarlar — 360° kolay inceleme", "Half-height (50%) cutaway walls — easy 360° inspection"),
+                ),
+                (
+                    WallDisplayMode::Hidden,
+                    tr("Gizle", "Hide"),
+                    tr("Duvarları ve zemini gizle", "Hide walls and floor"),
+                ),
+            ] {
+                if ui
+                    .selectable_label(st.wall_display_mode == wm, lbl)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    st.set_wall_display_mode(wm);
+                }
+            }
+            ui.separator();
             ui.toggle_value(&mut st.show_fixtures, tr("Tesisat", "MEP")).on_hover_text(tr("Pencere, kapı ve tesisatları göster/gizle", "Show/hide windows, doors, and utilities"));
             ui.checkbox(&mut st.show_countertop, tr("Tezgah", "Countertop"))
                 .on_hover_text(tr("Tezgah ve süpürgeliği göster/gizle (üst 10cm kayıtları görmek için kapatabilirsiniz)", "Show/hide countertop and backsplash (toggle off to inspect top 100mm rails)"));
             ui.toggle_value(&mut st.xray_doors, tr("Röntgen", "X-Ray")).on_hover_text(tr("Kapakları şeffaf yap (iç rafları ve bölmeleri gör)", "Make doors transparent (inspect interior shelves & compartments)"));
+            if st.selected_cabinet_id().is_some() {
+                ui.separator();
+                let iso_on = st.isolate_selected_module;
+                let iso_btn = egui::Button::new(
+                    egui::RichText::new(tr("Tekil Analiz", "Analyze"))
+                        .strong()
+                        .size(11.0)
+                        .color(if iso_on { Color32::WHITE } else { pal.text_primary }),
+                )
+                .fill(if iso_on { pal.cyan } else { pal.chip_bg })
+                .stroke(egui::Stroke::new(1.0_f32, if iso_on { pal.cyan } else { pal.chip_border }))
+                .corner_radius(3.0);
+                if ui
+                    .add(iso_btn)
+                    .on_hover_text(tr(
+                        "Seçili modülü stüdyoda izole et ve canlı mühendislik analizini göster (Esc: çık)",
+                        "Isolate selected module in studio and show live engineering analysis (Esc: exit)",
+                    ))
+                    .clicked()
+                {
+                    st.isolate_selected_module = !st.isolate_selected_module;
+                }
+            }
         });
     });
 
@@ -527,6 +591,37 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
     let hint_h = 20.0_f32;
     let canvas_size = Vec2::new(rem.x.max(200.0), (rem.y - hint_h - 4.0).max(160.0));
     let aspect = (canvas_size.x / canvas_size.y.max(1.0)).max(0.1);
+
+    // Pressing Esc exits Single Module Isolation cleanly (unless context menu handles Esc first)
+    if !vp.context_menu_open
+        && st.isolate_selected_module
+        && ui.input(|i| i.key_pressed(egui::Key::Escape))
+    {
+        st.isolate_selected_module = false;
+    }
+
+    let active_iso_id: Option<String> = if st.isolate_selected_module {
+        st.selected_cabinet_id().map(|s| s.to_string())
+    } else {
+        None
+    };
+    if st.isolate_selected_module && active_iso_id.is_none() {
+        st.isolate_selected_module = false;
+    }
+
+    // Automatically fit 3D camera tightly around isolated cabinet on activation / switch
+    if active_iso_id != vp.last_isolated_cab {
+        if let Some(ref cid) = active_iso_id {
+            if let Some(cab) = st
+                .active_project()
+                .and_then(|p| p.design.cabinets.iter().find(|c| &c.id == cid))
+            {
+                fit_camera_to_cabinet(vp, cab, aspect);
+            }
+        }
+        vp.last_isolated_cab = active_iso_id.clone();
+    }
+
     if fit_requested {
         fit_camera_to_scene(vp, st, aspect);
     }
@@ -549,7 +644,12 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
     let over_hood_bar = pointer_pos
         .and_then(|p| vp.hood_bar_rect.map(|r| r.contains(p)))
         .unwrap_or(false);
-    let over_gizmo = over_hood_bar || pointer_pos.map(|p| gizmo_guard.contains(p)).unwrap_or(false);
+    let over_analysis_hud = pointer_pos
+        .and_then(|p| vp.analysis_hud_rect.map(|r| r.contains(p)))
+        .unwrap_or(false);
+    let over_gizmo = over_hood_bar
+        || over_analysis_hud
+        || pointer_pos.map(|p| gizmo_guard.contains(p)).unwrap_or(false);
 
     // Precompute interactive 3D Direct-Manipulation Handles on selected Hood (FrontWoodFascia)
     struct HoodHandleItem {
@@ -710,17 +810,34 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                 st.cursor_world_mm = Some((hit.x * 1000.0, hit.z * 1000.0));
             }
             if let Some(p) = st.active_project() {
-                st.hovered = pick_3d(&ray, &p.design);
+                st.hovered = pick_3d_with_wall_mode(
+                    &ray,
+                    &p.design,
+                    st.wall_display_mode,
+                    active_iso_id.as_deref(),
+                )
+                .0;
             }
         }
     }
 
-    // Single left-click selection (supports Ctrl/Shift multi-select in 3D too!)
+    // Single left-click selection (supports Ctrl/Shift multi-select in 3D + Wall clicking!)
     if !over_gizmo && resp.clicked_by(egui::PointerButton::Primary) {
         vp.context_menu_open = false;
         if let Some(pp) = resp.interact_pointer_pos() {
             let ray = screen_to_ray(pp, rect, inv_vp);
-            let picked = st.active_project().map(|p| pick_3d(&ray, &p.design)).unwrap_or(Selection::None);
+            let picked = st
+                .active_project()
+                .map(|p| {
+                    pick_3d_with_wall_mode(
+                        &ray,
+                        &p.design,
+                        st.wall_display_mode,
+                        active_iso_id.as_deref(),
+                    )
+                    .0
+                })
+                .unwrap_or(Selection::None);
             match picked {
                 Selection::Cabinet(id) => {
                     if ctrl_down || shift_down {
@@ -731,8 +848,9 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                 }
                 Selection::Fixture(id) => st.select_fixture(id),
                 Selection::Structure(id) => st.select_structure(id),
+                Selection::Wall(id) => st.select_wall(id),
                 Selection::None => {
-                    if !ctrl_down && !shift_down {
+                    if !ctrl_down && !shift_down && !st.isolate_selected_module {
                         st.clear_selection();
                     }
                 }
@@ -818,7 +936,18 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
 
             if !hit_gizmo {
             let ray = screen_to_ray(pp, rect, inv_vp);
-            let picked = st.active_project().map(|p| pick_3d(&ray, &p.design)).unwrap_or(Selection::None);
+            let picked = st
+                .active_project()
+                .map(|p| {
+                    pick_3d_with_wall_mode(
+                        &ray,
+                        &p.design,
+                        st.wall_display_mode,
+                        active_iso_id.as_deref(),
+                    )
+                    .0
+                })
+                .unwrap_or(Selection::None);
             match picked {
                 Selection::Cabinet(id) => {
                     if !ctrl_down {
@@ -858,7 +987,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                         };
                     }
                 }
-                Selection::None => {
+                Selection::Wall(_) | Selection::None => {
                     vp.drag = DragTarget::Orbit;
                 }
             }
@@ -888,7 +1017,18 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
         if let (Some(down), Some(up)) = (vp.right_down_pos.take(), pointer_pos) {
             if down.distance(up) < 6.0 && rect.contains(up) && !over_gizmo {
                 let ray = screen_to_ray(up, rect, inv_vp);
-                let picked = st.active_project().map(|p| pick_3d(&ray, &p.design)).unwrap_or(Selection::None);
+                let picked = st
+                    .active_project()
+                    .map(|p| {
+                        pick_3d_with_wall_mode(
+                            &ray,
+                            &p.design,
+                            st.wall_display_mode,
+                            active_iso_id.as_deref(),
+                        )
+                        .0
+                    })
+                    .unwrap_or(Selection::None);
                 match picked {
                     Selection::Cabinet(id) => {
                         let subpart_hit = st.active_project().and_then(|p| {
@@ -922,6 +1062,14 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
                     Selection::Structure(id) => {
                         st.select_structure(id.clone());
                         vp.context_target = Selection::Structure(id);
+                        vp.context_subpart = None;
+                        vp.context_subpart_is_left = None;
+                        vp.context_menu_pos = up;
+                        vp.context_menu_open = true;
+                    }
+                    Selection::Wall(id) => {
+                        st.select_wall(id.clone());
+                        vp.context_target = Selection::Wall(id);
                         vp.context_subpart = None;
                         vp.context_subpart_is_left = None;
                         vp.context_menu_pos = up;
@@ -1227,7 +1375,12 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
             let cursor_hit = pointer_pos.and_then(|pp| {
                 let ray = screen_to_ray(pp, rect, inv_vp);
                 if let Some(p) = st.active_project() {
-                    if let (_, Some(t)) = pick_3d_with_t(&ray, &p.design) {
+                    if let (_, Some(t)) = pick_3d_with_wall_mode(
+                        &ray,
+                        &p.design,
+                        st.wall_display_mode,
+                        active_iso_id.as_deref(),
+                    ) {
                         return Some(ray.origin + ray.dir * t);
                     }
                 }
@@ -1261,7 +1414,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
             st.studio_light_deg,
             st.door_open_pct,
             st.xray_doors,
-            st.show_walls,
+            st.wall_display_mode,
             st.show_fixtures,
             &st.selection,
             &st.selected_cabinets,
@@ -1272,6 +1425,7 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
             st.explode_pct,
             st.highlight_part_module_id.as_deref(),
             st.show_countertop,
+            active_iso_id.as_deref(),
         )
     } else {
         GlSceneData::new(vp_mat, eye, Vec3::new(0.45, 0.8, 0.55), 1, 2.7)
@@ -1562,6 +1716,314 @@ pub fn render_viewport_3d(ui: &mut egui::Ui, vp: &mut Viewport3DState, st: &mut 
     // Interactive CAD 3D ViewCube / Orientation Axis Triad
     let _ = render_viewcube_gizmo(ui, &mut vp.cam, rect);
 
+    // Floating Single Module Analysis Live Engineering HUD (top-left when isolated)
+    if let Some(ref iso_id) = active_iso_id {
+        let iso_data = st.active_project().and_then(|p| {
+            let idx = p.design.cabinets.iter().position(|c| &c.id == iso_id)?;
+            let cab = &p.design.cabinets[idx];
+            let report = analyze_single_module(
+                cab,
+                &p.design,
+                &st.db.materials,
+                &st.db.bands,
+                &st.db.hardware,
+                &st.db.settings,
+            );
+            Some((idx, report))
+        });
+
+        if let Some((cab_idx, report)) = iso_data {
+            let hud_anchor = Pos2::new(rect.left() + 8.0, rect.top() + 8.0);
+            let hud_max_w = 312.0_f32.min((rect.width() - 108.0).max(220.0));
+            let hud_max_h = (rect.height() - 24.0).max(160.0);
+            let area_resp = egui::Area::new(egui::Id::new("single_module_analysis_hud_3d"))
+                .fixed_pos(hud_anchor)
+                .constrain_to(rect.shrink(4.0))
+                .order(egui::Order::Middle)
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::new()
+                        .fill(pal.popup_bg)
+                        .stroke(egui::Stroke::new(1.2_f32, pal.cyan))
+                        .shadow(egui::epaint::Shadow {
+                            offset: [0, 3],
+                            blur: 10,
+                            spread: 0,
+                            color: Color32::from_black_alpha(if pal.dark { 112 } else { 36 }),
+                        })
+                        .corner_radius(5.0)
+                        .inner_margin(egui::Margin::symmetric(9, 7))
+                        .show(ui, |ui| {
+                            ui.set_min_width(hud_max_w.min(280.0));
+                            ui.set_max_width(hud_max_w);
+
+                            // HUD Header
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(tr("Tekil Modül Analizi", "Single Module Analysis"))
+                                        .strong()
+                                        .size(12.0)
+                                        .color(pal.cyan),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("×").size(12.0).color(pal.text_muted),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .on_hover_text(tr("İzolasyondan Çık (Esc)", "Exit Isolation (Esc)"))
+                                        .clicked()
+                                    {
+                                        st.isolate_selected_module = false;
+                                    }
+                                    let col_lbl = if vp.analysis_hud_collapsed { "+" } else { "−" };
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new(col_lbl).strong().size(12.0).color(pal.text_muted),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .on_hover_text(tr("Paneli Daralt / Genişlet", "Collapse / Expand Panel"))
+                                        .clicked()
+                                    {
+                                        vp.analysis_hud_collapsed = !vp.analysis_hud_collapsed;
+                                    }
+                                });
+                            });
+
+                            if !vp.analysis_hud_collapsed {
+                                ui.separator();
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(&report.module_name)
+                                            .strong()
+                                            .size(12.0)
+                                            .color(pal.text_primary),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{:.0}×{:.0}×{:.0} mm",
+                                            report.dims_mm[0], report.dims_mm[1], report.dims_mm[2]
+                                        ))
+                                        .size(10.5)
+                                        .color(pal.text_muted),
+                                    );
+                                });
+
+                                ui.add_space(3.0);
+                                let scroll_max = (hud_max_h - 110.0).clamp(110.0, 380.0);
+                                egui::ScrollArea::vertical()
+                                    .max_height(scroll_max)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        // 2-column compact engineering KPI grid
+                                        egui::Grid::new("iso_kpi_grid_3d")
+                                            .num_columns(2)
+                                            .spacing(Vec2::new(8.0, 3.0))
+                                            .show(ui, |ui| {
+                                                let kpis = [
+                                                    (
+                                                        tr("İç Hacim", "Int. Volume"),
+                                                        format!("{:.1} L", report.internal_volume_liters),
+                                                    ),
+                                                    (
+                                                        tr("Tahmini Ağırlık", "Est. Weight"),
+                                                        format!("{:.1} kg", report.est_weight_kg),
+                                                    ),
+                                                    (
+                                                        tr("Net Levha", "Board Area"),
+                                                        format!("{:.2} m²", report.total_board_area_m2),
+                                                    ),
+                                                    (
+                                                        tr("4-Kenar PVC", "4-Edge PVC"),
+                                                        format!("{:.2} m", report.total_pvc_band_m),
+                                                    ),
+                                                    (
+                                                        tr("CNC Delik / Kanal", "CNC Drills / Grv"),
+                                                        format!("{} / {}", report.drill_count, report.groove_count),
+                                                    ),
+                                                    (
+                                                        tr("Tahmini Maliyet", "Est. Total Cost"),
+                                                        format!("{:.0} {}", report.est_total_cost, report.currency),
+                                                    ),
+                                                ];
+                                                for (k_idx, (k, v)) in kpis.iter().enumerate() {
+                                                    egui::Frame::new()
+                                                        .fill(pal.card_bg)
+                                                        .stroke(egui::Stroke::new(1.0_f32, pal.card_border))
+                                                        .corner_radius(3.0)
+                                                        .inner_margin(egui::Margin::symmetric(6, 3))
+                                                        .show(ui, |ui| {
+                                                            ui.set_min_width(124.0);
+                                                            ui.vertical(|ui| {
+                                                                ui.spacing_mut().item_spacing.y = 1.0;
+                                                                ui.label(
+                                                                    egui::RichText::new(*k)
+                                                                        .size(9.5)
+                                                                        .color(pal.text_muted),
+                                                                );
+                                                                ui.label(
+                                                                    egui::RichText::new(v)
+                                                                        .strong()
+                                                                        .size(11.0)
+                                                                        .color(pal.text_primary),
+                                                                );
+                                                            });
+                                                        });
+                                                    if k_idx % 2 == 1 {
+                                                        ui.end_row();
+                                                    }
+                                                }
+                                            });
+
+                                        // Structural / Manufacturing Warnings (amber highlighted)
+                                        if !report.warnings.is_empty() {
+                                            ui.add_space(4.0);
+                                            let warn_fill = if pal.dark {
+                                                Color32::from_rgba_unmultiplied(245, 158, 11, 32)
+                                            } else {
+                                                Color32::from_rgb(254, 243, 199)
+                                            };
+                                            egui::Frame::new()
+                                                .fill(warn_fill)
+                                                .stroke(egui::Stroke::new(1.0_f32, pal.warn_text))
+                                                .corner_radius(4.0)
+                                                .inner_margin(egui::Margin::symmetric(6, 4))
+                                                .show(ui, |ui| {
+                                                    for w in &report.warnings {
+                                                        ui.label(
+                                                            egui::RichText::new(format!("[!] {}", w))
+                                                                .size(10.0)
+                                                                .color(pal.warn_text),
+                                                        );
+                                                    }
+                                                });
+                                        }
+
+                                        // Engineering Highlights
+                                        if !report.highlights.is_empty() {
+                                            ui.add_space(3.0);
+                                            for hl in &report.highlights {
+                                                ui.label(
+                                                    egui::RichText::new(format!("• {}", hl))
+                                                        .size(10.0)
+                                                        .color(pal.emerald),
+                                                );
+                                            }
+                                        }
+
+                                        // Collapsible Parts List
+                                        ui.add_space(3.0);
+                                        let parts_hdr = if is_en() {
+                                            format!("Parts ({})", report.total_piece_qty)
+                                        } else {
+                                            format!("Parçalar ({})", report.total_piece_qty)
+                                        };
+                                        egui::CollapsingHeader::new(
+                                            egui::RichText::new(parts_hdr).size(10.5).strong().color(pal.text_primary),
+                                        )
+                                        .id_salt(("iso_parts_list", iso_id))
+                                        .default_open(false)
+                                        .show(ui, |ui| {
+                                            for pt in &report.parts_summary {
+                                                ui.horizontal(|ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(format!(
+                                                            "{}× {}",
+                                                            pt.qty, pt.name
+                                                        ))
+                                                        .size(10.0)
+                                                        .color(pal.text_primary),
+                                                    );
+                                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                        ui.label(
+                                                            egui::RichText::new(format!(
+                                                                "{:.0}×{:.0}×{:.0}",
+                                                                pt.cut_l, pt.cut_w, pt.thickness
+                                                            ))
+                                                            .size(9.5)
+                                                            .color(pal.text_muted),
+                                                        );
+                                                    });
+                                                });
+                                            }
+                                        });
+
+                                        // Collapsible Hardware List
+                                        let hw_hdr = if is_en() {
+                                            format!("Hardware ({})", report.hardware_count)
+                                        } else {
+                                            format!("Aksesuarlar ({})", report.hardware_count)
+                                        };
+                                        egui::CollapsingHeader::new(
+                                            egui::RichText::new(hw_hdr).size(10.5).strong().color(pal.text_primary),
+                                        )
+                                        .id_salt(("iso_hw_list", iso_id))
+                                        .default_open(false)
+                                        .show(ui, |ui| {
+                                            for h in &report.hardware_summary {
+                                                ui.horizontal(|ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(&h.name)
+                                                            .size(10.0)
+                                                            .color(pal.text_primary),
+                                                    );
+                                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                        ui.label(
+                                                            egui::RichText::new(format!(
+                                                                "{:.0} {}",
+                                                                h.quantity, h.unit
+                                                            ))
+                                                            .size(9.5)
+                                                            .color(pal.text_muted),
+                                                        );
+                                                    });
+                                                });
+                                            }
+                                        });
+                                    });
+
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    if context_menu::ctx_chip_btn(
+                                        ui,
+                                        pal,
+                                        tr("4-Görünüş Pafta ->", "4-View Sheet ->"),
+                                        true,
+                                        pal.accent,
+                                    )
+                                    .clicked()
+                                    {
+                                        st.active_tab = AppTab::Manufacturing;
+                                        st.mfg_subtab = 3;
+                                        st.selected_drawing_cab_idx = cab_idx;
+                                    }
+                                    if context_menu::ctx_chip_btn(
+                                        ui,
+                                        pal,
+                                        tr("İzolasyondan Çık (Esc)", "Exit Isolation (Esc)"),
+                                        false,
+                                        pal.danger,
+                                    )
+                                    .clicked()
+                                    {
+                                        st.isolate_selected_module = false;
+                                    }
+                                });
+                            }
+                        });
+                });
+            vp.analysis_hud_rect = Some(area_resp.response.rect);
+        } else {
+            vp.analysis_hud_rect = None;
+        }
+    } else {
+        vp.analysis_hud_rect = None;
+    }
+
     // Dedicated bottom status hint strip below the 3D GL canvas (never clipped by split pane!)
     ui.add_space(2.0);
     let (hint_rect, _) = ui.allocate_exact_size(Vec2::new(canvas_size.x, hint_h), Sense::hover());
@@ -1755,7 +2217,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::None,
             &[],
@@ -1766,6 +2228,7 @@ mod tests {
             0.0,
             None,
             true,
+            None,
         );
         let exp_scene = build_gl_scene_ex(
             &design,
@@ -1777,7 +2240,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::None,
             &[],
@@ -1788,6 +2251,7 @@ mod tests {
             100.0,
             Some("c_exp"),
             true,
+            None,
         );
 
         let x_span = |s: &GlSceneData| -> f32 {
@@ -1919,7 +2383,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::Structure("col_pick".into()),
             &[],
@@ -1930,6 +2394,7 @@ mod tests {
             0.0,
             None,
             true,
+            None,
         );
         let without_ct = build_gl_scene_ex(
             &design,
@@ -1941,7 +2406,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::None,
             &[],
@@ -1952,6 +2417,7 @@ mod tests {
             0.0,
             None,
             false,
+            None,
         );
 
         let amber_lines = with_ct
@@ -2015,7 +2481,7 @@ mod tests {
             45.0,
             75.0,
             false,
-            true,
+            WallDisplayMode::Full,
             false,
             &Selection::Cabinet("cw_1".into()),
             &["cw_1".into()],
@@ -2026,6 +2492,7 @@ mod tests {
             0.0,
             None,
             false,
+            None,
         );
 
         // True 6-point L-prism selection outline emits 18 line segments (36 amber line verts) extending into arm B (z > 1.0m)
@@ -2111,7 +2578,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::None,
             &[],
@@ -2122,6 +2589,7 @@ mod tests {
             0.0,
             None,
             false,
+            None,
         );
         design.auto_trim.cornice_enabled = false;
         design.auto_trim.light_rail_enabled = false;
@@ -2135,7 +2603,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::None,
             &[],
@@ -2146,6 +2614,7 @@ mod tests {
             0.0,
             None,
             false,
+            None,
         );
         assert_eq!(
             scene_legacy_on.opaque_verts.len(),
@@ -2207,7 +2676,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::Cabinet("hood_fw".into()),
             &["hood_fw".into()],
@@ -2218,6 +2687,7 @@ mod tests {
             0.0,
             None,
             false,
+            None,
         );
         // Canopy + 2 grease filters + LED bar + control strip + 4 buttons + 2 rails + fascia + duct = >= 400 opaque verts
         assert!(scene.opaque_verts.len() >= 400, "expected detailed hood geometry >= 400 verts, got {}", scene.opaque_verts.len());
@@ -2266,7 +2736,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::None,
             &[],
@@ -2277,6 +2747,7 @@ mod tests {
             0.0,
             None,
             false,
+            None,
         );
         // Subtle shader-driven architectural seam weight (mat[3] ~0.22) with ZERO wireframe line_verts
         assert!(
@@ -2304,7 +2775,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::None,
             &[],
@@ -2315,6 +2786,7 @@ mod tests {
             0.0,
             None,
             false,
+            None,
         );
         let solid_seams = solid
             .opaque_verts
@@ -2397,7 +2869,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            false,
+            WallDisplayMode::Hidden,
             false,
             &Selection::None,
             &[],
@@ -2408,6 +2880,7 @@ mod tests {
             0.0,
             None,
             false,
+            None,
         );
 
         // Must emit rich geometry including metallic appliance details & LED indicators
@@ -2491,7 +2964,7 @@ mod tests {
             45.0,
             0.0,
             false,
-            true,
+            WallDisplayMode::Full,
             false,
             &Selection::Cabinet("cb_135".into()),
             &["cb_135".into()],
@@ -2502,6 +2975,7 @@ mod tests {
             0.0,
             None,
             true,
+            None,
         );
 
         // Verify true 5-point angled 3D floor polygon has NO protruding vertex at (0, 0)
@@ -2582,5 +3056,343 @@ mod tests {
                 "pick_3d_subpart must hit 120° diagonal front door at open_pct={open_pct}"
             );
         }
+    }
+
+    #[test]
+    fn pick_3d_hits_empty_wall_returning_selection_wall() {
+        use crate::core::cabinet_engine::create_cabinet_from_preset;
+        let mut design = dummy_design();
+        create_room_template(&mut design, RoomShape::U, 3600.0, 3000.0, 2700.0);
+        design.fixtures.clear();
+        let top_wall = design
+            .walls
+            .iter()
+            .find(|w| w.y1.abs() < 1.0 && w.y2.abs() < 1.0)
+            .expect("rect room must have top wall at y=0")
+            .clone();
+
+        design.cabinets.push(create_cabinet_from_preset(
+            "cab_left",
+            CabinetCategory::Base,
+            100.0,
+            75.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        ));
+
+        // Ray into empty upper wall section (x=2.2m, y=1.8m, z=2.0m -> -Z)
+        let ray_empty_wall_high = Ray3D {
+            origin: Vec3::new(2.20, 1.80, 2.00),
+            dir: Vec3::new(0.0, 0.0, -1.0),
+        };
+        assert_eq!(
+            pick_3d(&ray_empty_wall_high, &design),
+            Selection::Wall(top_wall.id.clone())
+        );
+
+        // In HalfHeight mode, y=1.8m is above 50% (1.35m) so ray passes over wall
+        assert_eq!(
+            pick_3d_with_wall_mode(&ray_empty_wall_high, &design, WallDisplayMode::HalfHeight, None).0,
+            Selection::None
+        );
+
+        // In HalfHeight mode, y=0.80m is below 1.35m so it hits the half-height wall
+        let ray_empty_wall_low = Ray3D {
+            origin: Vec3::new(2.20, 0.80, 2.00),
+            dir: Vec3::new(0.0, 0.0, -1.0),
+        };
+        assert_eq!(
+            pick_3d_with_wall_mode(&ray_empty_wall_low, &design, WallDisplayMode::HalfHeight, None).0,
+            Selection::Wall(top_wall.id.clone())
+        );
+
+        // In Hidden wall mode, walls are ignored
+        assert_eq!(
+            pick_3d_with_wall_mode(&ray_empty_wall_low, &design, WallDisplayMode::Hidden, None).0,
+            Selection::None
+        );
+
+        // Ray aimed at cabinet in front of wall still picks the cabinet (closer than wall)
+        let ray_cab = Ray3D {
+            origin: Vec3::new(0.40, 0.45, 2.00),
+            dir: Vec3::new(0.0, 0.0, -1.0),
+        };
+        assert_eq!(
+            pick_3d(&ray_cab, &design),
+            Selection::Cabinet("cab_left".into())
+        );
+    }
+
+    #[test]
+    fn half_height_walls_cap_wall_vertices_at_fifty_percent() {
+        let mut design = dummy_design();
+        create_room_template(&mut design, RoomShape::U, 3600.0, 3000.0, 2700.0);
+        design.fixtures.clear();
+        let top_wall_id = design.walls[0].id.clone();
+
+        // Add one fixture above 50% height (1500mm > 1350mm) and one below (400mm)
+        design.fixtures.push(WallFixture {
+            id: "fx_high_combi".into(),
+            wall_id: top_wall_id.clone(),
+            kind: WallFixtureKind::CombiBoiler,
+            name: "Kombi".into(),
+            offset_mm: 500.0,
+            elevation_mm: 1500.0,
+            width_mm: 420.0,
+            height_mm: 740.0,
+            depth_mm: 320.0,
+            has_vertical_riser: false,
+        });
+        design.fixtures.push(WallFixture {
+            id: "fx_low_outlet".into(),
+            wall_id: top_wall_id.clone(),
+            kind: WallFixtureKind::ElectricalOutlet,
+            name: "Priz".into(),
+            offset_mm: 1800.0,
+            elevation_mm: 400.0,
+            width_mm: 100.0,
+            height_mm: 100.0,
+            depth_mm: 30.0,
+            has_vertical_riser: false,
+        });
+
+        let full_scene = build_gl_scene_ex(
+            &design,
+            &[],
+            &[],
+            Mat4::IDENTITY,
+            Vec3::new(1.8, 2.0, 4.0),
+            RenderMode3D::StudioRender,
+            45.0,
+            0.0,
+            false,
+            WallDisplayMode::Full,
+            true,
+            &Selection::None,
+            &[],
+            &[],
+            None,
+            &Selection::None,
+            false,
+            0.0,
+            None,
+            false,
+            None,
+        );
+        let half_scene = build_gl_scene_ex(
+            &design,
+            &[],
+            &[],
+            Mat4::IDENTITY,
+            Vec3::new(1.8, 2.0, 4.0),
+            RenderMode3D::StudioRender,
+            45.0,
+            0.0,
+            false,
+            WallDisplayMode::HalfHeight,
+            true,
+            &Selection::Wall(top_wall_id),
+            &[],
+            &[],
+            None,
+            &Selection::None,
+            false,
+            0.0,
+            None,
+            false,
+            None,
+        );
+
+        let full_max_y = full_scene
+            .opaque_verts
+            .iter()
+            .map(|v| v.pos[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let half_max_y = half_scene
+            .opaque_verts
+            .iter()
+            .map(|v| v.pos[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+
+        assert!(
+            full_max_y >= 2.69,
+            "Full walls should reach ~2.70m, got {full_max_y}"
+        );
+        assert!(
+            half_max_y <= 1.351 && half_max_y >= 1.345,
+            "HalfHeight walls (and clipped fixtures) must cap at exact 50% (1.35m), got {half_max_y}"
+        );
+
+        // Studio cut-cap top face emits crisp architectural cap color [0.68, 0.72, 0.78, 1.0]
+        let cap_verts = half_scene
+            .opaque_verts
+            .iter()
+            .filter(|v| {
+                (v.color[0] - 0.68).abs() < 0.02
+                    && (v.color[1] - 0.72).abs() < 0.02
+                    && (v.color[2] - 0.78).abs() < 0.02
+            })
+            .count();
+        assert!(
+            cap_verts >= 36,
+            "Expected HalfHeight Studio architectural cut-cap verts >= 36, got {cap_verts}"
+        );
+
+        // Selected wall emits crisp sky-blue outline lines ([0.22, 0.74, 0.97, 1.0])
+        let sky_outline_verts = half_scene
+            .line_verts
+            .iter()
+            .filter(|v| v.color[0] < 0.30 && v.color[1] > 0.70 && v.color[2] > 0.92)
+            .count();
+        assert!(
+            sky_outline_verts >= 24,
+            "Expected sky-blue selection outline on selected wall, got {sky_outline_verts}"
+        );
+    }
+
+    #[test]
+    fn single_module_isolation_renders_only_selected_cabinet() {
+        use crate::core::cabinet_engine::create_cabinet_from_preset;
+        let mut design = dummy_design();
+        create_room_template(&mut design, RoomShape::U, 3600.0, 3000.0, 2700.0);
+        design.fixtures.clear();
+        design.auto_trim.enabled = true;
+        design.structures.push(RoomStructure {
+            id: "col_iso".into(),
+            struct_type: StructureType::Column,
+            name: "Kolon".into(),
+            x: 2000.0,
+            y: 0.0,
+            z: 2000.0,
+            width: 300.0,
+            height: 2700.0,
+            depth: 300.0,
+        });
+        let cab_a = create_cabinet_from_preset(
+            "cab_iso_a",
+            CabinetCategory::Base,
+            200.0,
+            100.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        let cab_b = create_cabinet_from_preset(
+            "cab_iso_b",
+            CabinetCategory::HingedWardrobe,
+            2400.0,
+            100.0,
+            "mat_beyaz_sunta",
+            "mat_antrasit_mdf",
+            "mat_arkalik_8",
+            "band_antrasit_08",
+        );
+        design.cabinets.push(cab_a);
+        design.cabinets.push(cab_b);
+
+        let full_scene = build_gl_scene_ex(
+            &design,
+            &[],
+            &[],
+            Mat4::IDENTITY,
+            Vec3::new(1.8, 1.8, 4.0),
+            RenderMode3D::Solid,
+            45.0,
+            0.0,
+            false,
+            WallDisplayMode::Full,
+            true,
+            &Selection::Cabinet("cab_iso_a".into()),
+            &["cab_iso_a".into()],
+            &[],
+            None,
+            &Selection::None,
+            false,
+            0.0,
+            None,
+            true,
+            None,
+        );
+        let iso_scene = build_gl_scene_ex(
+            &design,
+            &[],
+            &[],
+            Mat4::IDENTITY,
+            Vec3::new(0.5, 1.0, 2.0),
+            RenderMode3D::Solid,
+            45.0,
+            0.0,
+            false,
+            WallDisplayMode::Full,
+            true,
+            &Selection::Cabinet("cab_iso_a".into()),
+            &["cab_iso_a".into()],
+            &[],
+            None,
+            &Selection::None,
+            false,
+            0.0,
+            None,
+            true,
+            Some("cab_iso_a"),
+        );
+
+        assert!(
+            iso_scene.opaque_verts.len() < full_scene.opaque_verts.len(),
+            "Isolated scene must emit strictly fewer opaque verts than full room"
+        );
+        assert!(!iso_scene.opaque_verts.is_empty());
+
+        // No vertices from cab_b (x >= 2.4m), column (x >= 2.0m), or walls (y > 1.2m)
+        let stray_x_verts = iso_scene
+            .opaque_verts
+            .iter()
+            .filter(|v| v.pos[0] > 1.20)
+            .count();
+        assert_eq!(
+            stray_x_verts, 0,
+            "Isolated scene must not render other cabinets, columns, or walls at x > 1.20m"
+        );
+        let high_verts = iso_scene
+            .opaque_verts
+            .iter()
+            .filter(|v| v.pos[1] > 1.10)
+            .count();
+        assert_eq!(
+            high_verts, 0,
+            "Isolated base cabinet must not render tall wardrobe or wall vertices above 1.10m"
+        );
+
+        // Clean studio analysis floor grid is emitted at y == 0.0
+        let grid_verts = iso_scene
+            .line_verts
+            .iter()
+            .filter(|v| v.pos[1].abs() < 1e-4)
+            .count();
+        assert!(
+            grid_verts >= 24,
+            "Isolated studio mode should draw floor analysis grid lines at y=0, got {grid_verts}"
+        );
+
+        // Picking in isolation mode hits ONLY cab_iso_a and ignores cab_iso_b / walls
+        let ray_a = Ray3D {
+            origin: Vec3::new(0.50, 0.45, 2.00),
+            dir: Vec3::new(0.0, 0.0, -1.0),
+        };
+        let ray_b = Ray3D {
+            origin: Vec3::new(2.70, 1.00, 2.00),
+            dir: Vec3::new(0.0, 0.0, -1.0),
+        };
+        assert_eq!(
+            pick_3d_with_wall_mode(&ray_a, &design, WallDisplayMode::Full, Some("cab_iso_a")).0,
+            Selection::Cabinet("cab_iso_a".into())
+        );
+        assert_eq!(
+            pick_3d_with_wall_mode(&ray_b, &design, WallDisplayMode::Full, Some("cab_iso_a")).0,
+            Selection::None
+        );
     }
 }

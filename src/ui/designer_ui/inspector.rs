@@ -2,18 +2,21 @@ use super::{
     door_swing_label, int_stepper, render_material_swatch_combo, win_choice_button,
     win_group_box, win_tab_button, WinPalette,
 };
-use crate::core::cabinet_engine::convert_cabinet_category;
+use crate::core::cabinet_engine::{convert_cabinet_category, create_cabinet_from_preset};
 use crate::core::hardware_profiles::profile_for;
 use crate::core::i18n::{is_en, tr};
 use crate::core::material_resolver::effective_tier_style;
+use crate::core::module_analysis::analyze_single_module;
 use crate::core::room_engine::{
-    placement_reconcile_notice, reconcile_cabinet_after_edit, resolve_cabinet_placement,
+    cabinet_world_corners, detect_wall_corners, placement_reconcile_notice,
+    reconcile_cabinet_after_edit, resolve_cabinet_placement, wall_geom_info, wall_inner_span,
     wall_length,
 };
 use crate::core::types::*;
-use crate::ui::app_state::{AppState, AppTab};
+use crate::ui::app_state::{AppState, AppTab, WallDisplayMode};
 use crate::ui::plan2d::{
-    align_selected_cabinets_row, rotate_selected_cabinets, snap_selected_cabinets_to_wall,
+    align_selected_cabinets_row, resize_wall_length, rotate_selected_cabinets,
+    snap_selected_cabinets_to_wall,
 };
 use eframe::egui::{
     self, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
@@ -653,15 +656,18 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
     let mut rotate_90 = false;
     let mut save_template_me = false;
     let mut goto_module_drawing = false;
+    let mut toggle_isolate = false;
     let mut swap_to: Option<(CabinetCategory, Option<i32>)> = None;
 
     let mut cur_tab = st.inspector_tab.min(3);
-    let (Some(mut cab), palette) = (
+    let is_isolated = st.isolate_selected_module;
+    let (Some(mut cab), palette, design_snapshot) = (
         st.active_project()
             .and_then(|p| p.design.cabinets.iter().find(|x| x.id == id).cloned()),
         st.active_project()
             .map(|p| p.design.style_palette.clone())
             .unwrap_or_default(),
+        st.active_project().map(|p| p.design.clone()),
     ) else {
         return;
     };
@@ -816,28 +822,266 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
                 });
 
                 ui.add_space(5.0);
-                if ui
-                    .add_sized(
-                        [ui.available_width(), 24.0],
-                        egui::Button::new(
-                            egui::RichText::new(tr("Bu Modülün İmalat Resmi ->", "Module Blueprint ->"))
-                                .size(11.0)
-                                .strong()
-                                .color(pal.accent),
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let half_w = ((ui.available_width() - 4.0) * 0.5).max(90.0);
+                    let iso_lbl = if is_isolated {
+                        tr("Tekil Analiz: Açık", "Isolated: On")
+                    } else {
+                        tr("Tekil Analiz (İzole Et)", "Analyze (Isolate)")
+                    };
+                    let iso_fill = if is_isolated { pal.accent } else { pal.btn_bg };
+                    let iso_fg = if is_isolated { pal.text_on_accent } else { pal.text_primary };
+                    let iso_stroke = if is_isolated { pal.accent } else { pal.border };
+                    if ui
+                        .add_sized(
+                            [half_w, 24.0],
+                            egui::Button::new(
+                                egui::RichText::new(iso_lbl)
+                                    .size(10.5)
+                                    .strong()
+                                    .color(iso_fg),
+                            )
+                            .fill(iso_fill)
+                            .stroke(Stroke::new(1.0_f32, iso_stroke))
+                            .corner_radius(CornerRadius::same(3)),
                         )
-                        .fill(pal.active_bg)
-                        .stroke(Stroke::new(1.0_f32, pal.accent))
-                        .corner_radius(CornerRadius::same(3)),
-                    )
-                    .on_hover_text(tr(
-                        "Seçili modülün 4 görünüşlü teknik imalat paftasını aç",
-                        "Open the 4-view technical manufacturing blueprint for this module",
-                    ))
-                    .clicked()
-                {
-                    goto_module_drawing = true;
-                }
+                        .on_hover_text(tr(
+                            "Seçili modülü 3D sahnede tek başına izole ederek mühendislik analizi yap",
+                            "Isolate this module alone in 3D view for single-module engineering analysis",
+                        ))
+                        .clicked()
+                    {
+                        toggle_isolate = true;
+                    }
+                    if ui
+                        .add_sized(
+                            [half_w, 24.0],
+                            egui::Button::new(
+                                egui::RichText::new(tr("İmalat Resmi ->", "Blueprint ->"))
+                                    .size(10.5)
+                                    .strong()
+                                    .color(pal.accent),
+                            )
+                            .fill(pal.active_bg)
+                            .stroke(Stroke::new(1.0_f32, pal.accent))
+                            .corner_radius(CornerRadius::same(3)),
+                        )
+                        .on_hover_text(tr(
+                            "Seçili modülün 4 görünüşlü teknik imalat paftasını aç",
+                            "Open the 4-view technical manufacturing blueprint for this module",
+                        ))
+                        .clicked()
+                    {
+                        goto_module_drawing = true;
+                    }
+                });
             });
+
+        // ---------------- COLLAPSIBLE SINGLE MODULE ENGINEERING ANALYSIS CARD ----------------
+        if let Some(ref design_ref) = design_snapshot {
+            let report = analyze_single_module(
+                c,
+                design_ref,
+                &st.db.materials,
+                &st.db.bands,
+                &st.db.hardware,
+                &st.db.settings,
+            );
+            ui.add_space(6.0);
+            egui::Frame::new()
+                .fill(pal.group_bg)
+                .stroke(Stroke::new(1.0_f32, pal.border))
+                .corner_radius(CornerRadius::same(3))
+                .inner_margin(Margin::symmetric(8, 5))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let header_title = if report.warnings.is_empty() {
+                        tr(
+                            "Tekil Modül Mühendislik Analizi",
+                            "Single Module Engineering Analysis",
+                        )
+                        .to_string()
+                    } else if is_en() {
+                        format!(
+                            "Single Module Engineering Analysis (! {})",
+                            report.warnings.len()
+                        )
+                    } else {
+                        format!(
+                            "Tekil Modül Mühendislik Analizi (! {})",
+                            report.warnings.len()
+                        )
+                    };
+                    egui::CollapsingHeader::new(
+                        egui::RichText::new(header_title)
+                            .strong()
+                            .size(11.0)
+                            .color(if report.warnings.is_empty() {
+                                pal.text_primary
+                            } else {
+                                pal.warning
+                            }),
+                    )
+                    .id_salt(("ins_single_mod_analysis", id))
+                    .default_open(is_isolated || !report.warnings.is_empty())
+                    .show(ui, |ui| {
+                        ui.add_space(3.0);
+                        egui::Grid::new("ins_mod_analysis_grid")
+                            .num_columns(2)
+                            .striped(true)
+                            .spacing([8.0, 3.0])
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new(tr("Tahmini Ağırlık", "Est. Weight"))
+                                        .size(10.5)
+                                        .color(pal.text_muted),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("{:.1} kg", report.est_weight_kg))
+                                        .monospace()
+                                        .strong()
+                                        .size(10.8)
+                                        .color(pal.text_primary),
+                                );
+                                ui.end_row();
+
+                                ui.label(
+                                    egui::RichText::new(tr("Net Levha Alanı", "Board Area"))
+                                        .size(10.5)
+                                        .color(pal.text_muted),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("{:.2} m²", report.total_board_area_m2))
+                                        .monospace()
+                                        .size(10.8)
+                                        .color(pal.text_primary),
+                                );
+                                ui.end_row();
+
+                                ui.label(
+                                    egui::RichText::new(tr("İç Hacim", "Internal Volume"))
+                                        .size(10.5)
+                                        .color(pal.text_muted),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("{:.1} L", report.internal_volume_liters))
+                                        .monospace()
+                                        .size(10.8)
+                                        .color(pal.text_primary),
+                                );
+                                ui.end_row();
+
+                                ui.label(
+                                    egui::RichText::new(tr("PVC Kenar Bandı", "PVC Band"))
+                                        .size(10.5)
+                                        .color(pal.text_muted),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("{:.2} m", report.total_pvc_band_m))
+                                        .monospace()
+                                        .size(10.8)
+                                        .color(pal.text_primary),
+                                );
+                                ui.end_row();
+
+                                ui.label(
+                                    egui::RichText::new(tr("CNC Delik / Kanal", "CNC Drills / Grooves"))
+                                        .size(10.5)
+                                        .color(pal.text_muted),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{} / {}",
+                                        report.drill_count, report.groove_count
+                                    ))
+                                    .monospace()
+                                    .size(10.8)
+                                    .color(pal.text_primary),
+                                );
+                                ui.end_row();
+
+                                ui.label(
+                                    egui::RichText::new(tr("Tahmini Maliyet", "Est. Cost"))
+                                        .size(10.5)
+                                        .color(pal.text_muted),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{:.2} {}",
+                                        report.est_total_cost, report.currency
+                                    ))
+                                    .monospace()
+                                    .strong()
+                                    .size(11.0)
+                                    .color(pal.accent),
+                                )
+                                .on_hover_text(if is_en() {
+                                    format!(
+                                        "Material: {:.2} {} | Hardware: {:.2} {} | Parts: {} ({} pcs)",
+                                        report.est_material_cost,
+                                        report.currency,
+                                        report.est_hardware_cost,
+                                        report.currency,
+                                        report.part_count,
+                                        report.total_piece_qty
+                                    )
+                                } else {
+                                    format!(
+                                        "Malzeme: {:.2} {} | Hırdavat: {:.2} {} | Parça: {} ({} ad.)",
+                                        report.est_material_cost,
+                                        report.currency,
+                                        report.est_hardware_cost,
+                                        report.currency,
+                                        report.part_count,
+                                        report.total_piece_qty
+                                    )
+                                });
+                                ui.end_row();
+                            });
+
+                        if !report.warnings.is_empty() {
+                            ui.add_space(5.0);
+                            egui::Frame::new()
+                                .fill(pal.info_bg)
+                                .stroke(Stroke::new(1.0_f32, pal.info_border))
+                                .corner_radius(CornerRadius::same(3))
+                                .inner_margin(Margin::symmetric(6, 4))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    for w in &report.warnings {
+                                        ui.label(
+                                            egui::RichText::new(format!("! {}", w))
+                                                .size(10.2)
+                                                .color(pal.warning),
+                                        );
+                                    }
+                                });
+                        } else {
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(tr(
+                                    "OK · Yapısal mühendislik uyarısı yok.",
+                                    "OK · No structural engineering warnings.",
+                                ))
+                                .size(10.2)
+                                .color(pal.success),
+                            );
+                        }
+
+                        if !report.highlights.is_empty() {
+                            ui.add_space(3.0);
+                            for h in report.highlights.iter().take(3) {
+                                ui.label(
+                                    egui::RichText::new(format!("• {}", h))
+                                        .size(10.0)
+                                        .color(pal.text_muted),
+                                );
+                            }
+                        }
+                    });
+                });
+        }
 
         ui.add_space(6.0);
 
@@ -2729,6 +2973,25 @@ pub(super) fn render_cabinet_inspector(ui: &mut egui::Ui, pal: &WinPalette, st: 
 
     st.inspector_tab = cur_tab;
 
+    if toggle_isolate {
+        st.isolate_selected_module = !st.isolate_selected_module;
+        st.notify(
+            if st.isolate_selected_module {
+                tr(
+                    "Tekil modül analiz modu açıldı (çıkmak için Esc).",
+                    "Single module analysis isolation enabled (press Esc to exit).",
+                )
+            } else {
+                tr(
+                    "Tekil modül analiz modu kapatıldı.",
+                    "Single module analysis isolation disabled.",
+                )
+            },
+            now,
+        );
+        return;
+    }
+
     if goto_module_drawing {
         let cab_idx = st
             .active_project()
@@ -3245,6 +3508,464 @@ pub(super) fn render_structure_inspector(ui: &mut egui::Ui, pal: &WinPalette, st
         if let Some(p) = st.active_project_mut() {
             if let Some(slot) = p.design.structures.iter_mut().find(|x| x.id == id) {
                 *slot = s;
+            }
+        }
+        if drag_active {
+            st.mark_dirty();
+        } else {
+            st.save_active_project();
+        }
+    } else if drag_stopped {
+        st.save_active_project();
+    }
+}
+
+/// Finds an open span along `wall` for placing a cabinet (base or wall-hung) of width `desired_w`.
+/// Returns `(world_x, world_z, rotation_y_deg)`.
+fn find_open_cabinet_slot_on_wall(
+    design: &RoomDesign,
+    wall: &RoomWall,
+    is_upper: bool,
+    desired_w: f32,
+) -> (f32, f32, f32) {
+    let info = wall_geom_info(wall, design.width * 0.5, design.depth * 0.5);
+    let corners = detect_wall_corners(design);
+    let (t_min, t_max) = wall_inner_span(wall, &info, &corners);
+    let half_t = wall.thickness * 0.5;
+
+    let mut intervals: Vec<(f32, f32)> = Vec::new();
+    for c in &design.cabinets {
+        let overlaps_tier = if is_upper {
+            c.y + c.height > 1200.0
+        } else {
+            c.y < 1100.0
+        };
+        if !overlaps_tier {
+            continue;
+        }
+        let cs = cabinet_world_corners(c);
+        let mut min_t = f32::MAX;
+        let mut max_t = f32::MIN;
+        let mut min_p = f32::MAX;
+        let mut max_p = f32::MIN;
+        for pt in cs {
+            let t = (pt.x - info.cab_origin_x) * info.cab_tx + (pt.y - info.cab_origin_y) * info.cab_ty;
+            let p = (pt.x - info.cab_origin_x) * info.nx + (pt.y - info.cab_origin_y) * info.ny - half_t;
+            min_t = min_t.min(t);
+            max_t = max_t.max(t);
+            min_p = min_p.min(p);
+            max_p = max_p.max(p);
+        }
+        if max_p < 40.0 || min_p > 380.0 {
+            continue;
+        }
+        let a = min_t.max(t_min);
+        let b = max_t.min(t_max);
+        if b > a + 10.0 {
+            intervals.push((a, b));
+        }
+    }
+    intervals.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let mut gaps: Vec<(f32, f32)> = Vec::new();
+    let mut cursor = t_min;
+    for (s, e) in intervals {
+        if s - cursor >= 60.0 {
+            gaps.push((cursor, s - cursor));
+        }
+        cursor = cursor.max(e);
+    }
+    if t_max - cursor >= 60.0 {
+        gaps.push((cursor, t_max - cursor));
+    }
+
+    let chosen_t = gaps
+        .iter()
+        .find(|&&(_, w)| w >= desired_w)
+        .or_else(|| gaps.iter().max_by(|a, b| a.1.total_cmp(&b.1)))
+        .map(|&(t, _)| t)
+        .unwrap_or(t_min);
+
+    let wx = (info.cab_origin_x + info.cab_tx * chosen_t + info.nx * half_t).round();
+    let wz = (info.cab_origin_y + info.cab_ty * chosen_t + info.ny * half_t).round();
+    (wx, wz, info.rotation_y_deg)
+}
+
+/// Finds an open offset along `wall` for placing a `WallFixture` of width `fw`.
+fn find_open_fixture_offset_on_wall(design: &RoomDesign, wall: &RoomWall, fw: f32) -> f32 {
+    let wlen = wall_length(wall);
+    let max_off = (wlen - fw - 20.0).max(20.0);
+    let mut intervals: Vec<(f32, f32)> = design
+        .fixtures
+        .iter()
+        .filter(|f| f.wall_id == wall.id)
+        .map(|f| (f.offset_mm, f.offset_mm + f.width_mm))
+        .collect();
+    intervals.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let margin = 60.0_f32.min((wlen - fw) * 0.25).max(20.0);
+    let mut cursor = margin;
+    for (s, e) in intervals {
+        if s - cursor >= fw + 20.0 {
+            return cursor.clamp(20.0, max_off).round();
+        }
+        cursor = cursor.max(e + 40.0);
+    }
+    if wlen - margin - cursor >= fw {
+        return cursor.clamp(20.0, max_off).round();
+    }
+    ((wlen - fw) * 0.5).clamp(20.0, max_off).round()
+}
+
+pub(super) fn render_wall_inspector(
+    ui: &mut egui::Ui,
+    pal: &WinPalette,
+    st: &mut AppState,
+    id: &str,
+    now: f64,
+) {
+    let Some((wall_idx, walls_len, mut wall, fixture_count)) = st.active_project().and_then(|p| {
+        let total = p.design.walls.len();
+        p.design
+            .walls
+            .iter()
+            .enumerate()
+            .find(|(_, w)| w.id == id)
+            .map(|(idx, w)| {
+                let fx_cnt = p.design.fixtures.iter().filter(|f| f.wall_id == w.id).count();
+                (idx, total, w.clone(), fx_cnt)
+            })
+    }) else {
+        return;
+    };
+
+    let wall_tag = wall.id.to_uppercase();
+    let orig_len = wall_length(&wall).round();
+    let mut len_mm = orig_len;
+    let mut len_changed = false;
+    let mut props_changed = false;
+    let mut drag_active = false;
+    let mut drag_stopped = false;
+    let mut undo_key: Option<(&'static str, &'static str)> = None;
+    let mut quick_add_cab: Option<CabinetCategory> = None;
+    let mut quick_add_fx: Option<WallFixtureKind> = None;
+    let mut open_elevation = false;
+    let mut delete_me = false;
+
+    let title = if is_en() {
+        format!("Wall Properties: {}", wall_tag)
+    } else {
+        format!("Duvar Özellikleri: {}", wall_tag)
+    };
+
+    win_group_box(ui, pal, &title, |ui| {
+        egui::Grid::new("wall_props_grid")
+            .num_columns(2)
+            .striped(true)
+            .spacing([8.0, 5.0])
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(tr("Uzunluk (mm)", "Length (mm)")).color(pal.text_primary),
+                );
+                let r_len = ui.add(
+                    egui::DragValue::new(&mut len_mm)
+                        .range(600.0..=15000.0)
+                        .speed(10.0)
+                        .suffix(" mm"),
+                );
+                if r_len.changed() {
+                    len_changed = true;
+                    undo_key = Some(("wall_len", tr("Duvar Uzunluğu Düzenlendi", "Wall Length Edited")));
+                }
+                drag_active |= r_len.dragged();
+                drag_stopped |= r_len.drag_stopped();
+                ui.end_row();
+
+                ui.label(
+                    egui::RichText::new(tr("Yükseklik (mm)", "Height (mm)")).color(pal.text_primary),
+                );
+                let r_h = ui.add(
+                    egui::DragValue::new(&mut wall.height)
+                        .range(800.0..=4500.0)
+                        .speed(10.0)
+                        .suffix(" mm"),
+                );
+                if r_h.changed() {
+                    props_changed = true;
+                    undo_key = Some(("wall_h", tr("Duvar Yüksekliği Düzenlendi", "Wall Height Edited")));
+                }
+                drag_active |= r_h.dragged();
+                drag_stopped |= r_h.drag_stopped();
+                ui.end_row();
+
+                ui.label(
+                    egui::RichText::new(tr("Kalınlık (mm)", "Thickness (mm)")).color(pal.text_primary),
+                );
+                let r_t = ui.add(
+                    egui::DragValue::new(&mut wall.thickness)
+                        .range(60.0..=600.0)
+                        .speed(5.0)
+                        .suffix(" mm"),
+                );
+                if r_t.changed() {
+                    props_changed = true;
+                    undo_key = Some(("wall_t", tr("Duvar Kalınlığı Düzenlendi", "Wall Thickness Edited")));
+                }
+                drag_active |= r_t.dragged();
+                drag_stopped |= r_t.drag_stopped();
+                ui.end_row();
+            });
+
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(format!(
+                "({:.0}, {:.0}) -> ({:.0}, {:.0}) mm · {} {}",
+                wall.x1,
+                wall.y1,
+                wall.x2,
+                wall.y2,
+                fixture_count,
+                tr("eleman", "fixture(s)")
+            ))
+            .monospace()
+            .size(10.0)
+            .color(pal.text_muted),
+        );
+    });
+
+    ui.add_space(6.0);
+
+    win_group_box(ui, pal, tr("3D Duvar Görünümü", "3D Wall Mode"), |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+            for (mode, lbl) in [
+                (WallDisplayMode::Full, tr("Tam", "Full")),
+                (WallDisplayMode::HalfHeight, tr("½ Duvar", "½ Wall")),
+                (WallDisplayMode::Hidden, tr("Gizle", "Hide")),
+            ] {
+                if win_choice_button(ui, pal, lbl, st.wall_display_mode == mode, false)
+                    .on_hover_text(mode.label())
+                    .clicked()
+                {
+                    st.set_wall_display_mode(mode);
+                }
+            }
+        });
+    });
+
+    ui.add_space(6.0);
+
+    win_group_box(
+        ui,
+        pal,
+        tr("Hızlı Ekle (Bu Duvara)", "Quick Place on This Wall"),
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                let mk_btn = |lbl: &str| {
+                    egui::Button::new(egui::RichText::new(lbl).size(11.0).color(pal.text_primary))
+                        .fill(pal.btn_bg)
+                        .stroke(Stroke::new(1.0_f32, pal.border))
+                        .corner_radius(CornerRadius::same(3))
+                        .min_size(Vec2::new(72.0, 24.0))
+                };
+                if ui.add(mk_btn(tr("+ Alt Dolap", "+ Base Cab"))).clicked() {
+                    quick_add_cab = Some(CabinetCategory::Base);
+                }
+                if ui.add(mk_btn(tr("+ Üst Dolap", "+ Wall Cab"))).clicked() {
+                    quick_add_cab = Some(CabinetCategory::Wall);
+                }
+                if ui.add(mk_btn(tr("+ Pencere", "+ Window"))).clicked() {
+                    quick_add_fx = Some(WallFixtureKind::Window);
+                }
+                if ui.add(mk_btn(tr("+ Priz", "+ Outlet"))).clicked() {
+                    quick_add_fx = Some(WallFixtureKind::ElectricalOutlet);
+                }
+            });
+        },
+    );
+
+    ui.add_space(6.0);
+
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let elev_btn = egui::Button::new(
+            egui::RichText::new(tr("2D Cepheyi Aç", "Open 2D Elevation"))
+                .size(11.2)
+                .strong()
+                .color(pal.accent),
+        )
+        .fill(pal.active_bg)
+        .stroke(Stroke::new(1.0_f32, pal.accent))
+        .corner_radius(CornerRadius::same(3))
+        .min_size(Vec2::new(118.0, 26.0));
+        if ui.add(elev_btn).clicked() {
+            open_elevation = true;
+        }
+
+        if walls_len > 1 {
+            let del_btn = egui::Button::new(
+                egui::RichText::new(tr("× Duvarı Sil", "× Delete Wall"))
+                    .size(11.2)
+                    .strong()
+                    .color(pal.danger),
+            )
+            .fill(pal.danger_bg)
+            .stroke(Stroke::new(1.0_f32, pal.danger_border))
+            .corner_radius(CornerRadius::same(3))
+            .min_size(Vec2::new(92.0, 26.0));
+            if ui.add(del_btn).clicked() {
+                delete_me = true;
+            }
+        }
+    });
+
+    if open_elevation {
+        st.view_mode = 3;
+        st.elev_wall_idx = wall_idx;
+        return;
+    }
+
+    if delete_me && walls_len > 1 {
+        st.delete_selected_items(now);
+        return;
+    }
+
+    if let Some(cat) = quick_add_cab {
+        st.push_undo_named(format!("{}: {}", tr("Duvara Eklendi", "Placed on Wall"), cat.label()));
+        let new_id = gen_id("cab");
+        let mut added = false;
+        if let Some(p) = st.active_project_mut() {
+            if let Some(w_clone) = p.design.walls.iter().find(|w| w.id == id).cloned() {
+                let desired_w = 600.0_f32;
+                let (wx, wz, rot) =
+                    find_open_cabinet_slot_on_wall(&p.design, &w_clone, cat.is_wall_hung(), desired_w);
+                let pal_ref = &p.design.style_palette;
+                let body_mat = if !pal_ref.global.body_material_id.is_empty() {
+                    pal_ref.global.body_material_id.as_str()
+                } else {
+                    "mat_beyaz_sunta"
+                };
+                let front_mat = if cat.is_wall_hung() {
+                    pal_ref
+                        .upper
+                        .as_ref()
+                        .map(|t| t.front_material_id.as_str())
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| {
+                            (!pal_ref.global.front_material_id.is_empty())
+                                .then_some(pal_ref.global.front_material_id.as_str())
+                        })
+                        .unwrap_or("mat_antrasit_mdf")
+                } else {
+                    pal_ref
+                        .base
+                        .as_ref()
+                        .map(|t| t.front_material_id.as_str())
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| {
+                            (!pal_ref.global.front_material_id.is_empty())
+                                .then_some(pal_ref.global.front_material_id.as_str())
+                        })
+                        .unwrap_or("mat_antrasit_mdf")
+                };
+                let band_id = if !pal_ref.global.edge_band_id.is_empty() {
+                    pal_ref.global.edge_band_id.as_str()
+                } else {
+                    "band_antrasit_08"
+                };
+                let mut cab = create_cabinet_from_preset(
+                    &new_id,
+                    cat,
+                    wx,
+                    wz,
+                    body_mat,
+                    front_mat,
+                    "mat_arkalik_8",
+                    band_id,
+                );
+                cab.rotation_y = rot;
+                let res = resolve_cabinet_placement(&cab, &p.design, 150.0);
+                cab.x = res.x;
+                cab.y = res.y;
+                cab.z = res.z;
+                cab.rotation_y = res.rotation_y;
+                p.design.cabinets.push(cab);
+                added = true;
+            }
+        }
+        if added {
+            st.select_single_cabinet(new_id);
+            st.save_active_project();
+            st.notify(
+                if is_en() {
+                    format!("Placed {} on wall {}.", cat.label(), wall_tag)
+                } else {
+                    format!("{} duvarına {} eklendi.", wall_tag, cat.label())
+                },
+                now,
+            );
+        }
+        return;
+    }
+
+    if let Some(kind) = quick_add_fx {
+        st.push_undo_named(format!("{}: {}", tr("Duvara Eklendi", "Placed on Wall"), kind.label()));
+        let fid = gen_id("fx");
+        let mut added = false;
+        if let Some(p) = st.active_project_mut() {
+            if let Some(w_clone) = p.design.walls.iter().find(|w| w.id == id).cloned() {
+                let (fw, fh, fd, felev, riser) = kind.default_dims();
+                let wlen = wall_length(&w_clone);
+                let eff_w = fw.min((wlen - 40.0).max(80.0));
+                let off = find_open_fixture_offset_on_wall(&p.design, &w_clone, eff_w);
+                p.design.fixtures.push(WallFixture {
+                    id: fid.clone(),
+                    wall_id: w_clone.id,
+                    kind,
+                    name: kind.label().to_string(),
+                    offset_mm: off,
+                    elevation_mm: felev,
+                    width_mm: eff_w,
+                    height_mm: fh,
+                    depth_mm: fd,
+                    has_vertical_riser: riser,
+                });
+                added = true;
+            }
+        }
+        if added {
+            st.select_fixture(fid);
+            st.save_active_project();
+            st.notify(
+                if is_en() {
+                    format!("Placed {} on wall {}.", kind.label(), wall_tag)
+                } else {
+                    format!("{} duvarına {} eklendi.", wall_tag, kind.label())
+                },
+                now,
+            );
+        }
+        return;
+    }
+
+    if len_changed || props_changed {
+        let (k, lbl) = undo_key.unwrap_or(("wall_edit", tr("Duvar Düzenlendi", "Wall Edited")));
+        st.push_undo_coalesced(k, lbl, now);
+        if let Some(p) = st.active_project_mut() {
+            if props_changed {
+                if let Some(slot) = p.design.walls.iter_mut().find(|w| w.id == id) {
+                    slot.height = wall.height;
+                    slot.thickness = wall.thickness;
+                }
+            }
+            if len_changed {
+                resize_wall_length(&mut p.design, id, len_mm);
+            } else if props_changed {
+                let cab_ids: Vec<String> = p.design.cabinets.iter().map(|c| c.id.clone()).collect();
+                for cid in cab_ids {
+                    reconcile_cabinet_after_edit(&mut p.design, &cid);
+                }
             }
         }
         if drag_active {
